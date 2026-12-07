@@ -152,32 +152,32 @@ body {
 .pill.rose { background: var(--danger-soft); color: var(--danger); }
 .pill.purple { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 
-.article h1 { font-size: 30px; line-height: 1.3; margin: 0 0 12px; letter-spacing: -0.4px; }
-.lead { font-size: 16.5px; color: var(--text-muted); margin: 0; }
+.article h1 { font-size: 29px; line-height: 1.35; margin: 0 0 14px; letter-spacing: -0.3px; }
+.lead { font-size: 16px; line-height: 1.85; color: var(--text-muted); margin: 0; }
 .article h2 {
-  font-size: 22px; margin: 40px 0 14px; padding-left: 12px;
-  border-left: 4px solid var(--primary); line-height: 1.35;
+  font-size: 21px; margin: 46px 0 18px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--border); line-height: 1.4;
 }
-.article h3 { font-size: 17.5px; margin: 26px 0 10px; color: var(--text); }
-.article p { margin: 12px 0; }
-.article ul, .article ol { padding-left: 22px; margin: 10px 0 14px; }
-.article li { margin: 6px 0; }
+.article h3 { font-size: 17px; margin: 30px 0 12px; color: var(--text); }
+.article p { margin: 14px 0; line-height: 1.88; }
+.article ul, .article ol { padding-left: 22px; margin: 12px 0 18px; }
+.article li { margin: 8px 0; line-height: 1.82; }
 .article code {
-  font-family: "JetBrains Mono", Consolas, monospace; font-size: 0.88em;
-  background: var(--surface-alt); color: var(--primary);
-  padding: 2px 6px; border-radius: 5px;
+  font-family: "JetBrains Mono", Consolas, monospace; font-size: 0.87em;
+  background: var(--surface-alt); color: var(--text);
+  border: 1px solid var(--border);
+  padding: 1px 6px; border-radius: 5px;
 }
 
 /* Code blocks */
 .code-wrap {
-  position: relative; margin: 16px 0 18px; border-radius: 12px;
+  position: relative; margin: 18px 0 22px; border-radius: 10px;
   background: var(--code-bg); border: 1px solid var(--code-border);
-  border-left: 4px solid var(--primary); overflow: hidden;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
 }
 .code-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 14px; background: var(--code-head-bg);
+  padding: 8px 16px; background: var(--code-head-bg);
   border-bottom: 1px solid var(--code-border);
   font-size: 12.5px; font-weight: 600; color: var(--code-head-fg);
   font-family: "JetBrains Mono", Consolas, monospace;
@@ -190,48 +190,83 @@ body {
 }
 .copy-btn:hover { background: var(--primary); color: #ffffff; border-color: var(--primary); }
 .code-wrap pre {
-  margin: 0; padding: 14px 18px; overflow-x: auto;
+  margin: 0; padding: 16px 18px; overflow-x: auto;
   font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 13px; line-height: 1.7; color: var(--code-fg);
+  font-size: 13.2px; line-height: 1.75; color: var(--code-fg);
 }
 .code-wrap pre code {
-  background: transparent; color: inherit; padding: 0;
+  background: transparent; color: inherit; border: none; padding: 0;
   font-size: inherit; border-radius: 0;
 }
 
-/* Line-by-line code annotations, directory trees & debugging stories */
-.anno-list {
-  margin: -6px 0 22px; padding: 13px 16px; border-radius: 10px;
+/* Clean tutorial components: goals, numbered steps, beginner terms, verify, annotations */
+.lesson-goal {
+  margin: 0 0 28px; padding: 18px 22px; border-radius: 12px;
   background: var(--surface-alt); border: 1px solid var(--border);
-  border-left: 4px solid var(--accent);
+}
+.lesson-goal-title {
+  font-size: 14.5px; font-weight: 800; color: var(--text); margin: 0 0 8px;
+}
+.lesson-goal ul { margin: 6px 0 0; }
+
+.step-head {
+  display: flex; align-items: center; gap: 12px;
+  margin: 38px 0 14px; padding-bottom: 8px; border-bottom: 1px dashed var(--border);
+}
+.step-num {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 3px 11px; border-radius: 999px;
+  background: var(--primary); color: #ffffff;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.3px; flex-shrink: 0;
+}
+.step-head h3 { margin: 0; font-size: 18px; line-height: 1.35; }
+
+.term-box {
+  margin: 18px 0 22px; padding: 15px 18px; border-radius: 10px;
+  background: var(--surface-alt); border: 1px solid var(--border);
+  font-size: 14.5px; color: var(--text-muted);
+}
+.term-box strong { color: var(--text); }
+
+.verify-box {
+  margin: 18px 0 26px; padding: 16px 20px; border-radius: 10px;
+  background: var(--success-soft);
+  border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+}
+.verify-title {
+  font-size: 14px; font-weight: 800; color: var(--success); margin: 0 0 8px;
+}
+
+.anno-list {
+  margin: 0 0 26px; padding: 14px 18px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--border);
 }
 .anno-title {
-  font-size: 13px; font-weight: 800; color: var(--accent);
-  margin: 0 0 10px; letter-spacing: 0.2px; display: flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 700; color: var(--text-faint);
+  margin: 0 0 10px; letter-spacing: 0.3px;
 }
 .anno-item {
-  display: flex; gap: 10px; align-items: flex-start;
-  padding: 6px 0; border-top: 1px dashed var(--border); font-size: 13.8px; color: var(--text-muted);
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; color: var(--text-muted);
 }
 .anno-item:first-of-type { border-top: none; padding-top: 2px; }
 .anno-badge {
-  flex-shrink: 0; margin-top: 2px; padding: 1px 8px; border-radius: 6px;
+  flex-shrink: 0; margin-top: 2px; padding: 2px 8px; border-radius: 6px;
   font-family: "JetBrains Mono", Consolas, monospace; font-size: 11.5px; font-weight: 700;
-  background: var(--primary-soft); color: var(--primary);
+  background: var(--surface-alt); color: var(--text); border: 1px solid var(--border);
 }
 .anno-body strong { color: var(--text); }
 .file-tree {
-  margin: 16px 0 20px; padding: 14px 18px; border-radius: 12px;
+  margin: 18px 0 22px; padding: 16px 20px; border-radius: 10px;
   background: var(--code-bg); border: 1px solid var(--code-border);
-  border-left: 4px solid var(--success);
   font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 13px; line-height: 1.75; color: var(--code-fg);
+  font-size: 13px; line-height: 1.8; color: var(--code-fg);
   overflow-x: auto; white-space: pre;
 }
 .story-box {
-  border-radius: 12px; padding: 15px 18px; margin: 18px 0;
-  background: var(--surface-alt); border: 1px solid var(--border);
-  border-left: 4px solid var(--warning);
+  border-radius: 10px; padding: 16px 20px; margin: 20px 0 24px;
+  background: var(--warning-soft);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
 }
 .story-box .callout-title { color: var(--warning); }
 

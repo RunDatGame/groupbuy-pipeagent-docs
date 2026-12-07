@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 03 课 · 编写公共基础包：统一返回格式、错误码、业务异常与日志防注入 | 实战教学博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p03-types">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">第 03 课 · 写下第一批 Java 代码</span>
+          <span class="pill">Stage 1 · groupbuy-types 模块</span>
+        </div>
+        <h1>第 03 课 · 编写公共基础包：统一返回格式、错误码、业务异常与日志防注入</h1>
+        <p class="lead">
+          搭好空壳后，我们先从最底层的 <code>groupbuy-types</code> 模块写起。整个模块只有 5 个非常精炼的基础类，却规定了以后全项目“接口怎么返回数据”“出错怎么提示”“日志怎么防篡改”的统一标准。跟着 5 个步骤逐个建文件即可。
+        </p>
+      </div>
+
+      <div class="lesson-goal">
+        <div class="lesson-goal-title">🎯 本课完成后，你的 <code>groupbuy-types</code> 目录将长这样</div>
+        <ul>
+          <li><code>constant/Constants.java</code>：全局常量，告别到处手敲字符串。</li>
+          <li><code>response/Response.java</code>：用 Java 21 <code>record</code> 写出的统一接口返回信封。</li>
+          <li><code>enums/ResponseCode.java</code>：按业务模块分段的错误码字典。</li>
+          <li><code>exception/AppException.java</code>：轻量级业务异常（报错不刷屏 100 行堆栈）。</li>
+          <li><code>util/Logs.java</code>：日志安全清洗小工具，挡住恶意换行符伪造日志。</li>
+        </ul>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 1</span>
+        <h3>新建常量类 <code>Constants.java</code></h3>
+      </div>
+      <p>在 <code>groupbuy-types/src/main/java/com/fanjingzhi/groupbuy/types/constant/</code> 目录下新建 <code>Constants.java</code>。为什么要把 <code>"traceId"</code>、<code>"X-Trace-Id"</code> 抽成常量？因为后面过滤器、日志模板、消息队列都会用到它们，抽出来集中管，就不会出现 A 文件写成 <code>traceId</code>、B 文件手抖写成 <code>trace_id</code> 导致排查半天找不到的问题。</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types/.../constant/Constants.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.types.constant;
+
+public final class Constants {
+
+    private Constants() {}
+
+    /** Redis 缓存 Key 或拼接字符串时统一使用的分隔符 */
+    public static final String SPLIT = "_";
+
+    /** 日志 MDC 中存放请求追踪号的键名 */
+    public static final String TRACE_ID = "traceId";
+
+    /** HTTP 请求头与响应头中透传追踪号的名称 */
+    public static final String TRACE_ID_HEADER = "X-Trace-Id";
+}</pre>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 2</span>
+        <h3>编写统一返回信封 <code>Response.java</code></h3>
+      </div>
+      <p>如果后端不约定统一格式，A 接口成功直接返回 <code>"ok"</code>、B 接口返回订单对象、C 接口报错直接抛出 500 空白页，前端同学写代码会非常痛苦。所以正规后端项目都会给所有接口返回值统一套一层“标准信封”：不管成功还是失败，永远返回 <code>code</code>（状态码）、<code>info</code>（中文提示）、<code>data</code>（实际数据）这三个字段。</p>
+
+      <div class="term-box">
+        <strong>💡 新手名词解释：代码里的 <code>public record Response&lt;T&gt;(...)</code> 是什么？</strong><br>
+        <code>record</code> 是 Java 16+ 正式推出的新语法（本项目用 Java 21）。以前写一个带 3 个字段的数据类，得写私有变量、构造方法、getter、<code>equals</code>、<code>toString</code> 一大堆代码；用 <code>record</code> 只要写<strong>一行</strong>，Java 编译器会自动帮你全部生成，而且里面的字段创建后不可修改，非常适合拿来做只读的接口返回值。
+      </div>
+
+      <p>在 <code>types/response/</code> 目录下新建 <code>Response.java</code>：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types/.../response/Response.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.types.response;
+
+import com.fanjingzhi.groupbuy.types.enums.ResponseCode;
+import java.io.Serializable;
+
+public record Response&lt;T&gt;(String code, String info, T data) implements Serializable {
+
+    public static &lt;T&gt; Response&lt;T&gt; success() {
+        return success(null);
+    }
+
+    public static &lt;T&gt; Response&lt;T&gt; success(T data) {
+        return new Response&lt;&gt;(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(), data);
+    }
+
+    public static &lt;T&gt; Response&lt;T&gt; fail(ResponseCode rc) {
+        return new Response&lt;&gt;(rc.getCode(), rc.getInfo(), null);
+    }
+
+    public static &lt;T&gt; Response&lt;T&gt; fail(String code, String info) {
+        return new Response&lt;&gt;(code, info, null);
+    }
+
+    public boolean isSuccess() {
+        return ResponseCode.SUCCESS.getCode().equals(this.code);
+    }
+}</pre>
+      </div>
+
+      <div class="anno-list">
+        <div class="anno-title">代码逐行解释</div>
+        <div class="anno-item">
+          <span class="anno-badge">泛型 &lt;T&gt;</span>
+          <div class="anno-body">意思是 <code>data</code> 里可以装任何类型的数据：返回文字时就是 <code>Response&lt;String&gt;</code>，返回订单详情时就是 <code>Response&lt;OrderDTO&gt;</code>。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">静态工厂方法</span>
+          <div class="anno-body">以后在 Controller 里只需写 <code>Response.success("pong")</code> 或 <code>Response.fail(ResponseCode.ILLEGAL_PARAMETER)</code>，干净直观，不用每次手写 <code>new Response&lt;&gt;("0000", "成功", ...)</code>。</div>
+        </div>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 3</span>
+        <h3>设计分段错误码 <code>ResponseCode.java</code></h3>
+      </div>
+      <p>项目做大后会有几十种业务报错（参数错、活动结束、库存不足、券已核销等）。如果随便从 1 编到 50，过两周连自己都记不清 <code>37</code> 是什么意思。本项目的做法是<strong>按千位数字分区</strong>，看第一位数字就能秒懂是哪个模块出了问题：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>号段</th>
+              <th>代表什么意思</th>
+              <th>常见例子</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>0000</code></td>
+              <td>请求成功</td>
+              <td>正常返回数据</td>
+            </tr>
+            <tr>
+              <td><code>1xxx</code></td>
+              <td>参数或限流错误</td>
+              <td><code>1001</code> 参数非法、<code>1002</code> 缺少必填参数、<code>1003</code> 请求太频繁被限流</td>
+            </tr>
+            <tr>
+              <td><code>2xxx</code></td>
+              <td>营销活动与资格</td>
+              <td><code>2001</code>~<code>2007</code> 活动未开始、库存不足、不符合人群标签</td>
+            </tr>
+            <tr>
+              <td><code>3xxx</code></td>
+              <td>拼团下单与支付</td>
+              <td><code>3001</code>~<code>3008</code> 重复下单、超过限购次数、团已满员</td>
+            </tr>
+            <tr>
+              <td><code>4xxx</code></td>
+              <td>到店核销与退款</td>
+              <td><code>4001</code>~<code>4006</code> 券已被核销、不是适用门店、超过 60 分钟不可反核销</td>
+            </tr>
+            <tr>
+              <td><code>5xxx / 6xxx</code></td>
+              <td>清结算与门店员工</td>
+              <td><code>5001</code>~<code>5003</code> 账务核对异常；<code>6001</code>~<code>6007</code> 员工账号已禁用</td>
+            </tr>
+            <tr>
+              <td><code>9xxx</code></td>
+              <td>系统未知故障</td>
+              <td><code>9001</code>~<code>9003</code> 代码空指针、数据库连接断开等需要程序员立刻排查的错误</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>在 <code>types/enums/</code> 目录下新建 <code>ResponseCode.java</code>（先放最基础的几个枚举，后面做对应业务时再往对应号段里加）：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types/.../enums/ResponseCode.java（核心结构）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.types.enums;
+
+public enum ResponseCode {
+    SUCCESS("0000", "成功"),
+    ILLEGAL_PARAMETER("1001", "参数校验失败"),
+    MISSING_PARAMETER("1002", "缺少必填参数"),
+    RATE_LIMITED("1003", "请求过于频繁，请稍后重试"),
+    SYSTEM_ERROR("9001", "系统繁忙，请稍后重试");
+
+    private final String code;
+    private final String info;
+
+    ResponseCode(String code, String info) {
+        this.code = code;
+        this.info = info;
+    }
+
+    public String getCode() { return code; }
+    public String getInfo() { return info; }
+}</pre>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 4</span>
+        <h3>编写轻量级业务异常 <code>AppException.java</code></h3>
+      </div>
+      <p>写业务代码时，如果发现“商品卖光了”或者“每人限购 1 单”，我们通常会直接 <code>throw new AppException(ResponseCode.xxx)</code> 来中断当前流程并自动回滚数据库事务。但普通的 Java 异常在创建时会自动把当前调用了哪 50 个方法全部抓出来拼成一长串报错堆栈——在抢购高峰期，一秒几千人抢不到库存，每次都抓堆栈既极其耗费 CPU，又会把日志文件刷得一团糟。</p>
+      <p>所以我们在 <code>types/exception/AppException.java</code> 里重写了一行 <code>fillInStackTrace()</code>，告诉 Java：“这是我们意料之中的业务提示，别费劲抓堆栈了，直接返回错误码就行！”</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types/.../exception/AppException.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.types.exception;
+
+import com.fanjingzhi.groupbuy.types.enums.ResponseCode;
+
+public class AppException extends RuntimeException {
+
+    private final String code;
+    private final String info;
+
+    public AppException(ResponseCode responseCode) {
+        super(responseCode.getInfo());
+        this.code = responseCode.getCode();
+        this.info = responseCode.getInfo();
+    }
+
+    public AppException(String code, String info) {
+        super(info);
+        this.code = code;
+        this.info = info;
+    }
+
+    /** 预期内的业务拒单（如库存不足、超限购）不采集昂贵的调用栈 */
+    @Override
+    public synchronized Throwable fillInStackTrace() {
+        return this;
+    }
+
+    public String getCode() { return code; }
+    public String getInfo() { return info; }
+}</pre>
+      </div>
+
+      <div class="anno-list">
+        <div class="anno-title">新手常问：关掉堆栈后，真出 Bug 怎么查？</div>
+        <div class="anno-item">
+          <span class="anno-badge">放心区分</span>
+          <div class="anno-body">只有我们自己主动 <code>throw new AppException(...)</code> 的<strong>业务提示</strong>才不打印堆栈。如果是代码写出了空指针（<code>NullPointerException</code>）或者 SQL 写错了，它们走的是 Java 原生异常，<strong>完整堆栈和报错行号会 100% 原样打印出来</strong>，完全不影响排查真 Bug！</div>
+        </div>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 5</span>
+        <h3>编写日志防注入小工具 <code>Logs.java</code></h3>
+      </div>
+      <p>最后加一个很实用但新手容易忽略的安全小工具。假设接口报错时，我们把用户传进来的参数打进日志：<code>log.warn("参数错误: {}", input)</code>。如果有人故意在参数里塞进一个换行符和假日志文本，比如 <code>abc\n2026-12-08 INFO 管理员登录成功</code>，你的日志文件里就会凭空多出一行假记录！或者有人传一段 10 万字的乱码，直接把日志磁盘撑爆。</p>
+      <p>在 <code>types/util/Logs.java</code> 里写一个 <code>sanitize()</code> 方法：把所有回车、换行、制表符等控制字符替换成普通空格，并且最多只保留前 200 个字符：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types/.../util/Logs.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.types.util;
+
+public final class Logs {
+
+    private static final int MAX_LEN = 200;
+
+    private Logs() {}
+
+    public static String sanitize(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(Math.min(raw.length(), MAX_LEN));
+        boolean prevSpace = false;
+        for (int i = 0; i &lt; raw.length() &amp;&amp; sb.length() &lt; MAX_LEN; i++) {
+            char c = raw.charAt(i);
+            // 把换行(\n)、回车(\r)、Tab(\t)等控制字符全部换成普通空格
+            if (c &lt; 0x20 || c == 0x7F) {
+                if (!prevSpace) {
+                    sb.append(' ');
+                    prevSpace = true;
+                }
+            } else {
+                sb.append(c);
+                prevSpace = (c == ' ');
+            }
+        }
+        return raw.length() &gt; MAX_LEN ? sb.append("...(truncated)").toString() : sb.toString();
+    }
+}</pre>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🎯 本步验证：编译检查 <code>groupbuy-types</code></div>
+        写完这 5 个文件后，在终端执行 <code>.\mvnw.cmd -pl groupbuy-types test-compile</code>。看到 <code>BUILD SUCCESS</code> 且没有任何红色报错，就说明我们的最底层公共包已经稳稳落盘！
+      </div>
+
+      <div class="callout tip">
+        <div class="callout-title">✅ 第 03 课完成！下一步把项目真正跑起来</div>
+        公共工具已经齐了，下一课我们不连数据库，先写出启动类、第一个 <code>/ping</code> 接口、请求追踪号和全局异常处理器，在浏览器里亲眼看到接口返回 JSON：<a href="p04-first-api-traceid.html">前往第 04 课：跑通第一个接口 →</a>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本课目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

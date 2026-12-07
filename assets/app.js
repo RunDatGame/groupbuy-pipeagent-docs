@@ -1,12 +1,12 @@
 (function () {
   window.COURSE_STAGES = [
-    { id: 'all', name: '全部 25 篇', track: 'all' },
+    { id: 'all', name: '全部 29 篇', track: 'all' },
     { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）', track: 'wiki' },
     { id: 's1', name: '阶段一：Java 核心与 JVM', track: 'wiki' },
     { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式', track: 'wiki' },
     { id: 's3', name: '阶段三：数据库与核心中间件', track: 'wiki' },
     { id: 's4', name: '阶段四：AI、商业架构、Git 与系统设计', track: 'wiki' },
-    { id: 'p1', name: '🚀 专栏 Stage 1：立项、7模块DDD骨架与DB基建', track: 'devlog' }
+    { id: 'p1', name: '🚀 Stage 1：从零建仓、写基础代码到连库建表（7 课）', track: 'devlog' }
   ];
 
   window.COURSE_CHAPTERS = [
@@ -284,42 +284,90 @@
       keywords: '系统设计 秒杀 热点拆分 延迟关单 时间轮 短链接 base62 301 302 幂等 面试 讲稿 star 压测'
     },
 
-    // ============ 独立连载专栏：团购平台从 0 到 1 开发全纪实 ============
+    // ============ 独立连载专栏：团购平台从 0 到 1 手把手教学（Stage 1 共 7 课） ============
     {
       id: 'p00-roadmap',
       stage: 'p1',
       file: 'p00-roadmap-architecture.html',
-      num: '连载00',
-      badge: '专栏 · 总序与路线图',
+      num: '第01课',
+      badge: 'Stage 1 · 第 01 课',
       badgeClass: 'purple',
-      title: '开篇总序：《餐饮团购与清结算平台》从 0 到 1 六阶段架构设计路线图与工程铁律',
-      desc: '拆解真实到店拼团业务痛点、7 模块 COLA DDD 依赖倒置演进、全周期 6 阶段里程碑表，以及 Day 1 即落地的 Record、虚拟线程 MDC 边界、零堆栈 AppException、SEC-10 日志清洗与 Testcontainers 铁律。',
-      projectTag: '独立连载 · Stage 1：架构总纲与工程规范',
-      keywords: '连载 从0到1 路线图 7模块 ddd archunit 虚拟线程 record fillinstacktrace testcontainers 日志注入'
+      title: '项目导览：我们要做一个什么团购系统？新手也能听懂的 7 模块分工',
+      desc: '零代码入门：用“开餐馆分工”讲透 7 个 Maven 模块各自干什么、以后写代码怎么找文件夹，以及 Stage 1 全部 7 课的学习顺序。',
+      projectTag: '手把手教学 · 第 01 课：搞懂业务与模块分工',
+      keywords: '教学 从0到1 导览 7模块 分工 餐馆比喻 依赖倒置 路线图'
     },
     {
       id: 'p01-scaffold',
       stage: 'p1',
       file: 'p01-m1-scaffold-archunit.html',
-      num: '连载01',
-      badge: '专栏 · Stage 1 (M1)',
+      num: '第02课',
+      badge: 'Stage 1 · 第 02 课',
       badgeClass: 'purple',
-      title: '从 0 创建 7 模块 Maven 工程：BOM 版本锁、全局基类、请求全链路与 ArchUnit 铁律',
-      desc: '零外部依赖先行贯通：Maven -parameters 与 BOM/Nacos3 排雷、types 四件套 JVM 与安全剖析、一次 HTTP /ping 请求如何穿透 4 层并注入 TraceId、404 静默陷阱与 7 条 ArchUnit 字节码防线。',
-      projectTag: '独立连载 · Stage 1：M1 骨架建仓逐层深挖',
-      keywords: 'maven bom pom 7模块 parameters sentinel nacos3 types response appexception logs traceidfilter globalexceptionhandler archunit systemcontroller'
+      title: '动手建项目：环境准备、用 IDEA 新建父工程与 7 个子模块',
+      desc: '5 步手把手建仓：检查 JDK 21、写父 pom.xml 统一管版本、逐个配好 7 个子模块依赖、避开 Nacos 3 版本冲突，并跑通第一次编译。',
+      projectTag: '手把手教学 · 第 02 课：Maven 父子工程建仓',
+      keywords: 'idea jdk21 maven 父子工程 pom bom dependencyManagement parameters nacos3 冲突 编译'
+    },
+    {
+      id: 'p03-types',
+      stage: 'p1',
+      file: 'p03-common-types.html',
+      num: '第03课',
+      badge: 'Stage 1 · 第 03 课',
+      badgeClass: 'purple',
+      title: '编写公共基础包：统一返回格式、错误码、业务异常与日志防注入',
+      desc: '专注写好 groupbuy-types 的 5 个小文件：Constants 常量、Java 21 record 版 Response 信封、分段错误码、轻量业务异常与 Logs 日志清洗。',
+      projectTag: '手把手教学 · 第 03 课：groupbuy-types 公共基座',
+      keywords: 'types constants response record responsecode 错误码 appexception fillinstacktrace logs 日志注入'
+    },
+    {
+      id: 'p04-first-api',
+      stage: 'p1',
+      file: 'p04-first-api-traceid.html',
+      num: '第04课',
+      badge: 'Stage 1 · 第 04 课',
+      badgeClass: 'purple',
+      title: '跑通第一个接口：写 /ping 和 /info，加上链路号与全局异常处理',
+      desc: '零数据库先把项目跑起来：写启动类与最简 yml、串通 Controller→QryExe→Domain、加 TraceIdFilter 快递单号与全局异常翻译官，浏览器直接验 JSON！',
+      projectTag: '手把手教学 · 第 04 课：点亮第一个 HTTP 接口',
+      keywords: 'application ping info systemcontroller serviceinfoqryexe traceidfilter mdc globalexceptionhandler 404'
+    },
+    {
+      id: 'p05-archunit',
+      stage: 'p1',
+      file: 'p05-archunit-guard.html',
+      num: '第05课',
+      badge: 'Stage 1 · 第 05 课',
+      badgeClass: 'purple',
+      title: '给代码装上“防乱写警报”：手把手写 ArchUnit 架构测试',
+      desc: '零基础学架构单元测试：用大白话读懂 7 条防越界规则、写出 ArchitectureTest.java，再亲手做一次故意违规实验看它秒报红灯！',
+      projectTag: '手把手教学 · 第 05 课：ArchUnit 自动防越界',
+      keywords: 'archunit 架构测试 单元测试 依赖倒置 规则 防越界 architecturetest'
+    },
+    {
+      id: 'p06-docker',
+      stage: 'p1',
+      file: 'p06-docker-middleware.html',
+      num: '第06课',
+      badge: 'Stage 1 · 第 06 课',
+      badgeClass: 'purple',
+      title: '搭好本地运行环境：用 Docker 一键拉起 MySQL、Redis、RabbitMQ 等 7 个服务',
+      desc: '新手友好 Docker 实操：一图看懂宿主机避撞端口与容器内网端口、排掉 Nacos 3 与 XXL-JOB 探活坑，一条命令拉起全部 7 个健康服务！',
+      projectTag: '手把手教学 · 第 06 课：Docker Compose 7 容器',
+      keywords: 'docker compose 端口映射 mysql redis rabbitmq nacos3 xxl-job prometheus grafana healthy'
     },
     {
       id: 'p02-infra-db',
       stage: 'p1',
       file: 'p02-infra-docker-flyway.html',
-      num: '连载02',
-      badge: '专栏 · Stage 1 基建',
+      num: '第07课',
+      badge: 'Stage 1 · 第 07 课',
       badgeClass: 'purple',
-      title: '基建落盘：Docker 端口避撞编排、Dev/Prod 调优与 V1 四大域 18 张表全设计',
-      desc: 'Docker 多容器端口避撞与无 curl 容器探活技巧；Little 定律算 Hikari 连接池、Nacos3/Redisson/Tomcat 3000 并发 SYN 溢出调优；Flyway V1 四大域 18 张表逐表拆解与 V2~V9 演进脉络。',
-      projectTag: '独立连载 · Stage 1：Docker Compose + 调优配置 + V1 Schema',
-      keywords: 'docker compose 端口冲突 nacos3 xxl-job healthcheck hikaricp redisson accept-count application.yml v1 sql 18张表 participation_guard outbox'
+      title: '连上数据库与自动建表：配好 Spring Boot 参数，用 Flyway 建出 18 张业务表',
+      desc: 'Stage 1 收官实操：拆清 base/dev/prod 三份配置、大白话听懂连接池设 20 与 accept-count=1000，按 4 个场景认清 V1 18 张表并一键自动建库！',
+      projectTag: '手把手教学 · 第 07 课：三态配置 + Flyway V1 18 表',
+      keywords: 'application.yml dev prod hikaricp accept-count flyway v1 sql 18张表 participation_guard outbox show tables'
     }
   ];
 

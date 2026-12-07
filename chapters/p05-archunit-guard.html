@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 05 课 · 给代码装上“防乱写警报”：手把手写 ArchUnit 架构测试 | 实战教学博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p05-archunit">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">第 05 课 · 架构防腐蚀实战</span>
+          <span class="pill">Stage 1 · ArchUnit 单元测试</span>
+        </div>
+        <h1>第 05 课 · 给代码装上“防乱写警报”：手把手写 ArchUnit 架构测试</h1>
+        <p class="lead">
+          第 01 课我们定下了规矩：核心业务层（<code>domain</code>）不准碰数据库代码和 Web 代码，基础设施层不准反向调用控制器。但如果只靠口头约定，项目写到第 3 周赶进度时，很容易顺手写乱。这一课我们用 10 分钟给项目装一套自动检查脚本——谁敢乱写跨层引用，运行测试立刻亮红灯！
+        </p>
+      </div>
+
+      <div class="lesson-goal">
+        <div class="lesson-goal-title">🎯 本课学习与实操目标</div>
+        <ul>
+          <li>用大白话搞懂什么是 <code>ArchUnit</code>，它和普通单元测试有什么区别。</li>
+          <li>在 <code>group-buy-app</code> 测试目录写好 <code>ArchitectureTest.java</code> 的 7 条守护规则。</li>
+          <li>跑通一次全绿测试，并亲手做一次“故意违规实验”，亲眼看它如何揪出乱写的代码。</li>
+        </ul>
+      </div>
+
+      <div class="term-box">
+        <strong>💡 新手名词解释：什么是 ArchUnit？</strong><br>
+        普通单元测试测的是“<code>1 + 1</code> 等不等于 <code>2</code>”；而 <strong>ArchUnit 测的是“你的代码结构写得规不规范”</strong>。它直接扫描编译出来的 <code>.class</code> 文件，检查 A 包里的类有没有偷偷 <code>import</code> 了不该引用的 B 包。只要发现违规，单元测试直接报错失败，就像给代码装了一个全自动巡检员。
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 1</span>
+        <h3>确认测试依赖已引入</h3>
+      </div>
+      <p>打开 <code>group-buy-app/pom.xml</code>，确认里面已经引入了 <code>archunit-junit5</code>（版本号由第 02 课的父 POM 统一锁定为 <code>1.3.0</code>，且 <code>scope</code> 是 <code>test</code>，打包上线时不会把测试库带进生产程序）：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/pom.xml（ArchUnit 测试依赖）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>&lt;dependency&gt;
+    &lt;groupId&gt;com.tngtech.archunit&lt;/groupId&gt;
+    &lt;artifactId&gt;archunit-junit5&lt;/artifactId&gt;
+    &lt;scope&gt;test&lt;/scope&gt;
+&lt;/dependency&gt;</pre>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 2</span>
+        <h3>先看懂我们要写哪 7 条“防乱写规则”</h3>
+      </div>
+      <p>在写代码之前，先用人话把 7 条规则对应清楚，你会发现它们全部和第 01 课的餐馆分工一一吻合：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>规则编号</th>
+              <th>被检查的包</th>
+              <th>大白话规定（绝对不允许做什么）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>规则 1</td>
+              <td><code>types</code>（公共包）</td>
+              <td>最底层谁都不认识，不准反向依赖上面任何业务或框架包。</td>
+            </tr>
+            <tr>
+              <td>规则 2</td>
+              <td><code>api</code>（接口契约）</td>
+              <td>只定义入参出参，不准依赖 <code>domain</code>、<code>infrastructure</code>、<code>trigger</code>。</td>
+            </tr>
+            <tr>
+              <td>规则 3 &amp; 4</td>
+              <td><code>application</code>（编排层）</td>
+              <td>不准依赖外层的 <code>infrastructure</code> 和 <code>trigger</code>；也不准直接出现 Web、MyBatis、Redis、MQ、Jackson 具体类。</td>
+            </tr>
+            <tr>
+              <td>规则 5 &amp; 6</td>
+              <td><code>domain</code>（核心业务层）</td>
+              <td>保持 100% 纯净！不准依赖外层任何模块，也不准出现 Web、MyBatis、JDBC、Redis、MQ、Jackson 具体类。</td>
+            </tr>
+            <tr>
+              <td>规则 7</td>
+              <td><code>infrastructure</code>（实现层）</td>
+              <td>负责读写数据库，绝对不准反向去调 <code>trigger</code> 里的 Controller。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 3</span>
+        <h3>新建 <code>ArchitectureTest.java</code> 写入 7 条规则</h3>
+      </div>
+      <p>在 <code>group-buy-app/src/test/java/com/fanjingzhi/groupbuy/</code> 目录下新建 <code>ArchitectureTest.java</code>，写入下面代码：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/src/test/.../ArchitectureTest.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy;
+
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.junit.AnalyzeClasses;
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+@AnalyzeClasses(
+        packages = "com.fanjingzhi.groupbuy",
+        importOptions = ImportOption.DoNotIncludeTests.class
+)
+public class ArchitectureTest {
+
+    // domain 和 application 绝对禁止直接引用的技术框架黑名单
+    private static final String[] TECH_BLACKLIST = {
+            "jakarta.servlet..", "org.springframework.web..",
+            "org.apache.ibatis..", "org.springframework.jdbc..",
+            "org.springframework.amqp..", "com.baomidou..",
+            "org.redisson..", "redis.clients..", "com.fasterxml.jackson.."
+    };
+
+    @ArchTest
+    static final ArchRule types_should_not_depend_on_upper_layers =
+            noClasses().that().resideInAPackage("..groupbuy.types..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "..groupbuy.api..", "..groupbuy.domain..",
+                            "..groupbuy.application..", "..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    @ArchTest
+    static final ArchRule api_should_not_depend_on_outer_layers =
+            noClasses().that().resideInAPackage("..groupbuy.api..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "..groupbuy.domain..", "..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    @ArchTest
+    static final ArchRule application_should_not_depend_on_outer_layers =
+            noClasses().that().resideInAPackage("..groupbuy.application..")
+                    .should().dependOnClassesThat().resideInAnyPackage("..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    @ArchTest
+    static final ArchRule application_should_be_free_of_technical_types =
+            noClasses().that().resideInAPackage("..groupbuy.application..")
+                    .should().dependOnClassesThat().resideInAnyPackage(TECH_BLACKLIST);
+
+    @ArchTest
+    static final ArchRule domain_should_not_depend_on_outer_layers =
+            noClasses().that().resideInAPackage("..groupbuy.domain..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "..groupbuy.application..", "..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    @ArchTest
+    static final ArchRule domain_should_be_free_of_technical_types =
+            noClasses().that().resideInAPackage("..groupbuy.domain..")
+                    .should().dependOnClassesThat().resideInAnyPackage(TECH_BLACKLIST);
+
+    @ArchTest
+    static final ArchRule infrastructure_should_not_depend_on_trigger =
+            noClasses().that().resideInAPackage("..groupbuy.infrastructure..")
+                    .should().dependOnClassesThat().resideInAnyPackage("..groupbuy.trigger..");
+}</pre>
+      </div>
+
+      <div class="anno-list">
+        <div class="anno-title">代码逐行解释</div>
+        <div class="anno-item">
+          <span class="anno-badge">DoNotIncludeTests</span>
+          <div class="anno-body"><strong>为什么忽略测试代码？</strong> 只扫描 <code>src/main</code> 里的正式业务代码，不扫描 <code>src/test</code> 里的测试工具类，避免测试辅助代码误触警报。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">包名里的两点 ..</span>
+          <div class="anno-body"><code>"..groupbuy.domain.."</code> 里的两个点是通配符，表示匹配 <code>groupbuy.domain</code> 以及它下面所有子包里的每一个类。</div>
+        </div>
+      </div>
+
+      <div class="step-head">
+        <span class="step-num">Step 4</span>
+        <h3>运行测试 + 亲手做一次“故意违规实验”</h3>
+      </div>
+      <p>在根目录终端输入下面命令运行全部单元测试：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>PowerShell · 运行架构守卫测试</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>.\mvnw.cmd -o test</pre>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🎯 本步验证：看到 7 条规则全部 PASS</div>
+        终端会显示 <code>ArchitectureTest — Tests run: 7, Failures: 0, Errors: 0</code>，说明当前 7 个模块的代码边界干干净净。<br>
+        <strong>强烈建议你做个 30 秒小实验</strong>：故意去 <code>groupbuy-infrastructure</code> 里随便建个类引入一下 <code>SystemController</code>，再跑一遍 <code>.\mvnw.cmd -o test</code>，你会立刻看到控制台标红打印出违规的类名和行号！删掉那行测试代码后再跑一次，重新恢复全绿。
+      </div>
+
+      <div class="callout tip">
+        <div class="callout-title">✅ 第 05 课完成！纯 Java 骨架部分全部验收完毕</div>
+        到这里，我们零数据库的 7 模块项目骨架、第一个接口、请求追踪、异常处理与自动防乱写守卫已经全部搞定。接下来进入外部环境搭建：<a href="p06-docker-middleware.html">前往第 06 课：用 Docker 一键拉起本地 7 个中间件服务 →</a>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本课目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>
