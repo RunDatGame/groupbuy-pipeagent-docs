@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>09 · 全栈工程基建与排障手册 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="09-eng">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill">Maven / Docker Compose</span>
+          <span class="pill green">Testcontainers 真实容器集成测试</span>
+          <span class="pill amber">Vue 3 + React/Three.js + Python 混编</span>
+        </div>
+        <h1>09 · 全栈工程基建与排障手册：Maven、Docker、集成测试与前后端联调</h1>
+        <p class="lead">
+          写得出业务代码只是第一步，能把工程稳稳跑起来、写出敢在真实容器里压测的集成测试、遇到报错知道上哪排查，才是区分“做过演示 Demo”和“能进组上手干活”的关键。
+        </p>
+      </div>
+
+      <h2>一、Maven 多模块构建与常用保命命令</h2>
+      <p>在 IDEA 里经常碰到“明明改了 <code>api</code> 模块的 DTO，运行 <code>app</code> 时报找不到新字段”。记住下面两条核心命令（用项目自带的 Maven Wrapper <code>.\mvnw.cmd</code>，免本机版本打架）：</p>
+      <div class="code-wrap">
+        <div class="code-head"><span>Maven 日常高频命令（PowerShell）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre># 1. 只跑快速离线单元测试（Surefire），几秒出结果，包括 ArchUnit 架构检查
+.\mvnw.cmd -o test
+
+# 2. 改了底层 api/domain 后，把依赖模块连同主模块一起编译校验（-pl 指定模块 -am 连带上游依赖）
+.\mvnw.cmd -o -pl group-buy-app -am test-compile
+
+# 3. 跑完整端到端验证（含 Testcontainers 启动真实容器的 *IT 集成测试，需先开 Docker Desktop）
+.\mvnw.cmd verify</pre>
+      </div>
+
+      <h2>二、Docker Compose 本地基础设施与端口避坑</h2>
+      <p>为了避免本机乱装 MySQL/Redis 把电脑环境搞脏，两个项目都用 Docker Compose 把依赖关进容器里。你拼团项目特地避开了默认端口冲突：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>容器名</th><th>用途</th><th>宿主机映射端口</th><th>排错必查要点</th></tr></thead>
+          <tbody>
+            <tr><td><code>gbp-mysql</code></td><td>MySQL 8.0 业务与调度库</td><td><code>13307</code> (容器内 3306)</td><td>连不上先看 Docker Desktop 左下角是不是绿色 <code>Engine running</code>，再看容器是否 <code>healthy</code></td></tr>
+            <tr><td><code>gbp-redis</code></td><td>Redis 7 缓存/Lua/Bitmap</td><td><code>16380</code> (容器内 6379)</td><td><strong>Redisson 大坑</strong>：无密码时 yaml 里千万别写 <code>password: ""</code>，空串会诱发发 AUTH 报错！应整行省略</td></tr>
+            <tr><td><code>gbp-rabbitmq</code></td><td>AMQP 5672 + 管理界面</td><td><code>5673</code> / <code>15673</code></td><td>浏览器打开 <code>http://localhost:15673</code> 可实时看队列堆积和死信消息</td></tr>
+            <tr><td><code>PipeScope Postgres</code></td><td>PostgreSQL + pgvector</td><td>Compose 启动</td><td>通过 <code>start-project.ps1</code> 统一拉起数据库、Java API 与 Vite 前端</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>三、为什么两个项目都坚决不用 H2 替代真实库做集成测试？</h2>
+      <ul>
+        <li><strong>“用 Mock 测并发等于没测！”</strong>—— 这是你项目 <code>ConcurrencyIT.java</code> 注释里的原话。H2 内存数据库既不支持 MySQL InnoDB 真实的间隙锁/CAS 竞争语义，也不支持 Redis 的 Lua 单线程脚本与 PostgreSQL 的 <code>pgvector</code> 向量语法。</li>
+        <li><strong>正确方案</strong>：团购项目在 <code>mvn verify</code> 阶段通过 <strong>Testcontainers</strong> 自动拉起临时的真实 MySQL 8 + Redis 容器做并发压力测试；PipeScope 则引入 <strong>Embedded Postgres</strong> 真实二进制引擎做集成测试。</li>
+      </ul>
+
+      <h2>四、双项目前端栈与跨语言协同机制</h2>
+      <ul>
+        <li><strong>项目 1 前端（Vue 3 + Pinia + Element Plus + Axios）</strong>：
+          <ul>
+            <li><strong>Router + 路由守卫</strong>：区分 C 端游客与商家/店员后台页面，未登录自动跳登录页；</li>
+            <li><strong>Axios 请求拦截器</strong>：统一从本地存储取出 JWT 塞进 <code>Authorization: Bearer ...</code>；响应拦截器统一解包 <code>{code, info, data}</code> 并在 <code>code !== '0000'</code> 时弹出友好报错；</li>
+            <li><strong>Vite Dev Proxy</strong>：开发时前端跑在 <code>5173</code> 端口，通过代理把 <code>/api</code> 转给后端 <code>8092</code>（避免浏览器跨域 CORS 拦截）。</li>
+          </ul>
+        </li>
+        <li><strong>项目 2 前端与计算混编（React + Three.js + Python Worker）</strong>：
+          <ul>
+            <li>前端用 <strong>Three.js（WebGL）</strong> 直接加载管道三维 <code>.glb</code> 模型实现旋转、缩放、点击病害节点定位到对应视频时间戳证据；</li>
+            <li>由于 YOLO/3D 几何计算是重 CPU/GPU 活，不能让 Java Spring Boot 硬抗，而是由 Java 主管权限/任务状态/审计账本，通过异步任务队列交给 <strong>Python Worker（PyTorch/CUDA 11.8 + Blender）</strong> 执行计算并回传产物审计。</li>
+          </ul>
+        </li>
+      </ul>
+
+      <h2>五、本地启动排障速查清单（遇到红字先看这 4 条）</h2>
+      <ol>
+        <li><strong>启动刷屏 <code>nacos.client.config.listener Client not connected</code></strong>：本机未启 Nacos 容器，启动参数加 <code>--spring.cloud.nacos.config.enabled=false</code>。</li>
+        <li><strong>启动刷屏 <code>xxl-job Connection refused 127.0.0.1:8086</code></strong>：本机未启 XXL-JOB 调度中心，加 <code>--xxl.job.executor.enabled=false</code>。</li>
+        <li><strong>IDEA 插件市场转圈或 Maven 拉不到外网依赖</strong>：检查本地代理端口（如 <code>127.0.0.1:7897</code>）是否已在 IDEA HTTP Proxy 与 Maven <code>settings.xml</code> 中正确配好。</li>
+        <li><strong>Docker 报错 <code>WSL_E_DISTRO_NOT_FOUND</code> 或管道连不上</strong>：刚打开 Docker Desktop 正在初始化内核，耐心等主界面左下角变绿 <code>Engine running</code> 再执行命令。</li>
+      </ol>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

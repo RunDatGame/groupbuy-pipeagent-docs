@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>01 · Redis 全面通关指南 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="01-redis">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill rose">重磅专题 · 可替代系统网课</span>
+          <span class="pill">Redisson 3.52</span>
+          <span class="pill green">Lua 原子脚本 / Bitmap / 缓存防线</span>
+        </div>
+        <h1>01 · Redis 全面通关指南：从底层数据结构到高并发锁、Lua 库存与集群高可用</h1>
+        <p class="lead">
+          不用再东拼西凑看几十小时的零碎网课。这一章把 Redis 从“为什么要发明它”、5+3 数据结构底层编码、单线程为什么还能每秒 10 万 QPS、RDB/AOF 持久化、主从哨兵集群，一直讲到你拼团项目里真实的 <code>StockGateImpl</code>（Lua 扣库存与 M8 真实 Bug）、<code>ActivityRepositoryImpl</code>（缓存三防线 + Redisson 单飞锁）和人群 Bitmap 全链路实战。
+        </p>
+      </div>
+
+      <h2>一、先搞懂本质：Redis 到底是什么？为什么它快到离谱？</h2>
+      <p>
+        一句话概括：<strong>Redis（Remote Dictionary Server）是一个把数据主要放在「内存」里的 Key-Value 高速数据库</strong>。如果说 MySQL 是放在硬盘上的“巨型档案室”（容量大、能复杂查表、支持严谨事务，但磁盘寻址慢，单机通常抗几千 QPS），那 Redis 就是放在店员手边的“记忆记事本”（单机轻松抗住 <strong>8 万~10 万 QPS</strong>，响应耗时通常在 <strong>1 毫秒以内</strong>）。
+      </p>
+
+      <h3>1.1 经典面试必问：Redis 核心命令是单线程，凭什么还能扛 10 万并发？</h3>
+      <p>很多初学者一听“单线程”就觉得性能肯定差，其实刚好相反——在内存计算面前，<strong>多线程之间抢锁、切换上下文反而更慢</strong>。Redis 快靠的是 4 张王牌：</p>
+      <ol>
+        <li><strong>纯内存操作</strong>：内存读写速度比机械磁盘快几万倍、比固态硬盘也快上千倍。</li>
+        <li><strong>高效的数据结构</strong>：作者给每种类型都精挑细选了底层数据结构（如 SDS 动态字符串、跳表 SkipList、压缩列表 Listpack）。</li>
+        <li><strong>单线程执行命令 = 天然零锁冲突</strong>：所有业务命令排队挨个进 CPU 执行，不存在多线程死锁和上下文切换开销（就像高铁站单通道刷身份证过闸机，每人 0.1 秒，一分钟能过几百人）。</li>
+        <li><strong>I/O 多路复用（epoll）</strong>：这是最容易听晕的词，用生活场景翻译一下——<strong>一个餐厅服务员（单线程）同时盯 500 桌客人（5000 个 Socket 连接），哪桌举手点菜（事件就绪）他才过去记账，而不是站在一桌旁边干等客人看半小时菜单！</strong></li>
+      </ol>
+
+      <div class="callout info">
+        <div class="callout-title">💡 Redis 6.0 之后的“多线程”是怎么回事？别被忽悠了！</div>
+        从 Redis 6.0 开始官方确实引入了多线程，但<strong>仅仅用来并行处理网络数据的读写和协议解析（I/O Threads），真正修改内存数据、执行命令依然是核心单线程</strong>！所以 Redis 的命令执行依然天然线程安全，不需要你自己加锁。
+      </div>
+
+      <h2>二、数据结构全家桶：不仅是背名字，要看懂命令、底层与真实场景</h2>
+      <p>在公司里用 Redis，80% 的水平差距体现在“<strong>遇到不同需求能不能选对数据类型</strong>”。下面把常用的 5 大基础结构 + 3 大扩展结构一次讲透：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>数据类型</th>
+              <th>常见 CLI 命令速查</th>
+              <th>底层真实编码（面试加分项）</th>
+              <th>真实业务场景与我们项目的用法</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>String（字符串）</strong></td>
+              <td><code>SET k v EX 60 NX</code><br><code>GET k</code> / <code>INCRBY k 1</code></td>
+              <td><strong>SDS（简单动态字符串）</strong>：记录长度 O(1)、二进制安全、预分配防溢出</td>
+              <td>存活动 JSON 缓存、验证码、分布式锁、<code>gbp:stock:sku:{id}</code> 扣减库存计数器</td>
+            </tr>
+            <tr>
+              <td><strong>Hash（哈希）</strong></td>
+              <td><code>HSET user:1 name 张三</code><br><code>HGETALL user:1</code> / <code>HINCRBY</code></td>
+              <td>数据少时用 <strong>Listpack</strong>（省内存），多时转为 <strong>HashTable（渐进式 rehash）</strong></td>
+              <td>存对象局部字段（改用户等级不用反序列化整个 JSON）、购物车商品数量</td>
+            </tr>
+            <tr>
+              <td><strong>List（列表）</strong></td>
+              <td><code>LPUSH</code> / <code>RPOP</code> / <code>LRANGE 0 9</code> / <code>BRPOP</code></td>
+              <td><strong>QuickList</strong>（双向链表 + Listpack 的结合体）</td>
+              <td>最新消息流（如首页滚动最新订单 10 条）、轻量级异步队列</td>
+            </tr>
+            <tr>
+              <td><strong>Set（集合）</strong></td>
+              <td><code>SADD</code> / <code>SREM</code> / <code>SISMEMBER</code> / <code>SINTER</code>(交集)</td>
+              <td>全为整数用 <strong>IntSet</strong>，否则用 <strong>HashTable</strong>（O(1) 判重）</td>
+              <td>自动去重：抽奖已中奖池、共同好友（交集 <code>SINTER</code>）、黑名单校验</td>
+            </tr>
+            <tr>
+              <td><strong>ZSet（有序集合）</strong></td>
+              <td><code>ZADD rank 98 张三</code><br><code>ZREVRANGE rank 0 9 WITHSCORES</code></td>
+              <td>小数据时用 <strong>Listpack</strong>，大时用 <strong>SkipList（跳表）+ HashTable</strong></td>
+              <td>热门拼团排行榜（按销量分数排序）、延迟队列（score 存时间戳）</td>
+            </tr>
+            <tr>
+              <td><strong>Bitmap（位图）</strong></td>
+              <td><code>SETBIT tag:1 10086 1</code><br><code>GETBIT tag:1 10086</code> / <code>BITCOUNT</code></td>
+              <td>本质还是 String，但按<strong>二进制 bit 位（1字节=8位）</strong>操作</td>
+              <td><strong>超级省内存！</strong> 1 亿用户签到或圈选“新客标签”只占 <code>12.5 MB</code>！我们项目人群标签就是它</td>
+            </tr>
+            <tr>
+              <td><strong>HyperLogLog</strong></td>
+              <td><code>PFADD uv:today u1 u2</code><br><code>PFCOUNT uv:today</code></td>
+              <td>概率基数算法，固定只占 <strong>12 KB</strong> 内存（约 0.81% 标准误差）</td>
+              <td>统计网站日活 UV（百万独立访客不用 Set 撑爆内存）</td>
+            </tr>
+            <tr>
+              <td><strong>GEO（地理位置）</strong></td>
+              <td><code>GEOADD stores 116.4 39.9 朝阳店</code><br><code>GEOSEARCH ... BYRADIUS 3 km</code></td>
+              <td>底层就是 <strong>ZSet + Geohash 编码</strong>（把二维经纬度压成一维整数 score）</td>
+              <td>美团/抖音附近 3 公里门店搜索、按距离排序</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout tip">
+        <div class="callout-title">🔍 重点理解：ZSet 为什么用「跳表（SkipList）」而不用红黑树？</div>
+        <ol>
+          <li><strong>范围查找超快</strong>：排行榜常要查“第 10 名到第 50 名”，跳表底层是链表，定位到第 10 名后顺着指针往后扫 40 步就完事；红黑树还得中序遍历回溯。</li>
+          <li><strong>实现简单、并发改造成本低</strong>，内存占用与平均 O(logN) 查询复杂度都不输红黑树。</li>
+        </ol>
+      </div>
+
+      <h2>三、本项目实战一：人群标签 Bitmap 与故障降级（<code>CrowdBitmapCoord</code>）</h2>
+      <p>
+        假设公司有 <strong>1000 万用户</strong>，运营配置了一个「仅限新客参加」的活动。如果每次用户点开试算接口都要去 MySQL 查一张千万行的 <code>crowd_tag_detail(tag_id, user_id)</code> 表，数据库直接慢哭。
+      </p>
+      <p>
+        <strong>我们的解法（<code>ActivityRepositoryImpl</code>）</strong>：用 Redis Bitmap！每一个二进制位代表一个 <code>user_id</code>——第 <code>10086</code> 位是 <code>1</code> 代表该用户命中“新客标签”，是 <code>0</code> 代表不在人群里。1 千万个位加起来才 <strong>1.25 MB</strong> 内存，一次 <code>GETBIT</code> 耗时不到 0.2 毫秒！
+      </p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 150" style="max-width:780px;width:100%;height:auto;">
+          <rect x="10" y="12" width="800" height="126" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+          <text x="28" y="38" font-size="13.5" font-weight="700" fill="#0f172a">Redis Key: gbp:tag:bitmap:101  （二进制位图，每一位对应 1 个 user_id）</text>
+          <!-- bit cells -->
+          <g font-family="Consolas,monospace" font-size="13" text-anchor="middle">
+            <rect x="30" y="54" width="66" height="44" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/><text x="63" y="81" fill="#64748b" font-weight="700">0</text><text x="63" y="118" font-size="11" fill="#64748b">uid=0</text>
+            <rect x="104" y="54" width="66" height="44" rx="6" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/><text x="137" y="81" fill="#059669" font-weight="800">1</text><text x="137" y="118" font-size="11" fill="#059669">uid=1 (命中)</text>
+            <rect x="178" y="54" width="66" height="44" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/><text x="211" y="81" fill="#64748b" font-weight="700">0</text><text x="211" y="118" font-size="11" fill="#64748b">uid=2</text>
+            <rect x="252" y="54" width="66" height="44" rx="6" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/><text x="285" y="81" fill="#059669" font-weight="800">1</text><text x="285" y="118" font-size="11" fill="#059669">uid=3 (命中)</text>
+            <rect x="326" y="54" width="66" height="44" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/><text x="359" y="81" fill="#64748b" font-weight="700">0</text><text x="359" y="118" font-size="11" fill="#64748b">uid=4</text>
+            <text x="430" y="81" font-size="18" fill="#94a3b8">...</text>
+            <rect x="468" y="54" width="110" height="44" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/><text x="523" y="81" fill="#1d4ed8" font-weight="800">1</text><text x="523" y="118" font-size="11" fill="#1d4ed8">uid=10086</text>
+          </g>
+          <text x="605" y="75" font-size="12" fill="#475569">⚡ 查询 O(1) 极快</text>
+          <text x="605" y="96" font-size="12" fill="#d97706" font-weight="700">⚠️ Redis 宕机自动回源 MySQL</text>
+        </svg>
+        <div class="figure-cap">图：用极少内存判断千万级用户是否命中的 Bitmap 原理（注意：大 userId 应避免离散跨度几十亿造成稀疏大 Key）</div>
+      </div>
+
+      <h3>实战踩坑：如果 Redis 突然挂了，千万不能把所有请求当成“不在人群里”！</h3>
+      <p>
+        在 <code>ActivityRepositoryImpl.java</code> 里，我们专门写了一层 <code>try ... catch (RedisConnectionFailureException | RedisException)</code> 保护：
+      </p>
+      <ul>
+        <li>一旦 Redis 连不上或加载人群位图时发生异常，绝不静默返回 <code>false</code> 误伤真实新客，而是<strong>降级直接查 MySQL 的 <code>crowd_tag_detail</code> 唯一索引 <code>uk_tag_user</code></strong> 兜底；</li>
+        <li>同时通过 Redisson 锁防止第一次回建位图时成百上千个并发同时扫库（单飞回建）。</li>
+      </ul>
+
+      <h2>四、本项目实战二：Lua 脚本原子扣减库存与 M8 真实 Bug 复盘（必看！）</h2>
+      <p>高并发抢购或拼团锁单时，新手写“预占名额”最容易写出下面这种<strong>必然超卖的 Bad Code</strong>：</p>
+
+      <div class="compare-grid">
+        <div class="compare-box bad">
+          <div class="callout-title" style="color:var(--danger);">❌ 错误写法：Java 里“先查再减”</div>
+          <p style="font-size:13.5px;">
+            1. 线程 A 查 Redis 剩余名额 = 1<br>
+            2. 线程 B 同一毫秒也查到 = 1<br>
+            3. A 和 B 各自都执行 <code>DECR</code> → 库存变成 <strong>-1（超卖！）</strong>
+          </p>
+        </div>
+        <div class="compare-box good">
+          <div class="callout-title" style="color:var(--success);">✅ 正确写法：整个脚本丢进 Redis 一次执行</div>
+          <p style="font-size:13.5px;">
+            Redis 执行 Lua 脚本时具有<strong>绝对原子性</strong>：脚本从头到尾跑完前，绝不会有第二条命令插队！判断、初始化、扣减一气呵成。
+          </p>
+        </div>
+      </div>
+
+      <p>来看你项目里真正跑在生产逻辑中的 <code>lua/stock_preempt.lua</code>：</p>
+      <div class="code-wrap">
+        <div class="code-head"><span>lua/stock_preempt.lua（库存原子预占）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- KEYS[1] = 库存 key (如 gbp:stock:sku:1001)
+-- ARGV[1] = 本次下单件数；ARGV[2] = DB 总名额（如果 Redis key 不存在，惰性初始化）
+local stock = redis.call('GET', KEYS[1])
+if not stock then
+    redis.call('SET', KEYS[1], ARGV[2])
+    stock = ARGV[2]
+end
+if tonumber(stock) < tonumber(ARGV[1]) then
+    return -1   -- 名额不足，直接拦下，绝不扣成负数
+end
+return redis.call('DECRBY', KEYS[1], ARGV[1])</pre>
+      </div>
+
+      <div class="callout danger">
+        <div class="callout-title">🐛 真实踩坑实录（项目 M8 实测 Bug）：为什么回滚库存不能直接写 <code>INCRBY</code>？</div>
+        <p style="margin:6px 0;">
+          以前释放库存图省事直接调 <code>INCRBY key 1</code>。结果测试时发现一个致命漏洞：假如 Redis 某天重启了或者键刚好被内存淘汰掉了，这时恰好有一笔超时订单关单，调用 <code>INCRBY key 1</code> 释放 1 个名额——
+        </p>
+        <p style="margin:6px 0;">
+          <strong>Redis 遇到不存在的 Key 执行 <code>INCRBY</code> 时，会先把它当成 0 创建出来再加 1，于是库存 Key 被写成了 <code>1</code>（而不是原本的 99）！</strong> 紧接着第 2 个顾客来买时，Lua 看到库存为 1，卖完这 1 件后<strong>整个还剩 98 件的活动被直接误判“售罄”</strong>！
+        </p>
+        <p style="margin:6px 0;">
+          <strong>最终修复（<code>lua/stock_release.lua</code>）</strong>：释放也必须用 Lua 先判断 <code>if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end</code>——键存在才加回来，不存在就跳过并打告警（等下次下单按数据库真实库存惰性重建）。<strong>这个真实修 Bug 经历在面试里讲出来极其加分！</strong>
+        </p>
+      </div>
+
+      <h2>五、缓存三大灾难（穿透 / 击穿 / 雪崩）与一致性彻底拆解</h2>
+      <p>这一节是所有 Java 面试问 Redis 的头号必考题，我们不仅讲概念，还直接对照你项目 <code>ActivityRepositoryImpl.loadCachedAggregate()</code> 里的每一行防线。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>灾难名称</th>
+              <th>生活比喻（秒懂）</th>
+              <th>发生原因</th>
+              <th>本项目实战解法（源码真实落点）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>缓存穿透</strong></td>
+              <td>故意问导购员“你们店里有没有卖火箭”，导购员跑去仓库翻一圈回来说没有；坏人每秒问 1 万遍</td>
+              <td>查一个<strong>缓存没有、数据库里也根本不存在</strong>的假 ID（如 <code>activityId=-999</code>），每次都穿透打死 MySQL</td>
+              <td><strong>空值占位（<code>nullKey</code>）</strong>：查 DB 也是 null 时，往 Redis 写一个短过期（60s）空标记键；海量不同随机假 ID 场景配合<strong>布隆过滤器</strong>拦截</td>
+            </tr>
+            <tr>
+              <td><strong>缓存击穿</strong></td>
+              <td>全网 10 万个人正在同时盯着同一双限量球鞋的倒计时页面，突然缓存到期失效的那一秒</td>
+              <td>某 1 个<strong>极高热点 Key</strong> 刚好到期，瞬间几万请求发现缓存没了，一起冲向 MySQL 查同一条记录</td>
+              <td><strong>Redisson <code>RLock</code> 单飞锁 + Double-Check</strong>：抢到锁的那 1 个线程去查库写缓存，其余线程稍微等几十毫秒后直接读新缓存（再读一次缓存叫双检查）</td>
+            </tr>
+            <tr>
+              <td><strong>缓存雪崩</strong></td>
+              <td>商城半夜 12 点整把 10000 个活动的缓存同时设为 1 小时过期，凌晨 1 点集体同时到期</td>
+              <td>大量 Key 在同一时刻集中过期，或 <strong>Redis 整个进程宕机</strong></td>
+              <td>1. <strong>随机 TTL（<code>jitteredTtl</code>）</strong>：基础过期时间 + 随机抖动分钟数错峰过期<br>2. <strong>熔断降级开关</strong>：支持 Nacos 下发 <code>app.cache.activity.enabled=false</code> 一键直连数据库限流保底</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.1 再追加一个细节：如果缓存里不小心写进了脏 JSON 怎么办？</h3>
+      <p>
+        我们项目在代码审查时还修过一个极隐蔽的 Bug（<code>2026-10-13 审查</code>）：如果某次发版改了类结构，导致 Redis 里的老 JSON 反序列化报错，以前会直接往外抛 500 异常导致活动页面在缓存过期前完全打不开。<strong>正确做法是“脏缓存自愈”</strong>：在 <code>try-catch</code> 捕获反序列化失败时，主动 <code>redis.delete(dataKey)</code> 删掉坏缓存，然后立刻回源 MySQL 查最新数据！
+      </p>
+
+      <h3>5.2 经典难题：数据库和 Redis 怎么保持数据一致？（Cache-Aside 模式）</h3>
+      <p>商家改了活动价格后，缓存里还是老价格怎么办？先记住结论：业界 95% 场景用的是 <strong>Cache-Aside（旁路缓存模式）：先更新数据库，再删除缓存（不是去更新缓存）</strong>。</p>
+      <ul>
+        <li><strong>为什么是“删缓存”而不是“改缓存”？</strong> 如果改得频繁但没人看，每次算新缓存纯属浪费（懒加载思想）；而且并发写 A 先写库 B 后写库，但 B 先写缓存 A 后写缓存，就会留下 A 的旧脏值！</li>
+        <li><strong>为什么是“先改库，再删缓存”而不是反过来？</strong> 如果先删缓存，在线程 A 改库还没提交的那几毫秒，线程 B 进来读缓存没命中，立刻去读库里的老值又写回缓存了，之后一直脏！而“先改库再删缓存”，只有在“缓存恰好失效 + 读在改库前 + 写缓存慢于改库后删缓存”这一极小概率交叉窗口才可能出问题——想要万无一失，可再加<strong>短间隔延迟双删</strong>或用 <strong>Canal 订阅 MySQL Binlog 异步删缓存</strong>（加上 TTL 保底）。</li>
+      </ul>
+
+      <h2>六、Redisson 分布式锁：别再用 <code>SETNX</code> 手写了，看懂看门狗原理！</h2>
+      <p>当后端部署了 3 台服务器（集群），Java 自带的 <code>synchronized</code> 只能锁住当前那 1 台 JVM 里的线程，锁不住另外 2 台机器上的请求，这时必须用<strong>分布式锁</strong>。</p>
+
+      <h3>6.1 手写 Redis 锁会一步步掉进的 4 个深坑</h3>
+      <ol>
+        <li><strong>坑 1：只写 <code>SETNX lock 1</code></strong> → 机器突然断电没执行 <code>DEL</code>，锁死一辈子！</li>
+        <li><strong>坑 2：加上过期时间 <code>SET lock 1 EX 10 NX</code></strong> → 万一业务因为 GC 卡顿跑了 15 秒，第 10 秒锁自动过期被线程 B 抢走；第 15 秒线程 A 跑完了执行 <code>DEL lock</code>，<strong>把线程 B 的锁给误删了</strong>！</li>
+        <li><strong>坑 3：校验 value 再删锁 <code>if (get(k) == myUuid) del(k)</code></strong> → “查”和“删”不是原子操作，刚查完准备删的那微秒锁过期被 B 抢走，还是删错人！必须用 Lua 脚本把 <code>GET + DEL</code> 绑一起。</li>
+        <li><strong>坑 4：业务没跑完锁过期了怎么办？</strong> → 用现成的 <strong>Redisson <code>RLock</code></strong>！</li>
+      </ol>
+
+      <h3>6.2 Redisson 看门狗（Watchdog）到底怎么工作的？</h3>
+      <div class="callout info">
+        <div class="callout-title">🐶 一句话讲透看门狗（Watchdog）机制</div>
+        当你调用 Redisson <code>lock.lock()</code>（<strong>注意：不指定 <code>leaseTime</code> 才会触发看门狗！</strong>）时，它默认给锁设 <strong>30 秒</strong>过期时间，并在后台启动一个定时任务，每隔 <code>30 / 3 = 10 秒</code> 检查一次：“主线程还活着、业务还没完吧？”只要还在跑，就自动把过期时间重新续满成 30 秒。一旦你的程序真的宕机崩溃了，定时任务跟着一起死，30 秒后锁自动安全释放，既不误释放、也不死锁！
+      </div>
+
+      <h2>七、持久化、过期淘汰与高可用集群（把底层底牌全翻开）</h2>
+
+      <h3>7.1 内存断电就没了怎么持久化？RDB vs AOF vs 混合持久化</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>持久化方式</th><th>底层怎么干的？</th><th>优点</th><th>缺点与实战选型</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>RDB（快照）</strong></td>
+              <td>到点（如 5 分钟改 100 次）主进程调用操作系统 <code>fork()</code> 出一个子进程，把此刻内存完整拍张二进制照片存盘（利用操作系统<strong>写时复制 COW</strong> 不阻塞主线程）</td>
+              <td>文件体积小、重启恢复速度极快</td>
+              <td>会丢最近几分钟数据；数据太大时 <code>fork</code> 瞬间主线程仍可能微卡</td>
+            </tr>
+            <tr>
+              <td><strong>AOF（操作日志）</strong></td>
+              <td>把每一条<strong>写命令</strong>追加到 <code>appendonly.aof</code> 文件里。通常配置刷盘策略 <code>everysec</code>（每秒写一次盘，最多丢 1 秒）</td>
+              <td>数据最安全（最多丢 1s）；支持 <code>AOF Rewrite</code> 压缩冗余命令</td>
+              <td>文件比 RDB 大得多，重启重放几百万条命令恢复很慢</td>
+            </tr>
+            <tr>
+              <td><strong>4.0 混合持久化<br>（生产默认推荐）</strong></td>
+              <td><code>aof-use-rdb-preamble yes</code>：重写 AOF 时，把前半截全量数据写成紧凑的 <strong>RDB 二进制头</strong>，后面新来的增量继续写 <strong>AOF 命令尾巴</strong></td>
+              <td><strong>集两家之长！</strong> 重启既快（吃 RDB 头）又几乎不丢数据（吃 AOF 尾）</td>
+              <td>可读性略降（文件前半截是二进制），生产环境首选</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>7.2 过期删除策略 + 8 大内存淘汰策略</h3>
+      <ul>
+        <li><strong>到期的 Key 怎么删？（惰性删除 + 定期删除组合）</strong>：
+          <ul>
+            <li><strong>惰性删除</strong>：平时到期了先不管，等有人下次 <code>GET</code> 它时检查“哦已经过期了”，顺手删掉并返回空（省 CPU，但冷门过期键占内存）。</li>
+            <li><strong>定期删除</strong>：Redis 每秒 10 次随机抽查一部分带过期时间的 Key，过期就删掉（绝不全部遍历以免卡死单线程）。</li>
+          </ul>
+        </li>
+        <li><strong>如果内存真的装满了怎么办？（<code>maxmemory-policy</code> 内存淘汰）</strong>：最常选的是 <strong><code>allkeys-lru</code></strong>（从所有 Key 中淘汰最久未使用的）或 Redis 4.0 新增的 <strong><code>allkeys-lfu</code></strong>（淘汰访问频率最低的，更科学，不会被偶尔一次冷门批量扫描把真正热数据挤出去）。记住：<strong>做扣库存、分布式锁的 Redis 实例尽量别和普通大缓存混用同一个实例，否则核心库存键被淘汰会出大问题！</strong></li>
+      </ul>
+
+      <h3>7.3 从单机到高可用：主从复制 → 哨兵（Sentinel）→ Cluster 分片</h3>
+      <ol>
+        <li><strong>主从复制（读写分离）</strong>：主节点（Master）写，多个从节点（Slave）读。第一次连接走<strong>全量同步（发 RDB + 期间增量缓冲区）</strong>；断网重连走<strong>增量同步</strong>（如果断太久覆盖了环形缓冲区 <code>repl_backlog_buffer</code>，才退化全量）。</li>
+        <li><strong>哨兵（Sentinel）</strong>：解决主节点挂了没人顶上的问题。至少 3 个哨兵互相投票判断“客观下线”，再选出新主节点并通知业务方改地址。<strong>注意“脑裂”丢数据风险</strong>：可配 <code>min-replicas-to-write 1</code> 防止旧主与从库失联期间继续偷偷收写请求。</li>
+        <li><strong>Redis Cluster（分片集群）</strong>：内存超过单机极限（如几百 GB）时上集群。把全量数据拆进 <strong>16384 个哈希槽（Hash Slot）</strong> 里，每台主节点分管一部分（算槽位公式：<code>CRC16(key) % 16384</code>）。
+          <br><strong>重要避坑</strong>：集群下如果一条 Lua 脚本或 <code>MGET</code> 同时操作多个 Key，要求这些 Key 必须落在同一个槽位！只需用<strong>Hash Tag 大括号</strong>写法：<code>gbp:{act100}:sku1</code> 和 <code>gbp:{act100}:sku2</code>，Cluster 只算大括号里的 <code>act100</code> 的哈希，保证它们必定进同一台机器！</li>
+      </ol>
+
+      <h2>八、面试高频考题自测（点击展开对照检查）</h2>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：你们团购项目 Redis 都用在了哪些地方？遇到过什么真实的坑？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>标准回答结构</strong>：用在三大块——① <strong>人群标签 Bitmap</strong>（<code>SETBIT/GETBIT</code> 极省内存，配合异常捕捉降级直接查 MySQL 防 Redis 挂掉误拦用户）；② <strong>活动详情聚合缓存</strong>（加了空值占位防穿透 + Redisson <code>RLock</code> 单飞锁防击穿 + 随机 TTL 和 Nacos 开关防雪崩 + 反序列化失败自愈删脏键）；③ <strong>Lua 脚本原子扣减与释放名额</strong>（解决并发超卖，且在 M8 实测修复了“键丢失后直接 <code>INCRBY</code> 把库存写成 1 导致活动误售罄”的 Bug，改为 Lua 先判 <code>EXISTS</code> 再加）。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：什么是热 Key 和大 Key？怎么发现和治理？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>大 Key</strong> 指单个 String 超过几百 KB（比如把全店几千条商品塞一个 JSON），或 Hash/List 元素上万，会导致网络阻塞、删除卡顿（可用 <code>UNLINK</code> 异步非阻塞删除替代 <code>DEL</code>，或拆成多个小 Key）。<br>
+          <strong>热 Key</strong> 指某个爆款商品 Key 每秒几万请求打在同一台分片上把网卡打满。解法：① 加 <strong>JVM 本地二级缓存（Caffeine/Guava）</strong> 抗住绝大部分读；② 把热 Key 复制加后缀分散到集群不同节点（如 <code>key_0</code>~<code>key_7</code> 随机读）。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：Redisson 分布式锁在什么情况下会丢失/不生效？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          ① 调用带固定过期时间参数的方法（如 <code>tryLock(wait, 10, SECONDS)</code>）会<strong>关闭看门狗续期</strong>，业务超 10 秒就会失效；② 在主从架构下，主节点刚加完锁还没同步到从节点就宕机，哨兵选出新主，新主里没有那把锁（极端场景若强求绝对互斥，可切数据库唯一索引/行锁兜底，不要迷信分布式锁是银弹）。
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

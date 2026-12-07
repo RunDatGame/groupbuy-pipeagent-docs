@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>05 · Spring Boot 3、Security JWT 与 DDD 架构 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="05-spring">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill">Spring Boot 3.5</span>
+          <span class="pill green">Spring Security + JWT 0.12</span>
+          <span class="pill amber">7 模块 DDD + ArchUnit + Aviator 沙箱</span>
+        </div>
+        <h1>05 · Spring Boot 3、Security + JWT 鉴权与 7 模块 DDD 架构治理</h1>
+        <p class="lead">
+          为什么 Spring 会自动帮你管理对象？<code>@Transactional</code> 为什么经常悄悄失效？为什么接口加了 JWT 还是会被水平越权攻击？为什么用 <strong>ArchUnit</strong> 守死 7 个模块边界？以及京东同款的 <strong>策略 + 责任链 + Aviator 沙箱</strong> 在项目里怎么跑的？一章全打通。
+        </p>
+      </div>
+
+      <h2>一、Spring 核心机制：IoC、AOP 与 Bean 生命周期（白话速通）</h2>
+      <ul>
+        <li><strong>IoC（控制反转）与 DI（依赖注入）</strong>：以前写代码要用对象得自己到处 <code>new UserService()</code>，改个参数全工程崩盘。现在交给 Spring “大管家容器”统一创建、组装并默认用<strong>单例（Singleton）</strong>管理；你只需要写构造器参数（本项目全部坚持<strong>构造器注入</strong>而非 <code>@Autowired</code> 字段注入，方便单测直接传 mock 对象且防循环依赖）。</li>
+        <li><strong>Bean 生命周期核心 4 步</strong>：实例化（分配内存） → 属性填充（注入依赖） → 初始化（<code>@PostConstruct</code>，如 <code>StockGateImpl.init()</code> 加载 Lua 脚本、<code>AviatorExprEvaluator.init()</code>） → 使用 &amp; 销毁。</li>
+        <li><strong>循环依赖怎么解的？（三级缓存）</strong>：A 依赖 B，B 依赖 A。Spring 用三级缓存提前暴露还没完全装配好的“半成品代理引用”（ObjectFactory），但遇到<strong>构造器注入</strong>循环依赖时无法提前实例化直接启动报错——这也是我们用架构分层禁止下层逆向依赖上层的意义。</li>
+        <li><strong>AOP（面向切面编程）</strong>：不改动原业务代码，偷偷在方法前后套一层“代理壳子（JDK 动态代理基于接口，CGLIB 基于子类继承）”。Spring 事务 <code>@Transactional</code>、Sentinel 限流 <code>@SentinelResource</code> 全靠 AOP 代理织入。</li>
+      </ul>
+
+      <h2>二、<code>@Transactional</code> 声明式事务 7 大经典失效坑（必背！）</h2>
+      <p>这是业务开发和面试第一高频踩坑点——明明加了 <code>@Transactional</code>，报错时数据库却没回滚：</p>
+      <ol>
+        <li><strong>自调用失效（本类内部 <code>this.methodB()</code> 调用，最隐蔽！）</strong>：AOP 代理绕不过去，直接用 <code>this</code> 调用相当于裸奔，完全不走事务代理！</li>
+        <li><strong>异常被自己 <code>try-catch</code> 吃掉了没往外抛</strong>：Spring 只有捕获到异常才回滚，吃掉异常等于告诉它“一切正常请提交”。</li>
+        <li><strong>默认只回滚 <code>RuntimeException</code> 和 <code>Error</code></strong>：如果抛出检查异常（如 <code>IOException</code>）默认不回滚！所以看你们项目里所有用例全规范地写了 <strong><code>@Transactional(rollbackFor = Exception.class)</code></strong>！</li>
+        <li><strong>方法不是 <code>public</code></strong>：非 public 方法 Spring AOP 无法织入事务。</li>
+        <li><strong>数据库引擎不支持事务</strong>（如用了老式 MyISAM 而不是 InnoDB）。</li>
+        <li><strong>开启新线程异步执行</strong>：事务存在 <code>ThreadLocal</code> 里，新开的子线程拿不到父线程的数据库连接。</li>
+        <li><strong>长事务拖垮连接池</strong>：⚠️ 注意不要把<strong>调第三方支付网关、调大模型 HTTP 请求</strong>塞进数据库事务里！你项目博客第 79 篇专门强调过“<em>支付创建不持有数据库事务</em>”，否则外部卡 10 秒，整个 MySQL 连接池就被耗光挂掉！</li>
+      </ol>
+
+      <h2>三、Spring Security + JWT 无状态鉴权与越权防护（SEC-1 ~ SEC-7）</h2>
+      <p>两个项目都用了 <code>Spring Security</code> + <code>BCrypt</code> 密码加盐哈希（不可逆加密，防拖库）+ <code>JWT</code>。</p>
+
+      <h3>3.1 请求进来的完整安检流水线（<code>JwtAuthFilter</code>）</h3>
+      <ol>
+        <li>用户带手机号/密码调登录接口 → 服务端校验 <code>BCrypt.matches()</code> → 生成签名 <strong>JWT（Header.Payload.Signature 三段式 Base64 字符串）</strong>，里面塞了 <code>sub=userId</code>、<code>role=USER/MERCHANT/STAFF</code>、<code>storeId</code> 等 Claims（声明），再用服务端私钥签名防伪造；</li>
+        <li>后续请求在 Header 带 <code>Authorization: Bearer &lt;token&gt;</code>；</li>
+        <li><code>JwtAuthFilter</code> 拦截校验签名和过期时间 → 把身份放进 <code>SecurityContextHolder</code> → 放行到 Controller。</li>
+      </ol>
+
+      <div class="callout danger">
+        <div class="callout-title">🛡️ 水平越权 vs 垂直越权 —— 本项目实战防线</div>
+        <ul>
+          <li><strong>垂直越权（低角色调高角色接口）</strong>：普通 <code>USER</code> 想调建活动或反核销接口 → 靠 <code>SecurityConfig</code> URL 权限 + <code>CouponController.requireRole("MANAGER")</code> 拦截。</li>
+          <li><strong>水平越权（同角色查/改别人的单）</strong>：顾客 A 登录了（有合法 USER 令牌），把退款 JSON 里的 <code>outTradeNo</code> 改成顾客 B 的单号；或店员 A 把核销请求的 <code>storeId</code> 改成别人店。
+          <br><strong>铁律</strong>：Controller 永远<strong>只以 JWT 令牌里解析出来的 <code>userId / storeId</code> 为准</strong>，绝对不信前端传过来的身份字段；操作前必须校验 <code>order.userId() == currentUserId</code>！而且如停用店员（<code>StaffStatusGuard</code>）还要反查库确认实时在职状态。</li>
+        </ul>
+      </div>
+
+      <h2>四、为什么用 7 模块 DDD + ArchUnit + Aviator 沙箱？</h2>
+      <ul>
+        <li><strong>7 模块依赖流向</strong>：<code>types</code>（最底无依赖） ← <code>api</code>（DTO 契约） ← <code>domain</code>（纯领域规则 + Port 端口） ← <code>application</code>（用例事务编排） &amp; <code>infrastructure</code>（实现 domain 接口连 DB/MQ/Redis） ← <code>trigger</code>（HTTP/Job） ← <code>group-buy-app</code>（启动组装）。</li>
+        <li><strong>ArchUnit 架构守护神（<code>ArchitectureTest.java</code>）</strong>：光靠口头约定架构迟早腐化！用 <code>ArchUnit</code> 写成 JUnit 单测，在打包时自动扫描所有类的字节码——只要有人在 <code>domain</code> 或 <code>application</code> 里写了哪怕一行 <code>import org.apache.ibatis...</code> 或 <code>import org.springframework.web...</code>，测试瞬间红灯挂掉，彻底治好项目后期变成“一锅大泥球”的通病。</li>
+        <li><strong>策略模式 + 责任链 + Aviator 表达式沙箱</strong>：运营配置“满 100 减 20”“8 折”等规则时，<code>DiscountStrategy</code> 按策略拆解不同玩法，责任链（人群过滤 → 限购 → 价格算费）依次处理；动态公式交给 <strong>Aviator 5.4.3</strong> 计算，而且在 <code>AviatorExprEvaluator</code> 里<strong>专门禁用了 <code>NewInstance / Module / LexicalScope</code> 特性</strong>——防止黑客在活动表达式里写 <code>new java.lang.Runtime()...</code> 执行远程命令（RCE 注入漏洞防护）！</li>
+      </ul>
+
+      <h2>五、面试高频考题自测</h2>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：JWT 相比传统 Session 有什么优缺点？如果用户已经退出登录或被停用，旧 JWT 怎么让他立刻失效？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>优点</strong>：无状态、服务端不用存海量 Session，天然适配多机集群和微服务扩展。<br>
+          <strong>缺点</strong>：JWT 一旦签发在过期前天然一直有效，无法单靠本身提前吊销。<br>
+          <strong>实战解法</strong>：像我们项目 <code>StaffStatusGuard</code> 对高敏权限（店长/店员核销、反核销）<strong>查库实时校验在职状态和角色</strong>，或者在 Redis 维护一份短 TTL 的 Token 黑名单/版本号。
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

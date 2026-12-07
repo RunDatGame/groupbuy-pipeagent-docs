@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>个人全栈学习博客 · 从零吃透两大实战项目</title>
+  <link rel="stylesheet" href="assets/style.css" />
+  <script defer src="assets/app.js"></script>
+</head>
+<body>
+  <div id="site-topbar"></div>
+
+  <div class="home-wrap">
+    <section class="hero-banner">
+      <div class="tag-row">
+        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">完全离线可用 · 无需网课东拼西凑</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">Java 21 + Spring Boot 3 + AI Agent</span>
+      </div>
+      <h1>个人实战技术学习博客：两大核心项目全景精讲</h1>
+      <p>
+        面向零/弱基础打牢内功与 2027 校招冲刺而建的专属学习站。把「<strong>本地生活团购与清结算平台（group-buy-platform）</strong>」与「<strong>管道三维巡检 AI Agent 工作台（PipeScope）</strong>」背后的每一块硬核技术掰开讲透，附真实踩坑代码与面试解答。
+      </p>
+      <div class="search-box">
+        <input id="search-input" type="search" placeholder="输入关键词瞬时检索专题（如：redis、lua、看门狗、mvcc、mcp、尾差、outbox）..." />
+      </div>
+      <div id="progress-summary" style="margin-top:16px;font-size:13.5px;color:#cbd5e1;"></div>
+    </section>
+
+    <div class="callout info" style="margin-bottom:26px;">
+      <div class="callout-title">🗺️ 推荐学习顺序（建议每天吃透 1~2 章，并在每章底部打勾打卡）</div>
+      <div style="font-size:14px;color:var(--text-muted);">
+        <strong>第 1 周（打牢 Java 后端三板斧）</strong>：<code>01 Redis 全面通关</code> → <code>02 MySQL &amp; 算账 SQL</code> → <code>03 RabbitMQ &amp; Outbox</code> → <code>04 Java 并发与压测</code><br>
+        <strong>第 2 周（吃透架构与业务亮点）</strong>：<code>05 Spring Security &amp; DDD</code> → <code>06 微服务治理调度</code> → <code>08 真实商业清结算蓝图</code><br>
+        <strong>第 3 周（AI 应用加分与工程验收）</strong>：<code>07 AI Agent / MCP / RAG</code> → <code>09 全栈排障与 Docker/Vue</code>
+      </div>
+    </div>
+
+    <section class="grid-cards" id="chapter-grid"></section>
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const grid = document.getElementById('chapter-grid');
+      const input = document.getElementById('search-input');
+      const summary = document.getElementById('progress-summary');
+
+      function render(filter) {
+        const q = (filter || '').trim().toLowerCase();
+        const chapters = window.COURSE_CHAPTERS || [];
+        let doneCount = 0;
+        chapters.forEach(c => {
+          if (localStorage.getItem('study_done_' + c.id) === '1') doneCount++;
+        });
+        summary.innerHTML = `📊 当前学习进度：<b>${doneCount} / ${chapters.length}</b> 个专题已打勾掌握（进度自动保存在本机浏览器）`;
+
+        const matched = chapters.filter(c => {
+          if (!q) return true;
+          const hay = (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase();
+          return hay.includes(q);
+        });
+
+        if (!matched.length) {
+          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">没有找到包含「${filter}」的专题，换个词（比如 redis、事务、mcp、对账）试试。</div>`;
+          return;
+        }
+
+        grid.innerHTML = matched.map(c => {
+          const isDone = localStorage.getItem('study_done_' + c.id) === '1';
+          return `
+            <article class="chapter-card">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span class="pill ${c.badgeClass}">${c.badge}</span>
+                  <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};">
+                    ${isDone ? '✅ 已学完' : '第 ' + c.num + ' 章'}
+                  </span>
+                </div>
+                <h3><a href="chapters/${c.file}" style="text-decoration:none;color:inherit;">${c.title}</a></h3>
+                <p>${c.desc}</p>
+              </div>
+              <div>
+                <div style="font-size:12px;color:var(--text-faint);background:var(--surface-alt);padding:6px 10px;border-radius:8px;margin-bottom:12px;">
+                  🔗 ${c.projectTag}
+                </div>
+                <div class="card-foot">
+                  <a class="btn btn-primary" href="chapters/${c.file}">开始阅读学习 →</a>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('');
+      }
+
+      render('');
+      input.addEventListener('input', e => render(e.target.value));
+    });
+  </script>
+</body>
+</html>

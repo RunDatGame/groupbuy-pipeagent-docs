@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>08 · 商业交易精讲：部分退款、反核销与不可变清结算 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="08-business">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill green">真实商业架构 · 附 5 张工程蓝图</span>
+          <span class="pill">对标抖音 goodlife/v1 &amp; 美团到店</span>
+          <span class="pill amber">尾差分摊 / 红字冲正 / 资金守恒对账</span>
+        </div>
+        <h1>08 · 真实商业交易与清结算课：券包部分退款、限时反核销与不可变账本对账</h1>
+        <p class="lead">
+          把前面学到的 <strong>Redis、MySQL CAS、RabbitMQ Outbox/Inbox、Java 并发、XXL-JOB</strong> 全部拧成一股绳，看懂真实商业软件里怎么处理最值钱、最怕资损的 4 条核心业务闭环。（注：本篇所述 v2.0 升级能力将按设计说明书分 Phase 1~4 落地）
+        </p>
+      </div>
+
+      <h2>一、系统全景图：v2.0 业务怎么放进 7 模块 DDD 架构？</h2>
+      <p>任何扩展功能都不能把老代码搞成一锅粥。下面这张总架构图展示了我们在不动坏现有 <code>V1~V8</code> 交易骨架的情况下，如何优雅接入券包部分退款、反核销与清结算域：</p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/fig-01-system-architecture.png" alt="系统分层架构与DDD边界图" />
+        <div class="figure-cap">图 1 · 7 模块分层与 DDD 依赖方向（严格通过 ArchUnit 守护）</div>
+      </div>
+
+      <h2>二、业务一：100 元买 3 张次卡，吃掉 1 张后怎么退剩 2 张？</h2>
+      <p>对标<strong>抖音生活服务 / 美团到店次卡与多张券包规则</strong>：未核销子券必须支持发起多次部分退款，且已核销与未核销部分严格剥离计算。</p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/fig-02-fund-conservation-refund.png" alt="尾差分摊与部分退款并发互斥图" />
+        <div class="figure-cap">图 2 · 整型分末行尾差兜底 + 行级 CAS 互斥 + 全链路资金守恒</div>
+      </div>
+      <ul>
+        <li><strong>核心设计 1（正向算死尾差）</strong>：发券时就把 <code>100.00</code> 元按“分”摊死到每张券的 <code>alloc_amount</code>（<code>33.33 / 33.33 / 33.34</code>），逆向退款绝不重算促销规则。</li>
+        <li><strong>核心设计 2（一券仅退一次铁锁）</strong>：取消 <code>refund_order</code> 的单订单唯一限制，新增子表 <code>refund_item</code> 并建 <code>UNIQUE KEY uk_coupon_id</code>。同一单可退 2 次，但同一张券绝对退不出第 2 笔钱。</li>
+        <li><strong>核心设计 3（毫秒级碰撞回滚）</strong>：门店扫码与用户部分退款同抢 <code>status = 'ISSUED'</code>；只要退款抢占的影响行数 <code>&lt; targetCoupons.size()</code>，整事务立刻回滚！部分退后只要还有未退/已核销券，主订单继续保持 <code>COMPLETED</code>。</li>
+      </ul>
+
+      <h2>三、业务二与三：60 分钟限时反核销 + 多门店通兑跨店分账</h2>
+      <p>为什么抖音开放平台撤销验券 API（<code>goodlife/v1/fulfilment/certificate/cancel/</code>）和美团 <code>reverseconsume</code> 都卡死短短时间窗口？因为核销后的前 <strong>60 分钟是分账冷静期（COOLING）</strong>！冷静期内钱还没进正式可结账单，所以允许纠错回退；过了 60 分钟进入待结算（<code>SETTLEABLE</code>）就永久锁死。</p>
+
+      <div class="figure-box">
+        <img src="../assets/diagrams/fig-03-state-machines.png" alt="双状态机协同与不可变账本流转图" />
+        <div class="figure-cap">图 3 · 券履约状态机与不可变分账账本的双向互锁关系</div>
+      </div>
+
+      <div class="figure-box">
+        <img src="../assets/diagrams/fig-04-redeem-reverse-sequence.png" alt="核销反核销与清结算时序图" />
+        <div class="figure-cap">图 4 · 多店通兑核销、四道锁限时反核销与异步红字冲正时序全链路</div>
+      </div>
+
+      <ol>
+        <li><strong>核销记录真实门店 <code>redeem_store_id</code></strong>：校验活动多店白名单 <code>activity_store_scope</code>，成功后记下 <code>active_verify_id</code> 并写入 <code>Outbox(COUPON_REDEEMED)</code>，毫秒级返回收银台。</li>
+        <li><strong>反核销四道防线</strong>：① JWT 角色必须是本店店长 <code>MANAGER</code>；② 幂等键 <code>cancelToken</code> + <code>uk_cancel_token</code> 防重；③ 同时校验 <code>now &lt;= redeemTime + 60m</code> 与分账单处于 <code>COOLING</code>；④ <code>coupon</code> 回退 <code>ISSUED</code> 并<strong>追加写</strong> <code>REVERSE</code> 审计流水（不删老流水）。</li>
+        <li><strong>不可变红字冲正</strong>：<code>settlement_ledger</code> 绝不 DELETE 或修改老记录金额！反核销事件把原 <code>CREDIT(+33.33)</code> 置为 <code>VOIDED</code>，再追加一行 <code>REVERSAL(-33.33)</code>，正负归零且审计全程可溯。</li>
+      </ol>
+
+      <h2>四、业务四：门店日结与三方资金守恒对账（V9 表蓝图）</h2>
+      <ul>
+        <li><strong>冷静期推进与门店日结（XXL-JOB）</strong>：不用 DLX 延迟队列，由 <code>settlementConfirmJob</code> 每分钟扫到期 <code>COOLING</code> 推进为 <code>SETTLEABLE</code>；凌晨 <code>storeDailySettleJob</code> 按门店单事务出账，靠 <code>uk_store_bill_date</code> 防重出账单。</li>
+        <li><strong>三方资金守恒对账</strong>：主键游标分页扫已支付订单，逐单校验：
+          <code>订单实付 = 在途未用券总额 + 有效分账总额(正向减红字) + 已成功退款总额</code>。差 1 分钱立刻写 <code>reconcile_diff</code> 告警（<code>diff &gt; 0</code> 长款 <code>LONG_DIFF</code>，<code>diff &lt; 0</code> 短款 <code>SHORT_DIFF</code>）。</li>
+      </ul>
+
+      <div class="figure-box">
+        <img src="../assets/diagrams/fig-05-v9-erd.png" alt="Flyway V9 ER Blueprint" />
+        <div class="figure-cap">图 5 · Flyway V9 存量兼容性升级字段与 6 张新增核心表关系图</div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>
