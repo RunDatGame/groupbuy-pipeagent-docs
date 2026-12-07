@@ -292,10 +292,10 @@
       num: '连载00',
       badge: '专栏 · 总序与路线图',
       badgeClass: 'purple',
-      title: '开篇总序：《餐饮团购与清结算平台》从 0 到 1 六阶段开发路线与工程铁律',
-      desc: '为什么不做三层大泥球？展示项目从 M1 空仓建库到 v3.1 双对账的完整 6 阶段演进地图、7 模块依赖倒置结构图及 Day1 立下的 5 条工程习惯！',
-      projectTag: '独立连载 · Stage 1：从头构建全过程第一站',
-      keywords: '连载 从0到1 路线图 7模块 ddd archunit 虚拟线程 record fillinstacktrace testcontainers'
+      title: '开篇总序：《餐饮团购与清结算平台》从 0 到 1 六阶段架构设计路线图与工程铁律',
+      desc: '拆解真实到店拼团业务痛点、7 模块 COLA DDD 依赖倒置演进、全周期 6 阶段里程碑表，以及 Day 1 即落地的 Record、虚拟线程 MDC 边界、零堆栈 AppException、SEC-10 日志清洗与 Testcontainers 铁律。',
+      projectTag: '独立连载 · Stage 1：架构总纲与工程规范',
+      keywords: '连载 从0到1 路线图 7模块 ddd archunit 虚拟线程 record fillinstacktrace testcontainers 日志注入'
     },
     {
       id: 'p01-scaffold',
@@ -304,10 +304,10 @@
       num: '连载01',
       badge: '专栏 · Stage 1 (M1)',
       badgeClass: 'purple',
-      title: '从 0 创建 7 模块 Maven 工程：BOM 版本锁、全局基类与 ArchUnit 铁律',
-      desc: '不连库零依赖先跑通：根 pom.xml BOM、types 四件套（Response/ResponseCode/AppException/Logs SEC-10 清洗）、TraceIdFilter/404 避坑与 7 条 ArchUnit 完整源码！',
-      projectTag: '独立连载 · Stage 1：M1 骨架建仓真实逐行源码',
-      keywords: 'maven bom pom 7模块 types response appexception logs traceidfilter globalexceptionhandler archunit systemcontroller'
+      title: '从 0 创建 7 模块 Maven 工程：BOM 版本锁、全局基类、请求全链路与 ArchUnit 铁律',
+      desc: '零外部依赖先行贯通：Maven -parameters 与 BOM/Nacos3 排雷、types 四件套 JVM 与安全剖析、一次 HTTP /ping 请求如何穿透 4 层并注入 TraceId、404 静默陷阱与 7 条 ArchUnit 字节码防线。',
+      projectTag: '独立连载 · Stage 1：M1 骨架建仓逐层深挖',
+      keywords: 'maven bom pom 7模块 parameters sentinel nacos3 types response appexception logs traceidfilter globalexceptionhandler archunit systemcontroller'
     },
     {
       id: 'p02-infra-db',
@@ -316,10 +316,10 @@
       num: '连载02',
       badge: '专栏 · Stage 1 基建',
       badgeClass: 'purple',
-      title: '基建落盘：Docker 端口防冲突编排、配置调优与业务库表从 0 设计（V1）',
-      desc: 'MySQL(13307)/Redis(16380)/RabbitMQ(5673)/Nacos(8858)/XXL-JOB(8086) 端口避撞与无 curl 探活技巧；yml 5 处踩坑调优；V1 四大域 15 张表设计与 V2~V9 演化！',
-      projectTag: '独立连载 · Stage 1：Docker Compose + application.yml + V1 SQL',
-      keywords: 'docker compose 端口冲突 nacos3 xxl-job healthcheck hikaricp redisson application.yml v1 sql participation_guard outbox'
+      title: '基建落盘：Docker 端口避撞编排、Dev/Prod 调优与 V1 四大域 18 张表全设计',
+      desc: 'Docker 多容器端口避撞与无 curl 容器探活技巧；Little 定律算 Hikari 连接池、Nacos3/Redisson/Tomcat 3000 并发 SYN 溢出调优；Flyway V1 四大域 18 张表逐表拆解与 V2~V9 演进脉络。',
+      projectTag: '独立连载 · Stage 1：Docker Compose + 调优配置 + V1 Schema',
+      keywords: 'docker compose 端口冲突 nacos3 xxl-job healthcheck hikaricp redisson accept-count application.yml v1 sql 18张表 participation_guard outbox'
     }
   ];
 
