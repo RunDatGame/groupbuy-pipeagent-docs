@@ -59,7 +59,7 @@
 
       <ul>
         <li><strong>联合索引设计三原则</strong>：① 区分度高的放最前面；② 等值条件放前，范围条件（<code>&gt;, &lt;, BETWEEN</code>）放最后（范围后面那列索引会失效！）；③ 最左前缀匹配。</li>
-        <li><strong>什么是“索引下推（ICP）”？</strong> 在 `(merchant_id, status, create_time)` 联合索引里按范围查，MySQL 5.6+ 会直接在二级索引树里顺便把非最左列的 `create_time` 先过滤一遍，过滤掉的压根不去回表，大幅减少回表次数！</li>
+        <li><strong>什么是“索引下推（ICP）”？</strong> 在 <code>(merchant_id, status, create_time)</code> 联合索引里按范围查，MySQL 5.6+ 会直接在二级索引树里顺便把非最左列的 <code>create_time</code> 先过滤一遍，过滤掉的压根不去回表，大幅减少回表次数！</li>
         <li><strong>常见索引失效 7 宗罪</strong>：① 不满足最左前缀；② 索引列做运算或函数 <code>DATE(create_time)</code>；③ 隐式类型转换（字符串手机号列不加引号传数字导致每行隐式 <code>CAST</code>）；④ <code>%前缀</code> 模糊查询；⑤ <code>OR</code> 两侧有一边没索引；⑥ 使用 <code>!=</code> 或 <code>NOT IN</code> / <code>IS NOT NULL</code>（数据倾斜时优化器觉得回表太贵干脆直接全表扫描）；⑦ <code>SELECT *</code> 加偏移过大。</li>
       </ul>
 
@@ -69,7 +69,7 @@
           <thead><tr><th>核心字段</th><th>含义与重点取值</th></tr></thead>
           <tbody>
             <tr><td><strong><code>type</code></strong></td><td>访问效率从好到坏：<code>system &gt; const（主键/唯一等值） &gt; eq_ref &gt; ref（普通索引等值） &gt; range（范围/游标分页） &gt; index（全索引扫描） &gt; <strong>ALL（全表扫描必改！）</strong></code></td></tr>
-            <tr><td><strong><code>possible_keys</code> / <code>key</code></strong></td><td>备选索引 vs 优化器真正选用的索引（若 `key=NULL` 说明压根没走到）</td></tr>
+            <tr><td><strong><code>possible_keys</code> / <code>key</code></strong></td><td>备选索引 vs 优化器真正选用的索引（若 <code>key=NULL</code> 说明压根没走到）</td></tr>
             <tr><td><strong><code>key_len</code></strong></td><td>实际用到了联合索引前几个字节！用来精准排查联合索引究竟命中了 1 列还是 2 列</td></tr>
             <tr><td><strong><code>rows</code> / <code>filtered</code></strong></td><td>预估扫描行数 / 按条件筛选后保留比例</td></tr>
             <tr><td><strong><code>Extra</code></strong></td><td><code>Using index</code>（覆盖索引极好）；<code>Using index condition</code>（索引下推）；<code>Using where</code>；<code>Using filesort / Using temporary</code>（额外文件排序/临时表，高并发大表必须建合适联合索引消掉）</td></tr>
@@ -77,7 +77,7 @@
         </table>
       </div>
       <ul>
-        <li><strong>调优金句</strong>：① <strong>小表驱动大表</strong>（<code>JOIN</code> 时把小结果集放外层驱动循环，或 `EXISTS` 适合外表小内表大、`IN` 适合外表大内表小）；② <code>COUNT(*) ≈ COUNT(1) &gt; COUNT(字段)</code>（`COUNT(*)` 会自动挑最小二级索引树只数行数不判空，性能最好；`COUNT(字段)` 还得拿值出来判不为 null 慢很多）；③ 大表深度分页用<strong>主键游标 `WHERE order_id &gt; #{lastOrderId} LIMIT 500`</strong> 替代 `LIMIT 500000, 500`！</li>
+        <li><strong>调优金句</strong>：① <strong>小表驱动大表</strong>（<code>JOIN</code> 时把小结果集放外层驱动循环，或 <code>EXISTS</code> 适合外表小内表大、<code>IN</code> 适合外表大内表小）；② <code>COUNT(*) ≈ COUNT(1) &gt; COUNT(字段)</code>（<code>COUNT(*)</code> 会自动挑最小二级索引树只数行数不判空，性能最好；<code>COUNT(字段)</code> 还得拿值出来判不为 null 慢很多）；③ 大表深度分页用<strong>主键游标 <code>WHERE order_id &gt; #{lastOrderId} LIMIT 500</code></strong> 替代 <code>LIMIT 500000, 500</code>！</li>
       </ul>
 
       <h2>四、事务隔离级别、MVCC 与“RR 级别到底解决幻读了吗？”</h2>
@@ -93,10 +93,10 @@
         </table>
       </div>
       <ul>
-        <li><strong>MVCC 的 ReadView（核心差异：RC vs RR！）</strong>：每行藏了 `trx_id`（修改事务号）和 `roll_pointer`（指向 Undo Log 历史链）。
+        <li><strong>MVCC 的 ReadView（核心差异：RC vs RR！）</strong>：每行藏了 <code>trx_id</code>（修改事务号）和 <code>roll_pointer</code>（指向 Undo Log 历史链）。
           <ul>
-            <li>在 <strong>RC 级别</strong>：事务里<strong>每一次</strong>普通 `SELECT` 都会重新拍一张最新 `ReadView`（所以别人提交后你立刻能读到新数据）；</li>
-            <li>在 <strong>RR 级别</strong>：事务里只会在<strong>第 1 次</strong> `SELECT` 时拍一张 `ReadView` 并一直复用到底！（哪怕外面又新提交了十个事务，你反复普通 `SELECT` 看到的永远还是最初那一刻的一致性世界，彻底消灭快照读下的不可重复读和幻读！⚠️ 唯一例外：如果你自己在当前事务里执行了一句 `UPDATE` 改到别人新插的行，自己把那行的 `trx_id` 改成了自己，紧接着再查就能看见它——这就是面试常提的“RR 下快照读与当前读混用触发幻读”小缝隙）。</li>
+            <li>在 <strong>RC 级别</strong>：事务里<strong>每一次</strong>普通 <code>SELECT</code> 都会重新拍一张最新 <code>ReadView</code>（所以别人提交后你立刻能读到新数据）；</li>
+            <li>在 <strong>RR 级别</strong>：事务里只会在<strong>第 1 次</strong> <code>SELECT</code> 时拍一张 <code>ReadView</code> 并一直复用到底！（哪怕外面又新提交了十个事务，你反复普通 <code>SELECT</code> 看到的永远还是最初那一刻的一致性世界，彻底消灭快照读下的不可重复读和幻读！⚠️ 唯一例外：如果你自己在当前事务里执行了一句 <code>UPDATE</code> 改到别人新插的行，自己把那行的 <code>trx_id</code> 改成了自己，紧接着再查就能看见它——这就是面试常提的“RR 下快照读与当前读混用触发幻读”小缝隙）。</li>
           </ul>
         </li>
       </ul>
@@ -104,19 +104,19 @@
       <h2>五、InnoDB 锁体系：行锁、间隙锁、临键锁与死锁实战排查</h2>
       <ul>
         <li><strong>Record Lock（记录锁）</strong>：锁住单条索引记录；</li>
-        <li><strong>Gap Lock（间隙锁，只在 RR 存在）</strong>：锁住两个索引值之间的空隙（比如 `(5, 10)` 开区间），防止别人在中间偷插新数据引发幻读；</li>
-        <li><strong>Next-Key Lock（临键锁 = Record Lock + Gap Lock）</strong>：InnoDB 默认锁住左开右闭区间 `(5, 10]`；如果唯一索引等值命中具体存在的行，自动退化成只锁那一行的 Record Lock（高性能）；</li>
-        <li><strong>项目中并发取舍</strong>：抢核销/部分退款用<strong>无锁 CAS 条件更新</strong>（<code>WHERE status = 'ISSUED'</code>）；同一主订单校验总限额/多券串联用 <strong><code>SELECT ... FOR UPDATE</code></strong>（记住：<strong>所有批量行锁如成团逐单锁 <code>orderId</code> 必须按 ID 升序加锁，破坏循环等待条件杜绝死锁！</strong> 线上真发生死锁用 <code>SHOW ENGINE INNODB STATUS</code> 查看 `LATEST DETECTED DEADLOCK` 段日志定位交叉加锁 SQL）。</li>
+        <li><strong>Gap Lock（间隙锁，只在 RR 存在）</strong>：锁住两个索引值之间的空隙（比如 <code>(5, 10)</code> 开区间），防止别人在中间偷插新数据引发幻读；</li>
+        <li><strong>Next-Key Lock（临键锁 = Record Lock + Gap Lock）</strong>：InnoDB 默认锁住左开右闭区间 <code>(5, 10]</code>；如果唯一索引等值命中具体存在的行，自动退化成只锁那一行的 Record Lock（高性能）；</li>
+        <li><strong>项目中并发取舍</strong>：抢核销/部分退款用<strong>无锁 CAS 条件更新</strong>（<code>WHERE status = 'ISSUED'</code>）；同一主订单校验总限额/多券串联用 <strong><code>SELECT ... FOR UPDATE</code></strong>（记住：<strong>所有批量行锁如成团逐单锁 <code>orderId</code> 必须按 ID 升序加锁，破坏循环等待条件杜绝死锁！</strong> 线上真发生死锁用 <code>SHOW ENGINE INNODB STATUS</code> 查看 <code>LATEST DETECTED DEADLOCK</code> 段日志定位交叉加锁 SQL）。</li>
       </ul>
 
       <h2>六、分库分表架构与不停机扩容思路（高频系统设计题）</h2>
-      <p>当单表超过 <strong>500 万~2000 万行</strong>（B+ 树开始变高到 4 层、Buffer Pool 命中率暴跌、单机写入 I/O 打满），就要考虑分库分表（项目设计文档 §6.3 已预留 `user_id` 分片键注释）：</p>
+      <p>当单表超过 <strong>500 万~2000 万行</strong>（B+ 树开始变高到 4 层、Buffer Pool 命中率暴跌、单机写入 I/O 打满），就要考虑分库分表（项目设计文档 §6.3 已预留 <code>user_id</code> 分片键注释）：</p>
       <ol>
-        <li><strong>拆分维度</strong>：<strong>垂直拆分</strong>（把长文本如商品详情拆出独立扩展表、按业务库拆出交易库/营销库/账务库）；<strong>水平拆分</strong>（把千万行 `trade_order` 按 `user_id % 16` 散进 16 张物理分表里）。</li>
+        <li><strong>拆分维度</strong>：<strong>垂直拆分</strong>（把长文本如商品详情拆出独立扩展表、按业务库拆出交易库/营销库/账务库）；<strong>水平拆分</strong>（把千万行 <code>trade_order</code> 按 <code>user_id % 16</code> 散进 16 张物理分表里）。</li>
         <li><strong>分库分表三大经典难题与标准解法</strong>：
           <ul>
             <li><strong>难题 1：全局唯一主键不能靠单表自增了</strong> → 改用<strong>雪花算法（Snowflake）</strong>或号段模式生成全局有序 ID（避免无序 UUID 弄碎 B+ 树！）；</li>
-            <li><strong>难题 2：按 <code>user_id</code> 分表后，商家端要按 <code>merchant_id</code> / 对账按 <code>order_id</code> 查全部订单怎么办（跨分片痛点！）？</strong> → 建<strong>异构索引映射表 / 同步到 ElasticSearch</strong>（或专门给商家汇总一份按 `merchant_id` 分片的副本流水表），绝不允许直接全库广播扫描所有 16 张表并内存合并排序；</li>
+            <li><strong>难题 2：按 <code>user_id</code> 分表后，商家端要按 <code>merchant_id</code> / 对账按 <code>order_id</code> 查全部订单怎么办（跨分片痛点！）？</strong> → 建<strong>异构索引映射表 / 同步到 ElasticSearch</strong>（或专门给商家汇总一份按 <code>merchant_id</code> 分片的副本流水表），绝不允许直接全库广播扫描所有 16 张表并内存合并排序；</li>
             <li><strong>难题 3：老库不停机怎么扩容平滑迁移？</strong> → <strong>双写方案</strong>（代码同时写老库与新分片库 → 离线脚本迁移老历史数据 + 比对校验一致性 → 切读开关切流到新库 → 下掉老库双写）。</li>
           </ul>
         </li>

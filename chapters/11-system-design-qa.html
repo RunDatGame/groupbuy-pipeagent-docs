@@ -33,7 +33,7 @@
         <li><strong>前端与 CDN 层（削掉无效点击）</strong>：活动开始前把页面静态资源推给 CDN；开始瞬间按钮点击后置灰禁用 3 秒防连点；用答题验证码防纯脚本机器秒杀；</li>
         <li><strong>网关与限流层（Sentinel / Nginx）</strong>：对同一 IP / 用户限频，超过 QPS 阈值直接走 <code>blockHandler</code> 丢弃或排队（不放进业务层！）；</li>
         <li><strong>读热数据保护（本地 Caffeine + Redis 缓存三防）</strong>：活动详情与剩余名额展示靠缓存扛住 99% 读，配合空值占位+单飞锁+随机 TTL 防止缓存击穿打爆库；</li>
-        <li><strong>核心预占库存（Redis Lua 原子脚本 + RabbitMQ 异步削峰）</strong>：下单先在 Redis 跑 `stock_preempt.lua` 原子扣名额，扣不过立刻返回售罄（毫秒拦截！）；扣成功了丢给 RabbitMQ/异步下单或写 DB 落单；</li>
+        <li><strong>核心预占库存（Redis Lua 原子脚本 + RabbitMQ 异步削峰）</strong>：下单先在 Redis 跑 <code>stock_preempt.lua</code> 原子扣名额，扣不过立刻返回售罄（毫秒拦截！）；扣成功了丢给 RabbitMQ/异步下单或写 DB 落单；</li>
         <li><strong>数据库最终兜底铁闸（MySQL 无锁条件更新 CAS + 唯一幂等索引）</strong>：就算前面漏过来极少数并发，MySQL 依然执行 <code>UPDATE stock SET available = available - 1 WHERE sku_id = ? AND available &gt;= 1</code> + <code>uk_user_request_key</code> 幂等键兜底，做到 <strong>绝对不超卖、绝对不重下单</strong>！</li>
       </ol>
 
@@ -42,29 +42,29 @@
         <table>
           <thead><tr><th>实现方案</th><th>原理</th><th>优缺点与适用量级（必考对比！）</th></tr></thead>
           <tbody>
-            <tr><td><strong>1. 分布式定时任务扫表（如 XXL-JOB · 本项目方案）</strong></td><td>每 30 秒扫描 <code>status='CREATED' AND deadline &lt;= NOW() LIMIT 500</code> 关单释放名额</td><td><strong>优点：极简稳妥、重启不丢、运维可控</strong>；缺点：几十秒精度误差（对于 15 分钟支付足够用！）、千万级大表要给 `(status, deadline)` 建联合索引分片扫</td></tr>
+            <tr><td><strong>1. 分布式定时任务扫表（如 XXL-JOB · 本项目方案）</strong></td><td>每 30 秒扫描 <code>status='CREATED' AND deadline &lt;= NOW() LIMIT 500</code> 关单释放名额</td><td><strong>优点：极简稳妥、重启不丢、运维可控</strong>；缺点：几十秒精度误差（对于 15 分钟支付足够用！）、千万级大表要给 <code>(status, deadline)</code> 建联合索引分片扫</td></tr>
             <tr><td><strong>2. RabbitMQ 死信队列（TTL + DLX）或延迟插件</strong></td><td>下单发一条 15 分钟后过期的消息不消费，过期进死信队列触发关单</td><td>优点：精度准到秒级、不用频繁扫库；缺点：如果不同订单过期时长不一样（15m vs 30m），普通队列 TTL 只检查队头会<strong>队头阻塞</strong>，必须用延迟插件或分级队列，运维略复杂</td></tr>
             <tr><td><strong>3. 时间轮（Netty HashedWheelTimer）/ JDK DelayQueue</strong></td><td>纯内存计时结构</td><td><strong>致命缺点：只存内存，机器重启全部超时订单直接丢掉不会关！</strong> 仅做单机轻量缓存</td></tr>
-            <tr><td><strong>4. Redis 过期 Key 监听通知</strong></td><td>给订单写个 15 分钟过期的键，监听 `__keyevent@0__:expired`</td><td><strong>不推荐做核心关单！</strong> Redis 惰性删除导致到期时间极不准，且 Pub/Sub 通知不保证到达会丢单，重启也漏通知</td></tr>
+            <tr><td><strong>4. Redis 过期 Key 监听通知</strong></td><td>给订单写个 15 分钟过期的键，监听 <code>__keyevent@0__:expired</code></td><td><strong>不推荐做核心关单！</strong> Redis 惰性删除导致到期时间极不准，且 Pub/Sub 通知不保证到达会丢单，重启也漏通知</td></tr>
           </tbody>
         </table>
       </div>
 
       <h2>三、高频场景设计题 3：接口幂等性 6 大通用手段 &amp; 短链接系统</h2>
       <ul>
-        <li><strong>接口幂等通用方案</strong>：① <strong>数据库唯一索引（最稳！）</strong>（如 <code>uk_user_request_key</code>、<code>uk_coupon_id</code>）；② <strong>状态机 + CAS 条件更新</strong>（如只有 `ISSUED` 才能变成 `REDEEMED`，变过一次再进返回 0 行）；③ <strong>Token 令牌防重机制</strong>（进入下单页先领一个一次性的 UUID Token放 Redis，提交时 Lua 校验并 `DEL` 删掉）；④ <strong>分布式锁</strong>（防同一毫秒并行触发计算）；⑤ 下游消费表记录去重（Inbox 思想）。</li>
+        <li><strong>接口幂等通用方案</strong>：① <strong>数据库唯一索引（最稳！）</strong>（如 <code>uk_user_request_key</code>、<code>uk_coupon_id</code>）；② <strong>状态机 + CAS 条件更新</strong>（如只有 <code>ISSUED</code> 才能变成 <code>REDEEMED</code>，变过一次再进返回 0 行）；③ <strong>Token 令牌防重机制</strong>（进入下单页先领一个一次性的 UUID Token放 Redis，提交时 Lua 校验并 <code>DEL</code> 删掉）；④ <strong>分布式锁</strong>（防同一毫秒并行触发计算）；⑤ 下游消费表记录去重（Inbox 思想）。</li>
         <li><strong>经典设计题：如何设计一个微博/抖音短链接系统（如 <code>t.cn/A7b9xZ</code>）？</strong>
-          <br>核心流程：① 发号器（如全局自增 ID 或号段发号器拿到一个 10 进制数字 `10000001`） → 转成 <strong>62 进制（`0-9a-zA-Z`）</strong> 变成 6~7 位短码（62^6 ≈ 568 亿个完全够用，比用 MD5 哈希更短且不用防碰撞！）；② 把 `短码 → 长链` 存进 MySQL 并用 Redis/布隆过滤器扛读；③ 用户访问短链时，服务端返回 <strong>HTTP <code>302</code> 临时重定向</strong>（Location 指向长链）。⚠️ <strong>为什么用 302 而不推荐 301？</strong> 因为 301 永久重定向会被浏览器死死缓存，以后用户点短链根本不经过你服务器，你就<strong>统计不到点击量数据分析</strong>了！</li>
+          <br>核心流程：① 发号器（如全局自增 ID 或号段发号器拿到一个 10 进制数字 <code>10000001</code>） → 转成 <strong>62 进制（<code>0-9a-zA-Z</code>）</strong> 变成 6~7 位短码（62^6 ≈ 568 亿个完全够用，比用 MD5 哈希更短且不用防碰撞！）；② 把 <code>短码 → 长链</code> 存进 MySQL 并用 Redis/布隆过滤器扛读；③ 用户访问短链时，服务端返回 <strong>HTTP <code>302</code> 临时重定向</strong>（Location 指向长链）。⚠️ <strong>为什么用 302 而不推荐 301？</strong> 因为 301 永久重定向会被浏览器死死缓存，以后用户点短链根本不经过你服务器，你就<strong>统计不到点击量数据分析</strong>了！</li>
       </ul>
 
       <h2>四、把简历上的两大项目讲到面试官频频点头（标准讲解框架）</h2>
 
       <h3>4.1 怎么讲「餐饮到店限时拼团与履约清结算平台」（15 分钟黄金路线）</h3>
       <ol>
-        <li><strong>第 1 分钟（一句话定调 + 架构轮廓）</strong>：不要说“我做了登录注册和拼团”，直接说：“这是一个按 **7 模块 DDD 架构**落地、并用 **ArchUnit** 守护边界的餐饮到店团购交易平台，跑通了试算 → 并发锁单限购 → 支付回调 → 异步成团发券 → 多店核销反核销与部分退款清结算闭环。”（顺便在白板/纸上画出 `Trigger → Application → Domain ← Infrastructure` 边界）。</li>
+        <li><strong>第 1 分钟（一句话定调 + 架构轮廓）</strong>：不要说“我做了登录注册和拼团”，直接说：“这是一个按 **7 模块 DDD 架构**落地、并用 **ArchUnit** 守护边界的餐饮到店团购交易平台，跑通了试算 → 并发锁单限购 → 支付回调 → 异步成团发券 → 多店核销反核销与部分退款清结算闭环。”（顺便在白板/纸上画出 <code>Trigger → Application → Domain ← Infrastructure</code> 边界）。</li>
         <li><strong>第 2~8 分钟（主动抛 3 个深水技术亮点，直接引导面试官顺着问你最熟的点！）</strong>：
           <ul>
-            <li><strong>并发限购与防重</strong>：讲清楚为什么只靠先查 `COUNT` 再下单会在并发下超限购（TOCTOU），我们用 <code>userId + requestKey</code> 唯一索引防重放、Redis Lua 原子预占名额（顺带讲自己修过的 <strong>M8 键丢失后直接 INCRBY 变 1 的真实 Bug！</strong>），并在事务内用 `(activity, user) guard` 行锁复核限购名额。</li>
+            <li><strong>并发限购与防重</strong>：讲清楚为什么只靠先查 <code>COUNT</code> 再下单会在并发下超限购（TOCTOU），我们用 <code>userId + requestKey</code> 唯一索引防重放、Redis Lua 原子预占名额（顺带讲自己修过的 <strong>M8 键丢失后直接 INCRBY 变 1 的真实 Bug！</strong>），并在事务内用 <code>(activity, user) guard</code> 行锁复核限购名额。</li>
             <li><strong>成团/核销异步可靠性</strong>：讲清楚为什么不用 2PC，而用 <code>MySQL Outbox + RabbitMQ Confirm（核验 ack && returned == null） + 指数退避补偿 + Inbox 去重 + 死信受控重放</code>。</li>
             <li><strong>履约逆向互斥与账务（如果聊到升级设计）</strong>：讲清楚多张券包的<strong>整型分末行尾差</strong>（33.33+33.33+33.34）、核销与部分退款同抢 <code>ISSUED</code> 的<strong>无锁 CAS 互斥</strong>，以及对齐抖音/美团 <strong>60 分钟冷静期反核销与红字冲正不可变账本</strong>、主键游标分页资金对账。</li>
           </ul>
@@ -76,9 +76,9 @@
         <li><strong>定调突出“工程治理而非调包写 Prompt”</strong>：“这是一个面向排水管道三维视检场景的 Java AI Agent 工作台（Spring AI + Alibaba + MCP + PostgreSQL/pgvector），我主要负责后端如何把大模型变成<strong>受控、可追溯、可中断恢复的生产级工具调度系统</strong>。”</li>
         <li><strong>主动抛 3 个差异化工程亮点</strong>：
           <ul>
-            <li><strong>企业级 RAG 降幻觉与省 Token</strong>：用 `PDFBox + pgvector` 建管道标准条款库，采用结构元数据过滤 + 向量检索，并通过 `ContextAssembler` 对工具长日志按阶段裁剪摘要并绑定 `ToolSnapshotEvidence` 证据引用，结论必须溯源。</li>
-            <li><strong>安全防失控（ToolPolicy + HITL + 版本锁）</strong>：工具严格划分只读 / 预览 / 修改隔离；高风险编辑走 `preview` 绑定 `expectedRevision` 乐观锁版本号，强制人工确认后才能落库，天然免疫 Prompt 注入越权改数据。</li>
-            <li><strong>可观测与长任务韧性</strong>：PostgreSQL 持久化状态机 + 租约恢复解决长耗时重建中断续跑，`InvocationJournal` 记录全链路工具入参与耗时，并针对外部模型 429/超时做分级降级与回归验证。</li>
+            <li><strong>企业级 RAG 降幻觉与省 Token</strong>：用 <code>PDFBox + pgvector</code> 建管道标准条款库，采用结构元数据过滤 + 向量检索，并通过 <code>ContextAssembler</code> 对工具长日志按阶段裁剪摘要并绑定 <code>ToolSnapshotEvidence</code> 证据引用，结论必须溯源。</li>
+            <li><strong>安全防失控（ToolPolicy + HITL + 版本锁）</strong>：工具严格划分只读 / 预览 / 修改隔离；高风险编辑走 <code>preview</code> 绑定 <code>expectedRevision</code> 乐观锁版本号，强制人工确认后才能落库，天然免疫 Prompt 注入越权改数据。</li>
+            <li><strong>可观测与长任务韧性</strong>：PostgreSQL 持久化状态机 + 租约恢复解决长耗时重建中断续跑，<code>InvocationJournal</code> 记录全链路工具入参与耗时，并针对外部模型 429/超时做分级降级与回归验证。</li>
           </ul>
         </li>
       </ol>

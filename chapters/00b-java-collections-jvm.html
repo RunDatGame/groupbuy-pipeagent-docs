@@ -81,7 +81,7 @@
       <h3>2.1 追问 1：为什么 JDK 1.7 多线程扩容会死循环（CPU 100%）？JDK 1.8 修好了吗？</h3>
       <ul>
         <li><strong>JDK 1.7 的锅</strong>：采用<strong>头插法</strong>迁移链表节点！假设老桶里有 <code>A → B</code>，两个线程同时扩容，线程 1 刚拿到 <code>e=A, next=B</code> 就被挂起；线程 2 跑完扩容用头插法把新桶链条反转成了 <code>B → A</code>；线程 1 醒来继续按旧引用头插，直接把指针连成 <strong><code>A ↔ B</code> 闭环死循环</strong>！下次谁一 <code>get</code> 这条链，CPU 直接 100% 死转。</li>
-        <li><strong>JDK 1.8 的改进</strong>：改成了<strong>尾插法（保持节点原有前后顺序）</strong>，并且拆分成低位链表（留在原下标 `i`）和高位链表（搬去 `i + oldCap`），<strong>彻底消灭了扩容成环死循环</strong>。但注意：多线程同时 <code>put</code> 依然会发生<strong>数据覆盖丢失</strong>，并发场景必须用 <code>ConcurrentHashMap</code>！</li>
+        <li><strong>JDK 1.8 的改进</strong>：改成了<strong>尾插法（保持节点原有前后顺序）</strong>，并且拆分成低位链表（留在原下标 <code>i</code>）和高位链表（搬去 <code>i + oldCap</code>），<strong>彻底消灭了扩容成环死循环</strong>。但注意：多线程同时 <code>put</code> 依然会发生<strong>数据覆盖丢失</strong>，并发场景必须用 <code>ConcurrentHashMap</code>！</li>
       </ul>
 
       <h3>2.2 追问 2：如果我写 <code>new HashMap&lt;&gt;(10)</code>，底层实际开辟多大？</h3>

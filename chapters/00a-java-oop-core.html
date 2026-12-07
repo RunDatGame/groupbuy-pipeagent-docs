@@ -81,7 +81,7 @@
       <p><strong>记住工程铁律</strong>：① 永远别在 <code>finally</code> 里写 <code>return</code>（会吞掉真实业务异常！）；② 关文件/流连接直接用 Java 7 的 <code>try (InputStream in = ...)</code> 自动关闭语法。</p>
 
       <h2>四、框架的灵魂底座：反射、动态代理、自定义注解与 SPI</h2>
-      <p>如果不理解这三项，Spring 的 `@Autowired`、`@Transactional` 和 JDBC 驱动加载在你眼里永远是“黑魔法”：</p>
+      <p>如果不理解这三项，Spring 的 <code>@Autowired</code>、<code>@Transactional</code> 和 JDBC 驱动加载在你眼里永远是“黑魔法”：</p>
       <ol>
         <li><strong>反射（Reflection）原理</strong>：正常写代码先 <code>new</code> 再调方法；反射是在运行期间直接拿着类的字节码对象 <code>Class&lt;?&gt;</code> 动态获取构造器创建对象、读取私有字段、调用方法（Spring 创建 Bean、Jackson 把 JSON 转 DTO 全靠反射！）。<strong>缺点</strong>：略微损耗性能且跳过编译期类型检查。</li>
         <li><strong>动态代理（JDK Proxy vs CGLIB —— 面试超高频！）</strong>：
@@ -90,12 +90,12 @@
               <thead><tr><th>代理方式</th><th>实现原理</th><th>限制与缺点</th><th>Spring 默认何时用哪个？</th></tr></thead>
               <tbody>
                 <tr><td><strong>JDK 动态代理</strong></td><td>基于目标类实现的 <strong>接口（<code>interface</code>）</strong>，在内存里动态生成实现类（<code>Proxy.newProxyInstance</code>）</td><td>要求目标类<strong>必须实现至少一个接口</strong></td><td>传统有接口时</td></tr>
-                <tr><td><strong>CGLIB 动态代理</strong></td><td>通过 ASM 字节码框架生成目标类的 <strong>子类</strong> 覆盖父类方法</td><td><strong><code>final</code> 类和 <code>final</code> 方法无法被继承覆盖</strong>，所以加了 <code>final</code> 事务代理会失效！</td><td><strong>Spring Boot 2/3 默认全面优先使用 CGLIB</strong>（哪怕没有接口如 `ApplyRefundCmdExe` 也能上事务！）</td></tr>
+                <tr><td><strong>CGLIB 动态代理</strong></td><td>通过 ASM 字节码框架生成目标类的 <strong>子类</strong> 覆盖父类方法</td><td><strong><code>final</code> 类和 <code>final</code> 方法无法被继承覆盖</strong>，所以加了 <code>final</code> 事务代理会失效！</td><td><strong>Spring Boot 2/3 默认全面优先使用 CGLIB</strong>（哪怕没有接口如 <code>ApplyRefundCmdExe</code> 也能上事务！）</td></tr>
               </tbody>
             </table>
           </div>
         </li>
-        <li><strong>注解（Annotation）与元注解</strong>：注解本身只是“贴在类/方法上的标签便利贴”（没有任何执行力！），靠 `@Target`（贴在哪）、`@Retention(RetentionPolicy.RUNTIME)`（保留到运行期让反射看见）定义。Spring 启动时扫描到 `@XxlJob` 或 `@SentinelResource` 标签，再用 AOP 代理执行真正逻辑。</li>
+        <li><strong>注解（Annotation）与元注解</strong>：注解本身只是“贴在类/方法上的标签便利贴”（没有任何执行力！），靠 <code>@Target</code>（贴在哪）、<code>@Retention(RetentionPolicy.RUNTIME)</code>（保留到运行期让反射看见）定义。Spring 启动时扫描到 <code>@XxlJob</code> 或 <code>@SentinelResource</code> 标签，再用 AOP 代理执行真正逻辑。</li>
         <li><strong>SPI（Service Provider Interface）机制</strong>：JDK 原生服务发现机制（在 <code>META-INF/services/接口全类名</code> 文件里写上实现类名，调用 <code>ServiceLoader.load()</code> 自动加载），典型应用就是 <strong>JDBC 驱动（引入 MySQL jar 包不用手动写 <code>Class.forName</code> 就自动注册驱动）</strong>，以及 Spring Boot <code>AutoConfiguration.imports</code> 自动装配的思想源头！</li>
       </ol>
 

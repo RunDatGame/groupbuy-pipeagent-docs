@@ -50,7 +50,7 @@
       </p>
 
       <h3>2.2 为什么需要「三级缓存」解决循环依赖？二级不够吗？（90% 人背错！）</h3>
-      <p>假设单例池里 `ServiceA` 依赖 `ServiceB`，`ServiceB` 又依赖 `ServiceA`（均是属性/Setter注入）。Spring 在 `DefaultSingletonBeanRegistry` 里建了三张 Map：</p>
+      <p>假设单例池里 <code>ServiceA</code> 依赖 <code>ServiceB</code>，<code>ServiceB</code> 又依赖 <code>ServiceA</code>（均是属性/Setter注入）。Spring 在 <code>DefaultSingletonBeanRegistry</code> 里建了三张 Map：</p>
       <ul>
         <li><strong>一级缓存 <code>singletonObjects</code></strong>：存已经完全初始化好、可直接用的完整成品 Bean；</li>
         <li><strong>二级缓存 <code>earlySingletonObjects</code></strong>：存提前暴露出来的早期半成品（还没填充完属性的纯实例，或已被提前生成出来的早期代理对象）；</li>
@@ -58,10 +58,10 @@
       </ul>
       <div class="callout info">
         <div class="callout-title">🔥 灵魂追问：如果根本不做 AOP 代理，两级缓存就够了——那为什么 Spring 一定要加三级缓存？</div>
-        因为正常情况下，Spring 希望等到 Bean 生命周期最后第 7 步才统一生成 AOP 代理对象！但如果 `A` 刚实例化完就把自己放进三级缓存（只存个“<strong>如果有需要再替我造代理的工厂</strong>”），去找 `B`；`B` 回来找 `A` 时从三级缓存触发这个工厂：<br>
-        • 如果 `A` 本来就有 <code>@Transactional</code> AOP 切面，工厂此时才<strong>提前生成 `A` 的代理对象</strong>给 `B` 注入，并升级放进二级缓存（保证不管多少人循环引 `A`，拿到的都是同一个代理对象引用！）；<br>
-        • 如果根本没有 AOP，直接放回原始半成品 `A` 就行。<br>
-        <strong>注意局限</strong>：① <strong>构造器注入</strong>的循环依赖（两边连 `new` 这一步都跨不过去）无解，直接报错——本项目全部坚持构造器注入，反而倒逼架构保持严格单向依赖不出现环形缠绕！② 多例（<code>prototype</code>）Bean 不进缓存也不解循环依赖。
+        因为正常情况下，Spring 希望等到 Bean 生命周期最后第 7 步才统一生成 AOP 代理对象！但如果 <code>A</code> 刚实例化完就把自己放进三级缓存（只存个“<strong>如果有需要再替我造代理的工厂</strong>”），去找 <code>B</code>；<code>B</code> 回来找 <code>A</code> 时从三级缓存触发这个工厂：<br>
+        • 如果 <code>A</code> 本来就有 <code>@Transactional</code> AOP 切面，工厂此时才<strong>提前生成 <code>A</code> 的代理对象</strong>给 <code>B</code> 注入，并升级放进二级缓存（保证不管多少人循环引 <code>A</code>，拿到的都是同一个代理对象引用！）；<br>
+        • 如果根本没有 AOP，直接放回原始半成品 <code>A</code> 就行。<br>
+        <strong>注意局限</strong>：① <strong>构造器注入</strong>的循环依赖（两边连 <code>new</code> 这一步都跨不过去）无解，直接报错——本项目全部坚持构造器注入，反而倒逼架构保持严格单向依赖不出现环形缠绕！② 多例（<code>prototype</code>）Bean 不进缓存也不解循环依赖。
       </div>
 
       <h2>三、<code>@Transactional</code> 传播行为详解 &amp; 7 大失效场景</h2>
@@ -82,16 +82,16 @@
 
       <h2>四、Spring Security + JWT 认证授权全流程 &amp; 7 模块 DDD + ArchUnit</h2>
       <ul>
-        <li><strong>Security 过滤器链核心角色</strong>：请求进 <code>SecurityFilterChain</code> → 自定义 <strong><code>JwtAuthFilter</code>（继承 <code>OncePerRequestFilter</code> 保证每次请求只过一遍）</strong>解析 Bearer Token 校验签名和过期时间，构造 <code>UsernamePasswordAuthenticationToken</code> 塞入 <strong><code>SecurityContextHolder</code>（底层 ThreadLocal）</strong> → 后面的 <code>FilterSecurityInterceptor</code> 按 <code>SecurityConfig</code> 核验 <code>hasRole("USER/STAFF/MERCHANT")</code> → 没登录走 `AuthenticationEntryPoint`（401），角色不对走 `AccessDeniedHandler`（403）！</li>
+        <li><strong>Security 过滤器链核心角色</strong>：请求进 <code>SecurityFilterChain</code> → 自定义 <strong><code>JwtAuthFilter</code>（继承 <code>OncePerRequestFilter</code> 保证每次请求只过一遍）</strong>解析 Bearer Token 校验签名和过期时间，构造 <code>UsernamePasswordAuthenticationToken</code> 塞入 <strong><code>SecurityContextHolder</code>（底层 ThreadLocal）</strong> → 后面的 <code>FilterSecurityInterceptor</code> 按 <code>SecurityConfig</code> 核验 <code>hasRole("USER/STAFF/MERCHANT")</code> → 没登录走 <code>AuthenticationEntryPoint</code>（401），角色不对走 <code>AccessDeniedHandler</code>（403）！</li>
         <li><strong>水平越权铁律（SEC-4 ~ SEC-7）</strong>：Spring Security 只管了“你是店员角色能不能进核销接口（垂直权限）”，管不了“朝阳店店员拿券去核销海淀店的券（水平越权）”！所以业务代码必须自己硬从 JWT Subject/Claims 读取 <code>userId / merchantId / storeId</code> 并与目标资源归属做比对（且用 <code>StaffStatusGuard</code> 查库拦截已离职老 Token）。</li>
-        <li><strong>7 模块 DDD + ArchUnit + Aviator 规则沙箱</strong>：通过 `ArchitectureTest` 字节码强制检查 `domain` 与 `application` 对外部技术包的零引用；促销表达式用编译型 `Aviator` 沙箱禁用反射特权特性防 RCE 攻击。</li>
+        <li><strong>7 模块 DDD + ArchUnit + Aviator 规则沙箱</strong>：通过 <code>ArchitectureTest</code> 字节码强制检查 <code>domain</code> 与 <code>application</code> 对外部技术包的零引用；促销表达式用编译型 <code>Aviator</code> 沙箱禁用反射特权特性防 RCE 攻击。</li>
       </ul>
 
       <h2>五、自测思考</h2>
       <div class="qa-card">
         <button class="qa-q" type="button"><span>Q1：A 方法（无事务）内部通过 <code>this.b()</code> 调用本类的 <code>@Transactional b()</code>，为什么事务不生效？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          外界调用 A 方法走的是 Spring 生成的代理对象，但 A 没有加 `@Transactional` 代理直接放行到原始目标对象（Target）里；在原始对象内部调用 `this.b()`，这里的 `this` 指代的是<strong>原始纯对象自己而不是代理对象</strong>，所以根本没经过 CGLIB 切面织入开启事务！解法：把 `b()` 抽到另一个 Bean 里调用，或使用事务模板 `TransactionTemplate` 编程式控制。
+          外界调用 A 方法走的是 Spring 生成的代理对象，但 A 没有加 <code>@Transactional</code> 代理直接放行到原始目标对象（Target）里；在原始对象内部调用 <code>this.b()</code>，这里的 <code>this</code> 指代的是<strong>原始纯对象自己而不是代理对象</strong>，所以根本没经过 CGLIB 切面织入开启事务！解法：把 <code>b()</code> 抽到另一个 Bean 里调用，或使用事务模板 <code>TransactionTemplate</code> 编程式控制。
         </div>
       </div>
 

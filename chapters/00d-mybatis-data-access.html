@@ -32,7 +32,7 @@
 
       <h2>二、MyBatis 内部执行架构：一条 Mapper 接口方法（没写实现类！）是怎么跑到数据库的？</h2>
       <ol>
-        <li><strong>Mapper 接口没有实现类，靠的是「JDK 动态代理（MapperProxy）」</strong>：启动扫描 `@Mapper` 接口时，MyBatis 给每个接口生成代理对象；当你调 <code>tradeOrderMapper.selectById(100L)</code> 时，代理拿到“接口全类名 + 方法名”，去注册中心找到 XML/注解对应的 <strong><code>MappedStatement</code></strong>（存着 SQL、参数类型、返回类型）；</li>
+        <li><strong>Mapper 接口没有实现类，靠的是「JDK 动态代理（MapperProxy）」</strong>：启动扫描 <code>@Mapper</code> 接口时，MyBatis 给每个接口生成代理对象；当你调 <code>tradeOrderMapper.selectById(100L)</code> 时，代理拿到“接口全类名 + 方法名”，去注册中心找到 XML/注解对应的 <strong><code>MappedStatement</code></strong>（存着 SQL、参数类型、返回类型）；</li>
         <li><strong>四大核心组件协同执行</strong>：
           <ul>
             <li><strong><code>Executor</code>（执行器）</strong>：总调度，负责查缓存或调底层执行（三种：<code>Simple</code> 默认每次预编译、<code>Reuse</code> 复用 Statement、<code>Batch</code> 攒批处理）；</li>
@@ -45,10 +45,10 @@
 
       <h2>三、<code>#{}</code> vs <code>${}</code>、动态 SQL 与 <code>ResultMap</code> 一对多问题</h2>
       <ul>
-        <li><strong><code>#{}</code>（PreparedStatement 预编译占位符 `?`，99% 必须用）</strong>：既能把恶意参数转义当成普通字符串<strong>100% 杜绝 SQL 注入</strong>，又允许数据库复用执行计划提升速度！</li>
+        <li><strong><code>#{}</code>（PreparedStatement 预编译占位符 <code>?</code>，99% 必须用）</strong>：既能把恶意参数转义当成普通字符串<strong>100% 杜绝 SQL 注入</strong>，又允许数据库复用执行计划提升速度！</li>
         <li><strong><code>${}</code>（纯字符串原样拼接，极度危险！）</strong>：像把字符串直拼进 SQL；即使遇到动态传排序列名（<code>ORDER BY ${sortField}</code>），也<strong>必须先在 Java 代码里用枚举/Set 白名单严格比对通过才许拼接</strong>，否则直接拦截！</li>
-        <li><strong>常用动态 SQL 标签</strong>：<code>&lt;where&gt;</code>（智能去掉开头多余的 `AND/OR`）、<code>&lt;set&gt;</code>（智能去掉结尾逗号）、<code>&lt;if test="..."&gt;</code>、<code>&lt;foreach collection="ids" item="id" open="(" separator="," close=")"&gt;</code>（⚠️ 注意：**foreach 前必须在 Java 层判空 `if (ids.isEmpty()) return List.of();`**，否则拼出 `IN ()` 直接 SQL 语法报错！）。</li>
-        <li><strong>联表一对多（如订单和多个子券）的 N+1 问题</strong>：如果用 <code>&lt;collection&gt;</code> 嵌套子查询懒加载，查出 100 个订单会额外发 100 条查券 SQL（一共 1+100 条直接打慢库）！解法：用一条 <code>LEFT JOIN</code> 联表直接一次查完用 `ResultMap` 聚合，或者像我们项目一样“先 1 次查订单列表，再收集 `orderIds` 用 1 条 `WHERE order_id IN (...)` 查全部券，在 Java 内存里按 `groupingBy(Coupon::orderId)` 组装”——**永远只需要 2 条极快 SQL！**</li>
+        <li><strong>常用动态 SQL 标签</strong>：<code>&lt;where&gt;</code>（智能去掉开头多余的 <code>AND/OR</code>）、<code>&lt;set&gt;</code>（智能去掉结尾逗号）、<code>&lt;if test="..."&gt;</code>、<code>&lt;foreach collection="ids" item="id" open="(" separator="," close=")"&gt;</code>（⚠️ 注意：**foreach 前必须在 Java 层判空 <code>if (ids.isEmpty()) return List.of();</code>**，否则拼出 <code>IN ()</code> 直接 SQL 语法报错！）。</li>
+        <li><strong>联表一对多（如订单和多个子券）的 N+1 问题</strong>：如果用 <code>&lt;collection&gt;</code> 嵌套子查询懒加载，查出 100 个订单会额外发 100 条查券 SQL（一共 1+100 条直接打慢库）！解法：用一条 <code>LEFT JOIN</code> 联表直接一次查完用 <code>ResultMap</code> 聚合，或者像我们项目一样“先 1 次查订单列表，再收集 <code>orderIds</code> 用 1 条 <code>WHERE order_id IN (...)</code> 查全部券，在 Java 内存里按 <code>groupingBy(Coupon::orderId)</code> 组装”——**永远只需要 2 条极快 SQL！**</li>
       </ul>
 
       <h2>四、面试必问：MyBatis 一级缓存 vs 二级缓存（为什么线上都不推荐开？）</h2>
@@ -64,18 +64,18 @@
 
       <h2>五、MyBatis 拦截器插件原理 &amp; MyBatis-Plus 核心亮点</h2>
       <ul>
-        <li><strong>MyBatis 插件（Interceptor）原理</strong>：利用责任链 + 动态代理允许拦截前面提到的四大对象（比如拦截 <code>StatementHandler.prepare()</code> 在 SQL 执行前动态往末尾加上 `LIMIT 0, 10` 实现物理分页插件 <code>PaginationInnerInterceptor</code>，或者在 `WHERE` 自动拼上 `AND merchant_id = ...` 实现多租户数据权限隔离！）。</li>
-        <li><strong>MyBatis-Plus 核心实践</strong>：① 用 <code>LambdaQueryWrapper</code> 写法编译期安全检查列名；② <code>@Version</code> 乐观锁插件自动在 UPDATE 时帮你拼 `AND version = oldVersion` 并把 `version + 1`；③ <code>@TableLogic</code> 逻辑删除（⚠️ **踩坑预警**：如果表加了唯一索引如 `uk_staff_name` 又用了逻辑删除 `deleted=1`，删掉重名员工后再建同名员工会直接唯一索引冲突报错！）。</li>
+        <li><strong>MyBatis 插件（Interceptor）原理</strong>：利用责任链 + 动态代理允许拦截前面提到的四大对象（比如拦截 <code>StatementHandler.prepare()</code> 在 SQL 执行前动态往末尾加上 <code>LIMIT 0, 10</code> 实现物理分页插件 <code>PaginationInnerInterceptor</code>，或者在 <code>WHERE</code> 自动拼上 <code>AND merchant_id = ...</code> 实现多租户数据权限隔离！）。</li>
+        <li><strong>MyBatis-Plus 核心实践</strong>：① 用 <code>LambdaQueryWrapper</code> 写法编译期安全检查列名；② <code>@Version</code> 乐观锁插件自动在 UPDATE 时帮你拼 <code>AND version = oldVersion</code> 并把 <code>version + 1</code>；③ <code>@TableLogic</code> 逻辑删除（⚠️ **踩坑预警**：如果表加了唯一索引如 <code>uk_staff_name</code> 又用了逻辑删除 <code>deleted=1</code>，删掉重名员工后再建同名员工会直接唯一索引冲突报错！）。</li>
       </ul>
 
       <h2>六、三层对象隔离：<code>PO / Entity / DTO</code> 为什么绝不混用？</h2>
-      <p>① <strong><code>PO</code>（Persistent Object）</strong>放 `infrastructure` 严格映射表列；② <strong><code>领域实体/Record</code></strong> 放 `domain` 零框架注解、封装纯业务状态行为；③ <strong><code>ReqDTO / RespDTO</code></strong> 放 `api` 做入参校验（`@Valid`）与出参脱敏（永远吐不出去 `passwordHash` 和内部主键）。</p>
+      <p>① <strong><code>PO</code>（Persistent Object）</strong>放 <code>infrastructure</code> 严格映射表列；② <strong><code>领域实体/Record</code></strong> 放 <code>domain</code> 零框架注解、封装纯业务状态行为；③ <strong><code>ReqDTO / RespDTO</code></strong> 放 <code>api</code> 做入参校验（<code>@Valid</code>）与出参脱敏（永远吐不出去 <code>passwordHash</code> 和内部主键）。</p>
 
       <h2>七、自测思考</h2>
       <div class="qa-card">
         <button class="qa-q" type="button"><span>Q1：在 MyBatis XML 里用了 <code>&lt;foreach&gt;</code> 批量查 <code>coupon_id IN (...)</code>，上线遇到什么边界情况会直接报 SQL 异常？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          两大边界雷区：① **传入空集合**导致拼出 <code>WHERE coupon_id IN ()</code> 语法错误 → 必须在调用 Mapper 前短路 <code>if (ids == null || ids.isEmpty()) return List.of();</code>；② **单次 <code>IN</code> 列表过长（几万个 ID）** 会超过 MySQL `max_allowed_packet` 报文上限并让优化器放弃索引直接全表扫描 → 大批量必须按每次 200~500 个分批切片查！
+          两大边界雷区：① **传入空集合**导致拼出 <code>WHERE coupon_id IN ()</code> 语法错误 → 必须在调用 Mapper 前短路 <code>if (ids == null || ids.isEmpty()) return List.of();</code>；② **单次 <code>IN</code> 列表过长（几万个 ID）** 会超过 MySQL <code>max_allowed_packet</code> 报文上限并让优化器放弃索引直接全表扫描 → 大批量必须按每次 200~500 个分批切片查！
         </div>
       </div>
 

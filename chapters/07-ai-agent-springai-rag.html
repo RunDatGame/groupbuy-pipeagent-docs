@@ -29,7 +29,7 @@
 
       <h2>一、从 Prompt 到 ReAct Agent：本质区别与工作循环</h2>
       <ul>
-        <li><strong>Prompt Engineering &amp; Structured Output</strong>：给模型立角色+约束，并利用 Spring AI 的 <code>BeanOutputConverter</code> 要求模型严格吐出符合 Java `record` 的 JSON Schema（而不是自由发挥长段废话）。</li>
+        <li><strong>Prompt Engineering &amp; Structured Output</strong>：给模型立角色+约束，并利用 Spring AI 的 <code>BeanOutputConverter</code> 要求模型严格吐出符合 Java <code>record</code> 的 JSON Schema（而不是自由发挥长段废话）。</li>
         <li><strong>ReAct（Reasoning + Acting）核心闭环</strong>：不像单轮问答一次闷头猜完，Agent 在每次循环里跑：<code>Thought（思考缺什么信息） → Action（挑一个工具如 list_defects/search_standard 发起调用） → Observation（拿到后端返回的真实快照数据） → 再思考够不够证据 → Final Answer（必须附带工具证据输出）</code>！</li>
         <li><strong>为什么引入 Spring AI Alibaba <code>StateGraph</code>（<code>InvestigationLifecycleGraph</code>）？</strong> 纯自由循环（While-Loop ReAct）有时会在工具报错时瞎打转或跳过权限检查；用有向状态图明确锁死轨道：<code>validate_scope（服务侧硬校验项目权限范围） → investigate（受控多轮取证） → verify_outcome（结果验证器核查证据引用）</code>，兼顾灵活推理与流程可控！</li>
       </ul>
@@ -60,20 +60,20 @@
       <ol>
         <li><strong>怎么切分（Chunking）才不把专业条款切碎？</strong> 不用死板的固定字数一刀切，优先按文档章节/条款号结构切分（如排水规范条款 <code>clauseNo</code>），过长段落配 <code>300~500 tokens + 15% overlap</code> 重叠，并把标准编号、条款号存进 Metadata 支持精确过滤（<code>search_standard(q, standardCode, clauseNo)</code>）。</li>
         <li><strong>为什么纯向量检索有时候搜不准专有名词？怎么办？</strong> 比如精准的规范代码 <code>CJJ 181-2012</code> 或特定病害代号，向量模型抓语义擅长但对冷门编号不敏感。生产做法是 <strong>混合检索（Hybrid Search = 向量语义 Top-K + PostgreSQL 全文/BM25 关键词精确召回）+ RRF（倒数排名融合算法）</strong>，甚至接入轻量 Cross-Encoder 做 <strong>Rerank 重排序</strong>，把最准的 Top 3 放进上下文最显眼位置！</li>
-        <li><strong><code>pgvector</code> 的 HNSW 与 IVFFlat 索引怎么选？</strong> HNSW 查询召回率极高（95%+）不用提前聚类训练，但更吃内存；IVFFlat 建索引快、省内存，适合百万条以上且预算有限，但边界近邻可能漏查（调大 `probes` 平衡）。</li>
+        <li><strong><code>pgvector</code> 的 HNSW 与 IVFFlat 索引怎么选？</strong> HNSW 查询召回率极高（95%+）不用提前聚类训练，但更吃内存；IVFFlat 建索引快、省内存，适合百万条以上且预算有限，但边界近邻可能漏查（调大 <code>probes</code> 平衡）。</li>
         <li><strong>工具吐回上万字原始长日志把上下文窗口撑爆且 Token 烧钱怎么办？</strong> 靠 <strong><code>ContextAssembler</code> 分阶段上下文裁剪</strong>——只保留当前调查阶段所需的精简摘要 + 原始证据快照引用（<code>ToolSnapshotEvidence</code>），既省一半以上 Token 费用，又防止长文本“Lost in the Middle（中间遗忘效应）”诱发幻觉！</li>
       </ol>
 
       <h2>三、MCP（Model Context Protocol）与 Function Calling 本质</h2>
       <ul>
-        <li><strong>Function Calling</strong> 是 OpenAI/通义千问模型底层的 JSON 工具协议（模型自己决定吐出 `tool_calls`）；</li>
-        <li><strong>MCP（模型上下文协议）</strong>是 Anthropic 发起、全行业（含 Spring AI 1.1+）采纳的统一开放标准：分为 <strong>MCP Host/Client</strong> 和 <strong>MCP Server</strong>（底层通过本地 `Stdio` 管道或 `HTTP+SSE / Streamable HTTP` 传输 JSON-RPC 2.0 报文）。你在 PipeScope 里用 `McpToolConfiguration` 暴露出 `ToolCallbackProvider`，相当于把内部 Java 检测、预览和知识检索能力做成标准“即插即用插头”。</li>
+        <li><strong>Function Calling</strong> 是 OpenAI/通义千问模型底层的 JSON 工具协议（模型自己决定吐出 <code>tool_calls</code>）；</li>
+        <li><strong>MCP（模型上下文协议）</strong>是 Anthropic 发起、全行业（含 Spring AI 1.1+）采纳的统一开放标准：分为 <strong>MCP Host/Client</strong> 和 <strong>MCP Server</strong>（底层通过本地 <code>Stdio</code> 管道或 <code>HTTP+SSE / Streamable HTTP</code> 传输 JSON-RPC 2.0 报文）。你在 PipeScope 里用 <code>McpToolConfiguration</code> 暴露出 <code>ToolCallbackProvider</code>，相当于把内部 Java 检测、预览和知识检索能力做成标准“即插即用插头”。</li>
       </ul>
 
       <h2>四、企业级 Agent 四大安全护栏与生产持久化（你简历最亮眼的部分！）</h2>
       <ol>
         <li><strong>服务端分级隔离（<code>ToolPolicy</code>）+ 人工确认（HITL）+ 资产版本号锁</strong>：
-          <br>把全部工具强制分为 <code>READ_ONLY</code>（只读查询）、<code>PREVIEW_ONLY</code>（预览变更草案如 `preview_scene_edit`）、<code>DIRECT_MUTATION</code>（直接修改，严格禁绝模型自主越过！）。模型想改三维资产或报告时，<strong>只能发起带 <code>expectedRevision</code> 乐观锁版本号的预览任务挂起</strong>；前端弹窗给人审阅点确认后，才由后端确定性服务校验版本号落库——<strong>100% 杜绝大模型幻觉或 Prompt 注入篡改核心业务数据！</strong></li>
+          <br>把全部工具强制分为 <code>READ_ONLY</code>（只读查询）、<code>PREVIEW_ONLY</code>（预览变更草案如 <code>preview_scene_edit</code>）、<code>DIRECT_MUTATION</code>（直接修改，严格禁绝模型自主越过！）。模型想改三维资产或报告时，<strong>只能发起带 <code>expectedRevision</code> 乐观锁版本号的预览任务挂起</strong>；前端弹窗给人审阅点确认后，才由后端确定性服务校验版本号落库——<strong>100% 杜绝大模型幻觉或 Prompt 注入篡改核心业务数据！</strong></li>
         <li><strong>PostgreSQL 多步任务状态机持久化 + 幂等操作 ID + 租约恢复</strong>：
           <br>如果巡检分析/Python Worker 重建任务要跑几分钟，半途 Java 服务重启了怎么办？绝不能全存在 JVM 内存里！把任务状态写进 PostgreSQL，工人靠定时更新“租约过期时间（Lease）”宣示自己还活着干活；一旦实例崩溃超期未续租，后台协调器（<code>AgentWorkflowReconciler</code>）自动接管恢复续跑，配合操作幂等 ID 绝不重复执行副作用！</li>
         <li><strong>全链路审计日志（<code>InvocationJournal</code>）与故障诊断（<code>ProviderFailureDiagnostics</code>）</strong>：

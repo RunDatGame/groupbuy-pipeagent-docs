@@ -50,7 +50,7 @@
             <tr><td><strong>快速排序</strong></td><td>O(N logN)</td><td>O(N²)（有序时退化）</td><td>O(logN) 栈</td><td>不稳定</td><td>手撕频率第 1！加<strong>随机选主元 pivot</strong> 防退化</td></tr>
             <tr><td><strong>归并排序</strong></td><td>O(N logN)</td><td>O(N logN)</td><td>O(N)</td><td><strong>稳定</strong></td><td>排序链表、逆序对、外部海量数据磁盘归并首选</td></tr>
             <tr><td><strong>堆排序</strong></td><td>O(N logN)</td><td>O(N logN)</td><td><strong>O(1) 原地</strong></td><td>不稳定</td><td>适合流式数据求 Top K，不用把全量装进内存</td></tr>
-            <tr><td><strong>冒泡 / 插入</strong></td><td>O(N²)</td><td>O(N²)</td><td>O(1)</td><td>稳定</td><td>数据量极小（如 JDK `Arrays.sort` 小数组分片用插入排序极快）</td></tr>
+            <tr><td><strong>冒泡 / 插入</strong></td><td>O(N²)</td><td>O(N²)</td><td>O(1)</td><td>稳定</td><td>数据量极小（如 JDK <code>Arrays.sort</code> 小数组分片用插入排序极快）</td></tr>
           </tbody>
         </table>
       </div>
@@ -75,7 +75,7 @@
       </div>
 
       <h2>三、大厂手撕高频第 1 名：手写 LRU 缓存（<code>HashMap + 双向链表</code>）</h2>
-      <p><strong>为什么这题被字节/美团/阿里考烂了？</strong> 因为它直接考的就是 Redis 内存淘汰策略 `allkeys-lru` 的底层实现！要求 <code>get</code> 和 <code>put</code> 全是 <strong>O(1)</strong>：靠 <code>HashMap</code> O(1) 定位节点，靠自带虚拟头尾哨兵的<strong>双向链表</strong> O(1) 把刚访问的节点挪到头部或把最老的尾巴删掉！（偷懒解法可继承 <code>LinkedHashMap</code>，但面试官通常会让你纯手写节点类！）</p>
+      <p><strong>为什么这题被字节/美团/阿里考烂了？</strong> 因为它直接考的就是 Redis 内存淘汰策略 <code>allkeys-lru</code> 的底层实现！要求 <code>get</code> 和 <code>put</code> 全是 <strong>O(1)</strong>：靠 <code>HashMap</code> O(1) 定位节点，靠自带虚拟头尾哨兵的<strong>双向链表</strong> O(1) 把刚访问的节点挪到头部或把最老的尾巴删掉！（偷懒解法可继承 <code>LinkedHashMap</code>，但面试官通常会让你纯手写节点类！）</p>
       <div class="code-wrap">
         <div class="code-head"><span>LeetCode 146 · 手写 O(1) LRU Cache 标准 Java 实现</span><button class="copy-btn" type="button">复制代码</button></div>
         <pre>class LRUCache {
@@ -128,8 +128,8 @@
             <tr><td><strong>滑动窗口</strong></td><td>3 无重复字符最长子串 / 76 最小覆盖子串</td><td>右指针不断吃进来扩大窗口，一旦违反条件就让左指针吐出去收缩（全用 <code>HashMap/数组</code> 记频次）</td></tr>
             <tr><td><strong>二分查找</strong></td><td>704 标准二分 / 33 搜索旋转排序数组</td><td>只要数组能分成两段具有“单调判断特性”，闭区间 <code>left &lt;= right</code> + 算 <code>mid = left + (right-left)/2</code>（防整数溢出！）</td></tr>
             <tr><td><strong>二叉树</strong></td><td>102 层序遍历 / 236 最近公共祖先</td><td>层序用队列记每层 <code>size</code>；祖先用后序递归自底向上汇报</td></tr>
-            <tr><td><strong>DFS / BFS</strong></td><td>200 岛屿数量 / 46 全排列回溯</td><td>网格泛洪遇到 `'1'` 立刻沉没改成 `'0'`；全排列用 <code>used[]</code> 回溯记得<strong>选了又撤销</strong></td></tr>
-            <tr><td><strong>动态规划</strong></td><td>53 最大子数组和 / 322 零钱兑换 / 300 最长递增子序列</td><td>定义清楚 <code>dp[i]</code> 含义：前 `i` 个或者以 `i` 结尾的最优值，写出状态转移方程与边界初始化</td></tr>
+            <tr><td><strong>DFS / BFS</strong></td><td>200 岛屿数量 / 46 全排列回溯</td><td>网格泛洪遇到 <code>'1'</code> 立刻沉没改成 <code>'0'</code>；全排列用 <code>used[]</code> 回溯记得<strong>选了又撤销</strong></td></tr>
+            <tr><td><strong>动态规划</strong></td><td>53 最大子数组和 / 322 零钱兑换 / 300 最长递增子序列</td><td>定义清楚 <code>dp[i]</code> 含义：前 <code>i</code> 个或者以 <code>i</code> 结尾的最优值，写出状态转移方程与边界初始化</td></tr>
           </tbody>
         </table>
       </div>

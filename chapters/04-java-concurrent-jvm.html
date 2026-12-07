@@ -44,7 +44,7 @@
       <h2>三、CAS 底层与 <code>AQS</code>（<code>ReentrantLock / CountDownLatch</code> 共同基石）</h2>
       <h3>3.1 JVM 的 CAS 怎么实现的？有哪三大缺陷？</h3>
       <ul>
-        <li>Java 里的 <code>AtomicInteger</code> 底层调用 <code>Unsafe.compareAndSwapInt</code>，最终映射成 CPU 一条硬件原子指令（x86 上是带 `LOCK` 前缀的 <strong><code>cmpxchg</code></strong>），从硬件层面保证“比较旧值并交换新值”不可被打断。</li>
+        <li>Java 里的 <code>AtomicInteger</code> 底层调用 <code>Unsafe.compareAndSwapInt</code>，最终映射成 CPU 一条硬件原子指令（x86 上是带 <code>LOCK</code> 前缀的 <strong><code>cmpxchg</code></strong>），从硬件层面保证“比较旧值并交换新值”不可被打断。</li>
         <li><strong>CAS 的三大缺陷（必背！）</strong>：
           <ol>
             <li><strong>ABA 问题</strong>：线程 1 读到值 A，中途线程 2 把它改成 B 又改回 A，线程 1 以为没变过直接 CAS 成功了（危险！）。解法：<strong>加版本号戳 <code>AtomicStampedReference</code></strong>（就像我们业务里加乐观锁 <code>version</code> 或 <code>active_verify_id</code> 锚定那一次具体核销！）；</li>
@@ -58,7 +58,7 @@
       <p>为什么写并发必须懂 AQS？因为 <code>ReentrantLock</code>、<code>CountDownLatch</code>、<code>Semaphore</code>、<code>ReentrantReadWriteLock</code> 全是 AQS 的孩子！</p>
       <ul>
         <li><strong>AQS 核心就两样东西</strong>：一个用 <code>volatile int</code> 修饰的状态位 <strong><code>state</code></strong> + 一个由双向链表构成的 <strong>CLH 阻塞等待队列</strong>。</li>
-        <li><strong>工作流程</strong>：比如 `ReentrantLock` 初始化 `state = 0`。线程来抢锁时用 CAS 把 `0 → 1`：抢赢了就把自己设为当前持有线程（同一线程可重入直接让 `state++` 到 2、3...，释放几次减回 0）；没抢赢的线程被封装成 `Node` 挂进双向链表尾巴上调用 `LockSupport.park()` 安心睡觉，等持锁人释放时唤醒队头节点来抢锁！</li>
+        <li><strong>工作流程</strong>：比如 <code>ReentrantLock</code> 初始化 <code>state = 0</code>。线程来抢锁时用 CAS 把 <code>0 → 1</code>：抢赢了就把自己设为当前持有线程（同一线程可重入直接让 <code>state++</code> 到 2、3...，释放几次减回 0）；没抢赢的线程被封装成 <code>Node</code> 挂进双向链表尾巴上调用 <code>LockSupport.park()</code> 安心睡觉，等持锁人释放时唤醒队头节点来抢锁！</li>
         <li><strong><code>CountDownLatch</code> vs <code>CyclicBarrier</code> vs <code>Semaphore</code></strong>：<code>CountDownLatch</code> 像裁判发令枪/等 10 个人全跑完，<strong>一次性减到 0 不能复用</strong>；<code>CyclicBarrier</code> 像旅游大巴人齐发车，发完一轮可重置循环再用；<code>Semaphore</code> 是停车场 5 个车位限流通行证。</li>
       </ul>
 
@@ -95,7 +95,7 @@ assertThat(successCount.get()).isEqualTo(1);</pre>
 
       <h2>六、JVM 深度全解：类加载双亲委派、垃圾回收三色标记与参数调优</h2>
       <h3>6.1 类加载 5 阶段与“双亲委派模型”</h3>
-      <p>类从磁盘 `.class` 进 JVM 经历：<code>加载 → 验证 → 准备（static 变量先赋零值，static final 常量直接赋值） → 解析 → 初始化（执行静态代码块）</code>。</p>
+      <p>类从磁盘 <code>.class</code> 进 JVM 经历：<code>加载 → 验证 → 准备（static 变量先赋零值，static final 常量直接赋值） → 解析 → 初始化（执行静态代码块）</code>。</p>
       <ul>
         <li><strong>双亲委派模型（从小到大层层向上甩锅）</strong>：启动类加载器（Bootstrap） ← 扩展/平台类加载器（Platform） ← 应用类加载器（AppClassLoader）。收到加载请求先不自己加载，一路甩给爸爸直到最顶层老祖宗；爸爸找不到才让儿子加载。<strong>核心意义</strong>：① 防止重复加载；② <strong>安全保护</strong>：就算黑客自己写一个恶意的 <code>java.lang.String</code>，因为最终由最顶层 Bootstrap 加载 JDK 真 String，永远无法篡改核心类库！</li>
         <li><strong>什么时候打破双亲委派？（加分必答！）</strong> ① <strong>JDBC 驱动（SPI）</strong>：核心 <code>DriverManager</code> 在顶层加载器里，想加载下面具体 <code>mysql-connector.jar</code> 必须靠线程上下文类加载器逆向委托；② <strong>Tomcat</strong> 为了让部署在同一个 Tomcat 里的两个 Web 应用分别用不同版本 Spring 互不冲突，各自用独立 <code>WebAppClassLoader</code> 先自己加载再委派。</li>
@@ -105,7 +105,7 @@ assertThat(successCount.get()).isEqualTo(1);</pre>
       <ul>
         <li><strong>哪些对象可以当 GC Roots（存活判断起点）？</strong> ① 虚拟机栈/本地方法栈里正在引用的局部变量；② 方法区里的类静态属性与常量引用的对象；③ 被 <code>synchronized</code> 持有的锁对象。</li>
         <li><strong>三色标记法（CMS / G1 并发标记怎么不误杀对象？）</strong>：白（未访问，最后回收）、灰（自己活，孩子没查完）、黑（自己和孩子全查完，铁定存活）。并发标记时如果用户线程断开灰色到白色的引用，又让黑色节点指向那个白色节点，就可能发生<strong>漏标（误杀活对象！）</strong>。CMS 用增量更新（Incremental Update：记下黑节点新连出的引用重扫），<strong>G1 用 SATB（原始快照：记录灰节点断开前的老指向，保护它本轮不被误杀）</strong>，极其高效！</li>
-        <li><strong>主流 GC 收集器对比</strong>：<strong>CMS</strong>（并发标记清除，延迟低但产生内存碎片、老年代并发失败退化 Serial Old 极其卡顿，JDK 14 已移除）；<strong>G1（Java 17/21 默认推荐）</strong>（把堆划成等大 Region，混合回收 + 可预测最大停顿时间 `-XX:MaxGCPauseMillis=200`）；<strong>ZGC（Java 21 分代 ZGC）</strong>（染色指针 + 读屏障，哪怕几百 GB 大堆停顿也稳定在 <strong>1 毫秒以内</strong>！）。</li>
+        <li><strong>主流 GC 收集器对比</strong>：<strong>CMS</strong>（并发标记清除，延迟低但产生内存碎片、老年代并发失败退化 Serial Old 极其卡顿，JDK 14 已移除）；<strong>G1（Java 17/21 默认推荐）</strong>（把堆划成等大 Region，混合回收 + 可预测最大停顿时间 <code>-XX:MaxGCPauseMillis=200</code>）；<strong>ZGC（Java 21 分代 ZGC）</strong>（染色指针 + 读屏障，哪怕几百 GB 大堆停顿也稳定在 <strong>1 毫秒以内</strong>！）。</li>
         <li><strong>常用生产启动调优参数</strong>：<code>-Xms2g -Xmx2g</code>（初始堆与最大堆设为一样，防止运行时反复向操作系统申请缩放抖动）、<code>-XX:+UseG1GC -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/logs/oom.hprof</code>（一旦内存溢出自动保留现场快照，事后用 MAT / VisualVM 打开一眼看穿哪个大对象撑爆内存）。</li>
       </ul>
 
