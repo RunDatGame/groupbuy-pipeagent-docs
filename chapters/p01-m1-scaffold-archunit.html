@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 02 课 · 动手建项目：环境准备、用 IDEA 新建父工程与 7 个子模块 | 实战教学博客</title>
+  <title>第 02 课 · 动手建项目：IDEA 新建 7 模块 Maven 工程、BOM 版本锁与依赖冲突八股 | 实战教学博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,81 +17,94 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">第 02 课 · 手把手建仓实操</span>
+          <span class="pill purple">第 02 课 · 保姆级建仓实操</span>
           <span class="pill">Stage 1 · Maven 多模块工程</span>
         </div>
         <h1>第 02 课 · 动手建项目：环境准备、用 IDEA 新建父工程与 7 个子模块</h1>
         <p class="lead">
-          这一课我们只干一件事：从电脑上的一个空文件夹出发，手把手把父工程 <code>pom.xml</code> 和 7 个子模块建出来，配好所有版本号与模块间的依赖关系，最后在终端跑通第一次 Maven 编译。跟着 5 个步骤一步步操作即可。
+          新手做多模块项目，第一关往往就卡在建工程上：要么父 <code>pom.xml</code> 乱引依赖把分层搞穿，要么引入两个中间件后莫名其妙报 <code>NoSuchMethodError</code>，要么 Spring Boot 3 启动后提示找不到参数名。这一课我们按 5 个清晰步骤，从零搭出能正常编译的 7 模块骨架，并把背后的 Maven 冲突仲裁与字节码参数名八股一并拿下。
         </p>
+        <div class="meta-bar">
+          <span>⏱️ 实操约 15 分钟</span>
+          <span>📊 难度：新手入门</span>
+          <span>🏷️ 本课八股：BOM vs dependencies · Maven 冲突仲裁 · scope 与生命周期 · -parameters 字节码</span>
+        </div>
       </div>
 
       <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 本课操作目标</div>
+        <div class="lesson-goal-title">🎯 本课完成后，你将拥有什么？</div>
         <ul>
-          <li>确认本机 JDK 21 和 Maven 环境可用。</li>
-          <li>写好父工程 <code>pom.xml</code>，学会用 <code>&lt;dependencyManagement&gt;</code> 统一管理第三方库版本。</li>
-          <li>逐个建好 7 个子模块和各自的 <code>pom.xml</code>，理解每个模块为什么只引入极少依赖。</li>
-          <li>避开 Nacos 3 与 Sentinel 一起引入时的真实版本冲突坑，成功跑通编译。</li>
+          <li>确认本机 Java 21 + Maven 环境就绪，建好完整的 7 模块物理目录结构。</li>
+          <li>写好父工程 <code>pom.xml</code>（BOM 版本锁 + 编译器 <code>-parameters</code> + Failsafe 测试隔离）。</li>
+          <li>写好 7 个子模块各自的最小依赖，并亲手解决真实踩过的 Nacos 3 与 Sentinel 依赖打架问题。</li>
+          <li>在终端跑出第一次绿色的 <code>BUILD SUCCESS</code>，掌握 4 道面试必考 Maven/编译八股题。</li>
         </ul>
       </div>
 
+      <h2>一、动手前扫盲：先听懂 Maven 父子工程的 2 个核心概念</h2>
+      <div class="term-box">
+        <strong>💡 概念 1：<code>&lt;dependencyManagement&gt;</code> 和 <code>&lt;dependencies&gt;</code> 到底差在哪？</strong><br>
+        把父工程想象成一家公司的“采购总部”：<br>
+        • 如果在父 <code>pom.xml</code> 里直接写 <code>&lt;dependencies&gt;</code>，相当于总部给<strong>每个部门强行发一台厨灶</strong>——连财务部（<code>groupbuy-domain</code>）都被迫搬进了数据库和 Web 框架，模块隔离瞬间报废。<br>
+        • 而写在 <code>&lt;dependencyManagement&gt;</code>（也叫 BOM 物料清单）里，只是发了一张<strong>“全公司统一采购型号表”</strong>：规定全项目用 MyBatis-Plus 必须统一用 <code>3.5.17</code>、用 Redisson 必须统一用 <code>3.52.0</code>，<strong>绝不强塞给任何子模块</strong>。哪个子模块真需要，自己在小 <code>pom.xml</code> 里声明一下，而且不用再写版本号，永远不会出现 A 模块用 3.5.1、B 模块用 3.5.17 的版本打架！
+      </div>
+
+      <div class="term-box">
+        <strong>💡 概念 2：为什么 Spring Boot 3.2+ 必须配编译器 <code>&lt;parameters&gt;true&lt;/parameters&gt;</code>？</strong><br>
+        Java 源代码编译成 <code>.class</code> 文件时，为了省体积默认会把方法形参名（比如 <code>Long activityId</code>）擦除成无意义的 <code>arg0</code>。Spring Boot 3.2 起移除了老旧的猜测机制，如果你不加这个编译开关，接口写了 <code>@RequestParam Long activityId</code> 运行时就会直接报错。在父 POM 里加一次，全部 7 个子模块永久生效。
+      </div>
+
+      <h2>二、保姆级 5 步实操：从空文件夹到编译全绿</h2>
+
       <div class="step-head">
         <span class="step-num">Step 1</span>
-        <h3>检查本机 Java 21 与 Maven 环境</h3>
+        <h3>检查本机 JDK 21 与 Maven 版本</h3>
       </div>
-      <p>本项目基于 <strong>Java 21</strong> 和 <strong>Spring Boot 3.5.16</strong>。打开 PowerShell 或 IDEA 下方的 Terminal 终端，先输入下面两条命令确认环境版本：</p>
+      <p>打开 PowerShell（或在 IDEA 底部打开 Terminal），敲下面两条命令核对环境：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell · 检查本机 JDK 与 Maven 版本</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>java -version
+        <div class="code-head"><span>PowerShell · 核对 JDK 21 与 Maven</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash">java -version
 mvn -v</pre>
       </div>
 
       <div class="verify-box">
-        <div class="verify-title">🎯 本步验证：看到什么说明环境没问题？</div>
-        <code>java -version</code> 应该输出 <code>openjdk version "21.x.x"</code>（必须是 21，不能是 8 或 17）；<code>mvn -v</code> 能看到 Maven 3.9+ 且下面显示的 Java version 也是 21。如果你还没装 JDK 21，可以在 IDEA 里直接选 <code>Project Structure → SDK → Download JDK → 选版本 21</code> 自动下载。
+        <div class="verify-title">🎯 本步验收</div>
+        确保两行命令输出的 Java 版本均为 <strong>21.x</strong>（例如 <code>openjdk version "21.0.x"</code>）。如果电脑里同时装了 JDK 8 和 JDK 21，记得在 IDEA 的 <code>File → Project Structure → Project SDK</code> 以及 <code>Settings → Build Tools → Maven → Runner → JRE</code> 两处都选中 JDK 21。
       </div>
 
       <div class="step-head">
         <span class="step-num">Step 2</span>
-        <h3>新建根目录并创建 7 个子文件夹</h3>
+        <h3>新建根目录与 7 个子模块目录结构</h3>
       </div>
-      <p>在你的工作目录下新建一个空文件夹 <code>group-buy-platform</code>，并在里面建好 7 个子模块目录。你可以用 IDEA 右键逐个 <code>New → Module</code>，也可以直接先看清最终的目录结构：</p>
+      <p>在你的代码盘符下新建空目录 <code>group-buy-platform</code>，并在 IDEA 中打开它，按下面结构依次建好 7 个子模块目录（右键根目录 <code>New → Module</code> 选 Maven，或直接建文件夹加 <code>pom.xml</code> 后点 Maven Reload）：</p>
 
-      <div class="file-tree">group-buy-platform/               ← 父工程根目录
-├── pom.xml                       ← 父工程管理文件（只管版本号和插件，不写业务代码）
-├── groupbuy-types/               ← 第 1 层：公共基座（返回信封、错误码、异常）
+      <div class="file-tree">group-buy-platform/               ← 父工程根目录（不写业务 Java 代码）
+├── pom.xml                       ← 父 POM：打包方式为 pom，统一管版本与插件
+├── groupbuy-types/               ← 第 1 层：公共常量、返回信封、错误码、异常、日志清洗
 │   └── pom.xml
-├── groupbuy-api/                 ← 第 2 层：接口入参/出参 DTO 契约
+├── groupbuy-api/                 ← 第 2 层：接口 DTO 契约（带参数校验注解）
 │   └── pom.xml
-├── groupbuy-domain/              ← 第 3 层：核心业务规则与数据接口
+├── groupbuy-domain/              ← 第 3 层：核心领域模型、业务规则与仓储接口
 │   └── pom.xml
-├── groupbuy-application/         ← 第 4 层：业务流程编排与事务控制
+├── groupbuy-application/         ← 第 4 层：流程编排（QryExe / CmdExe）与事务边界
 │   └── pom.xml
-├── groupbuy-infrastructure/      ← 第 5 层：数据库、Redis、MQ 具体实现
+├── groupbuy-infrastructure/      ← 第 5 层：MyBatis-Plus、Redisson、RabbitMQ 具体实现
 │   └── pom.xml
-├── groupbuy-trigger/             ← 第 6 层：HTTP 接口、消息消费、定时任务入口
+├── groupbuy-trigger/             ← 第 6 层：Controller、MQ 消费、XXL-JOB 触发入口
 │   └── pom.xml
-└── group-buy-app/                ← 第 7 层：唯一启动入口与配置文件
+└── group-buy-app/                ← 第 7 层：唯一启动壳、配置文件、Flyway 脚本与架构测试
     └── pom.xml</div>
 
       <div class="step-head">
         <span class="step-num">Step 3</span>
-        <h3>编写父工程 <code>pom.xml</code>（统一管版本，但不乱塞依赖）</h3>
+        <h3>编写父工程 <code>pom.xml</code>（锁定全套版本与插件）</h3>
       </div>
-
-      <div class="term-box">
-        <strong>💡 新手名词解释：什么是 <code>&lt;dependencyManagement&gt;</code>（BOM 版本锁）？</strong><br>
-        很多新手以为父 <code>pom.xml</code> 应该用 <code>&lt;dependencies&gt;</code> 把所有 jar 包全引进来，省得子模块再写。<strong>千万不要这样做！</strong> 如果在父工程直接写 <code>&lt;dependencies&gt;</code>，最底层的 <code>groupbuy-domain</code> 也会被迫带上 MyBatis 和 Spring Web，分层就失效了。<br>
-        正确写法是放在 <code>&lt;dependencyManagement&gt;</code> 里——它相当于一张<strong>“全店统一价目表”</strong>：只规定“以后谁要用 MyBatis-Plus 必须用 <code>3.5.17</code>，用 Redisson 必须用 <code>3.52.0</code>”，但绝不强塞给子模块。哪个子模块需要，自己再去领用，而且领用时不用再写版本号。
-      </div>
-
-      <p>在根目录创建 <code>pom.xml</code>，把打包方式设为 <code>pom</code>（表示它只是父管理工程，不产出 jar 包），填入核心配置：</p>
+      <p>在根目录创建 <code>pom.xml</code>，继承 <code>spring-boot-starter-parent:3.5.16</code>，声明 7 个子模块，并锁死全栈中间件版本和编译/测试插件：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-platform/pom.xml（父工程核心结构）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>&lt;parent&gt;
+        <div class="code-head"><span>group-buy-platform/pom.xml（父工程坐标与 7 模块注册）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml">&lt;parent&gt;
     &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
     &lt;artifactId&gt;spring-boot-starter-parent&lt;/artifactId&gt;
     &lt;version&gt;3.5.16&lt;/version&gt;
@@ -113,11 +126,11 @@ mvn -v</pre>
 &lt;/modules&gt;</pre>
       </div>
 
-      <p>接着在同一份父 <code>pom.xml</code> 里，配置好版本变量和两个极其重要的编译/测试插件：</p>
+      <p>接着在同一份父 <code>pom.xml</code> 中写入统一版本属性、<code>&lt;dependencyManagement&gt;</code> 和两个关键插件：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-platform/pom.xml（版本变量 + 编译参数 + 测试切分）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>&lt;properties&gt;
+        <div class="code-head"><span>group-buy-platform/pom.xml（版本矩阵 + -parameters + Failsafe 测试隔离）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml">&lt;properties&gt;
     &lt;java.version&gt;21&lt;/java.version&gt;
     &lt;maven.compiler.release&gt;21&lt;/maven.compiler.release&gt;
     &lt;spring-cloud.version&gt;2025.0.3&lt;/spring-cloud.version&gt;
@@ -130,15 +143,13 @@ mvn -v</pre>
     &lt;jjwt.version&gt;0.12.6&lt;/jjwt.version&gt;
 &lt;/properties&gt;
 
-&lt;!-- 编译插件：必须开启 parameters=true，否则 Spring Boot 3 接口拿不到参数名 --&gt;
+&lt;!-- 1. 保留编译后方法形参名，避免 Spring Boot 3 参数绑定报错 --&gt;
 &lt;plugin&gt;
     &lt;artifactId&gt;maven-compiler-plugin&lt;/artifactId&gt;
-    &lt;configuration&gt;
-        &lt;parameters&gt;true&lt;/parameters&gt;
-    &lt;/configuration&gt;
+    &lt;configuration&gt;&lt;parameters&gt;true&lt;/parameters&gt;&lt;/configuration&gt;
 &lt;/plugin&gt;
 
-&lt;!-- 集成测试插件：平时 mvn test 不跑慢测试，执行 mvn verify 时才跑 *IT 测试 --&gt;
+&lt;!-- 2. 快慢测试隔离：mvn test 只跑纯内存 *Test，mvn verify 才跑启动 Docker 的 *IT --&gt;
 &lt;plugin&gt;
     &lt;artifactId&gt;maven-failsafe-plugin&lt;/artifactId&gt;
     &lt;executions&gt;
@@ -152,79 +163,79 @@ mvn -v</pre>
       <div class="anno-list">
         <div class="anno-title">代码逐行解释</div>
         <div class="anno-item">
-          <span class="anno-badge">&lt;parameters&gt;true</span>
-          <div class="anno-body"><strong>新手必加开关</strong>：Java 编译时默认会把方法里的变量名（比如 <code>activityId</code>）擦除成 <code>arg0</code>。从 Spring Boot 3.2 起，如果不加这行开关，Controller 里写 <code>@RequestParam Long activityId</code> 就会报错找不到参数名。加上它就一劳永逸。</div>
+          <span class="anno-badge">release=21</span>
+          <div class="anno-body">相比老写法 <code>source/target</code>，<code>maven.compiler.release=21</code> 会同时校验标准库 API，保证哪怕你本机装了更高 JDK 也不会误用不兼容方法。</div>
         </div>
         <div class="anno-item">
           <span class="anno-badge">failsafe 插件</span>
-          <div class="anno-body"><strong>把快测试和慢测试分开</strong>：以后我们会有几秒跑完的纯内存单元测试（文件名以 <code>Test</code> 结尾），也会有需要启动真实 MySQL 容器的集成测试（文件名以 <code>IT</code> 结尾）。配了这个插件，平时写代码跑 <code>mvn test</code> 只要几秒钟，不会卡顿。</div>
+          <div class="anno-body">Maven 默认用 <code>surefire</code> 插件在 <code>test</code> 阶段跑 <code>*Test.java</code>；加上 <code>failsafe</code> 后，以 <code>*IT.java</code> 结尾的重型集成测试（需要启动真实 MySQL 容器）被隔离到 <code>mvn verify</code> 阶段，日常开发跑单测 3 秒出结果！</div>
         </div>
       </div>
 
       <div class="step-head">
         <span class="step-num">Step 4</span>
-        <h3>逐个写好 7 个子模块的 <code>pom.xml</code>（按需领用依赖）</h3>
+        <h3>给 7 个子模块写最小依赖，避开 Nacos 3 真实冲突坑</h3>
       </div>
-      <p>每个子模块的 <code>pom.xml</code> 开头都要通过 <code>&lt;parent&gt;</code> 指向根目录父工程，然后<strong>严格按职责只引入自己必须用的依赖</strong>。我们来看核心的几个子模块分别引了什么：</p>
+      <p>每个子模块的 <code>pom.xml</code> 都用 <code>&lt;parent&gt;</code> 指向父工程，并且<strong>严格执行“最小依赖原则”</strong>——用不到的框架包坚决不引入，让编译器天然帮你守住分层墙：</p>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>子模块</th>
-              <th>它的 <code>pom.xml</code> 里实际引了哪些依赖？</th>
-              <th>为什么要控制得这么克制？</th>
+              <th>实际引入的依赖（按真实 POM 核对）</th>
+              <th>设计用意（为什么只引这些？）</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><code>groupbuy-types</code></td>
-              <td>几乎零外部依赖（仅 <code>slf4j-api</code> 日志接口）</td>
-              <td>最底层公共包，任何模块都能安心引用它。</td>
+              <td>仅 <code>slf4j-api</code>（连 Spring 都不引）</td>
+              <td>最底层公共包，不绑定任何框架，任何服务都能安全复用。</td>
             </tr>
             <tr>
               <td><code>groupbuy-api</code></td>
               <td><code>groupbuy-types</code> + <code>jakarta.validation-api</code></td>
-              <td>只放接口参数对象和 <code>@NotBlank</code> 校验注解，不沾染框架。</td>
+              <td>只用标准 <code>@NotNull / @NotBlank</code> 校验注解，不沾染 Web 框架。</td>
             </tr>
             <tr>
               <td><code>groupbuy-domain</code></td>
               <td><code>groupbuy-api</code> + <code>spring-context</code> + <code>slf4j-api</code></td>
-              <td>核心业务层，只用 Spring 的 <code>@Service</code>，坚决不引数据库和 Web 包。</td>
+              <td>只需要 <code>@Service</code> 和日志，从物理上彻底隔绝 MyBatis/Web/Redis。</td>
             </tr>
             <tr>
               <td><code>groupbuy-application</code></td>
               <td><code>groupbuy-domain</code> + <code>spring-tx</code> + <code>spring-security-crypto</code> + <code>micrometer-core</code></td>
-              <td>做密码加密只引轻量的 <code>crypto</code>（不引整套 Web 登录拦截器）；做指标统计只引 <code>micrometer-core</code> 接口。</td>
+              <td><strong>教科书级克制</strong>：算密码 BCrypt 只引轻量 <code>crypto</code>，不拉整套 Web 登录拦截器；打监控指标只引 <code>micrometer-core</code> 接口，具体 Prometheus 留给启动壳。</td>
             </tr>
             <tr>
               <td><code>groupbuy-infrastructure</code></td>
               <td><code>groupbuy-domain</code> + MyBatis-Plus + Redisson + RabbitMQ</td>
-              <td>所有和数据库、缓存、消息队列打交道的重型包，全关在这一层。</td>
+              <td>数据库、缓存、消息队列全部关在这里，实现 <code>domain</code> 定义的仓储接口。</td>
             </tr>
             <tr>
               <td><code>groupbuy-trigger</code></td>
-              <td><code>groupbuy-application</code> + Spring Web + MQ Listener + XXL-JOB</td>
-              <td>所有接收外部流量的入口包，全放在这一层。</td>
+              <td><code>groupbuy-application</code> + Spring Web + MQ 消费 + XXL-JOB</td>
+              <td>统一管理所有外部流量入口，自身不写复杂业务逻辑。</td>
             </tr>
             <tr>
               <td><code>group-buy-app</code></td>
-              <td><code>groupbuy-trigger</code> + <code>groupbuy-infrastructure</code> + Flyway + Security + Nacos + Sentinel + Actuator + ArchUnit</td>
-              <td>总装配壳，把上面所有模块合体，也是唯一能运行 <code>main</code> 方法启动的模块。</td>
+              <td><code>trigger</code> + <code>infrastructure</code> + Flyway + Nacos + Sentinel + Security + Prometheus + ArchUnit + Testcontainers</td>
+              <td>唯一可执行总装壳，负责把所有模块、配置、监控与守卫测试装在一起。</td>
             </tr>
           </tbody>
         </table>
       </div>
 
       <div class="story-box">
-        <div class="callout-title">⚠️ 新手真实避坑：Nacos 3 和 Sentinel 一起引入时必须排除老依赖</div>
-        <p>在写最外层 <code>group-buy-app/pom.xml</code> 时，如果同时引入了 Nacos 3（Spring Cloud Alibaba <code>2025.0.0.0</code>）和动态限流包 <code>sentinel-datasource-nacos:1.8.9</code>，你会发现项目一启动 Nacos 就报连接失败。</p>
-        <p><strong>原因很简单</strong>：<code>sentinel-datasource-nacos:1.8.9</code> 自己悄悄带了一个很老的 <code>nacos-client:1.4.2</code>，把新的 Nacos 3 客户端覆盖掉了！解决方法是在引入时加一段 <code>&lt;exclusion&gt;</code> 把老客户端踢掉：</p>
+        <div class="callout-title">🔥 真实踩坑实录：为什么 <code>group-buy-app/pom.xml</code> 必须排除 <code>nacos-client</code>？</div>
+        <p>在写最外层启动壳时，我们引入了 Spring Cloud Alibaba <code>2025.0.0.0</code>（内置 Nacos 3 客户端）以及动态限流扩展包 <code>sentinel-datasource-nacos:1.8.9</code>。结果一刷新 Maven，启动立刻报 Nacos 客户端类冲突！</p>
+        <p><strong>排查方法</strong>：在终端运行 <code>.\mvnw.cmd dependency:tree -Dincludes=com.alibaba.nacos:nacos-client</code>，真相立刻浮出水面——<code>sentinel-datasource-nacos:1.8.9</code> 悄悄传递带进了一个古老的 <code>nacos-client:1.4.2</code>，依据 Maven 的<strong>依赖路径最短优先原则</strong>，它把新版 Nacos 3 客户端顶掉了！解决方法很简单，用 <code>&lt;exclusions&gt;</code> 精准把它踢出去：</p>
       </div>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-app/pom.xml（排除老版本 nacos-client 冲突）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>&lt;dependency&gt;
+        <div class="code-head"><span>group-buy-app/pom.xml（排除老版本 nacos-client 传递冲突）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml">&lt;dependency&gt;
     &lt;groupId&gt;com.alibaba.csp&lt;/groupId&gt;
     &lt;artifactId&gt;sentinel-datasource-nacos&lt;/artifactId&gt;
     &lt;version&gt;1.8.9&lt;/version&gt;
@@ -239,23 +250,75 @@ mvn -v</pre>
 
       <div class="step-head">
         <span class="step-num">Step 5</span>
-        <h3>在 IDEA 里刷新 Maven 并跑通第一次编译</h3>
+        <h3>IDEA 刷新 Maven 并跑通首次编译</h3>
       </div>
-      <p>所有 <code>pom.xml</code> 写好后，点击 IDEA 右侧边栏的 <strong>Maven</strong> 图标，点左上角圆弧箭头 <strong>Reload All Maven Projects</strong>，等待所有模块名前出现蓝色小方块（表示 IDEA 已识别为标准 Maven 模块）。然后在项目根目录终端执行编译命令：</p>
+      <p>点击 IDEA 右侧边栏 <strong>Maven → Reload All Maven Projects</strong>，等所有模块右侧蓝色小图标加载完毕后，在项目根目录终端运行：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell · 编译全部 7 个模块</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>.\mvnw.cmd test-compile</pre>
+        <div class="code-head"><span>PowerShell · 一次性编译全部 7 个模块</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash">.\mvnw.cmd test-compile</pre>
       </div>
 
       <div class="verify-box">
-        <div class="verify-title">🎯 本步验证：看到什么说明建仓成功？</div>
-        终端最后会按依赖顺序依次列出 7 个子模块，全部显示绿色的 <code>SUCCESS</code>，最后一行打印 <code>BUILD SUCCESS</code>。如果中途提示某依赖下载慢，检查一下本机 <code>~/.m2/settings.xml</code> 是否配置了阿里云 Maven 镜像。
+        <div class="verify-title">🎯 本步验收：看到什么算过关？</div>
+        终端会按 Maven 自动计算的依赖顺序（<code>types → api → domain → application → infrastructure → trigger → app</code>）逐个编译，全部输出绿色 <code>SUCCESS</code>，底部打印 <code>BUILD SUCCESS</code>。若下载 jar 慢，检查 <code>~/.m2/settings.xml</code> 是否配好国内镜像源。
       </div>
 
-      <div class="callout tip">
-        <div class="callout-title">✅ 第 02 课完成！下一步做什么？</div>
-        7 个空模块已经搭好并且能正常编译了。下一课我们打开最底层的 <code>groupbuy-types</code> 模块，亲手写下全项目通用的第一批 Java 代码：<a href="p03-common-types.html">前往第 03 课：编写公共基础包 →</a>
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 本课知识点梳理 &amp; 大厂高频八股</h2>
+          <a class="wiki-pill" href="09-engineering-docker-vue.html">深度阅读：技术百科 · Maven/Git/Docker 全栈工程手册 →</a>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试高频：Maven 出现 Jar 包版本冲突时，底层按什么规则仲裁？线上怎么排查？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p><strong>两大仲裁原则（背下来必考！）</strong>：</p>
+            <ol>
+              <li><strong>路径最短优先</strong>：如果 <code>A → B → C(1.0)</code>（深度 3）同时存在 <code>A → D → C(2.0)</code>（深度 2），Maven 会选路径更短的 <code>C(2.0)</code>。本课 <code>sentinel-datasource-nacos</code> 把老版 <code>nacos-client</code> 顶上来的核心原因就是路径深度占优！</li>
+              <li><strong>声明顺序优先</strong>：如果两条依赖路径深度完全一样，谁在 <code>pom.xml</code> 里写在前面就选谁。</li>
+            </ol>
+            <p><strong>三大排查与解决手段</strong>：用 <code>mvn dependency:tree -Dincludes=xxx</code> 定位冲突来源；通过父 POM 的 <code>&lt;dependencyManagement&gt;</code> 强制锁定版本，或者在冲突依赖里写 <code>&lt;exclusions&gt;</code> 精准剔除。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试高频：Maven 常见 <code>&lt;scope&gt;</code>（compile / provided / runtime / test）有什么区别？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong><code>compile</code>（默认）</strong>：编译、测试、打包运行全阶段有效，且会传递给下游模块。</li>
+              <li><strong><code>provided</code></strong>：编译和测试时有效，但<strong>不打进最终包里</strong>（运行时由容器如 Tomcat 或 JDK 提供，典型例子：<code>lombok</code>、<code>servlet-api</code>）。</li>
+              <li><strong><code>runtime</code></strong>：编译时不需要（代码里只面向 JDBC 接口编程），测试和运行时才需要（典型例子：<code>mysql-connector-j</code> 驱动）。</li>
+              <li><strong><code>test</code></strong>：仅测试编译与执行时有效，绝不打进线上包（本项目的 <code>archunit-junit5</code>、<code>testcontainers</code>）。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试高频：<code>mvn package</code>、<code>mvn verify</code>、<code>mvn install</code> 的区别是什么？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>Maven 的 Default 生命周期严格按顺序执行：<code>validate → compile → test → package → verify → install → deploy</code>，跑后面的命令会自动先执行前面全部阶段：</p>
+            <ul>
+              <li><code>package</code>：跑完单元测试（Surefire）并打成 jar/war 包，<strong>不会</strong>触发集成测试。</li>
+              <li><code>verify</code>：在打包之后触发 <code>maven-failsafe-plugin</code> 跑完所有 <code>*IT</code> 集成测试并校验质量门禁。</li>
+              <li><code>install</code>：把打好的包安装到本地 <code>~/.m2/repository</code> 仓库，供本机其他项目引用。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="checklist-box">
+        <div class="checklist-title">📝 本课自测清单</div>
+        <ul>
+          <li>☐ 我已经建好 7 个模块并成功跑出 <code>BUILD SUCCESS</code>。</li>
+          <li>☐ 我能解释为什么父 POM 要用 <code>&lt;dependencyManagement&gt;</code> 而不是 <code>&lt;dependencies&gt;</code>。</li>
+          <li>☐ 我记住 Maven 冲突仲裁的“路径最短优先 + 声明顺序优先”，并知道怎么用 <code>dependency:tree</code> 排查。</li>
+        </ul>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🚀 建仓完毕！下一课开始写第一批真实 Java 代码</div>
+        7 个空模块已经编排妥当，下一课我们进入最底层的 <code>groupbuy-types</code>，写出统一返回信封、分段错误码、零堆栈异常和日志清洗工具，并拿下 Java 21 <code>record</code> 与异常体系八股：<a href="p03-common-types.html">前往第 03 课：编写公共基础包 →</a>
       </div>
 
       <div id="chapter-footer"></div>

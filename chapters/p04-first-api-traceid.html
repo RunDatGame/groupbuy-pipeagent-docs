@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 04 课 · 跑通第一个接口：写 /ping 和 /info，加上链路号与全局异常处理 | 实战教学博客</title>
+  <title>第 04 课 · 跑通第一个接口：/ping 与 /info、TraceId 过滤器与 ThreadLocal/Filter 八股 | 实战教学博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,35 +17,96 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">第 04 课 · 点亮第一个可访问接口</span>
-          <span class="pill">Stage 1 · 零数据库快速跑通</span>
+          <span class="pill purple">第 04 课 · 点亮第一个 HTTP 接口</span>
+          <span class="pill">Stage 1 · 零数据库先跑通全链路</span>
         </div>
         <h1>第 04 课 · 跑通第一个接口：写 <code>/ping</code> 和 <code>/info</code>，加上链路号与全局异常处理</h1>
         <p class="lead">
-          做项目最怕一上来就把 MySQL、Redis、RabbitMQ 全接上，结果启动报错都不知道是谁的问题。正确的工程习惯是：<strong>先不连任何数据库，用最简代码把 Spring Boot 启动起来</strong>，写通一条穿过 <code>trigger → application → domain</code> 的探活接口，顺手装好“请求追踪号”和“全局异常翻译官”，亲眼在浏览器看到 JSON 返回。
+          写后端项目最讲究“小步快跑、及时正反馈”。在接入 MySQL 和 Redis 之前，我们先用零外部依赖把 7 模块工程真正跑起来，亲眼看到浏览器返回规范的 JSON！同时这一课会手把手装上两个生产级标配：给每个请求贴唯一追踪号的 <code>TraceIdFilter</code>，以及把所有报错翻译成 JSON 的 <code>GlobalExceptionHandler</code>——顺带一口气吃透 Filter vs Interceptor、<code>ThreadLocal</code> 泄漏和 Java 21 虚拟线程等高频八股。
         </p>
+        <div class="meta-bar">
+          <span>⏱️ 实操约 20 分钟</span>
+          <span>📊 难度：入门进阶</span>
+          <span>🏷️ 本课八股：Spring Boot 自动装配 · Filter vs Interceptor · ThreadLocal 内存泄漏 · 虚拟线程 MDC</span>
+        </div>
       </div>
 
       <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 本课 5 个动手步骤</div>
+        <div class="lesson-goal-title">🎯 本课 5 步目标</div>
         <ul>
-          <li><strong>Step 1</strong>：写好启动类 <code>Application.java</code> 和最简 <code>application.yml</code>（端口设为 <code>8092</code>）。</li>
-          <li><strong>Step 2</strong>：按从里到外顺序写 <code>ServiceInfoDTO</code> → <code>SystemService</code> → <code>ServiceInfoQryExe</code> → <code>SystemController</code>，亲身体验 7 模块之间怎么互相调用。</li>
-          <li><strong>Step 3</strong>：加上 <code>TraceIdFilter</code>，给每次请求贴上唯一“快递单号” <code>X-Trace-Id</code>。</li>
-          <li><strong>Step 4</strong>：加上 <code>GlobalExceptionHandler</code>，把报错统一变成规范 JSON，并避开静态资源 404 返回 200 的坑。</li>
-          <li><strong>Step 5</strong>：启动项目，用浏览器和命令行访问接口，亲眼验收成果。</li>
+          <li>写出 <code>Application.java</code> 与最简 <code>application.yml</code>（开启 Java 21 虚拟线程，监听 <code>8092</code> 端口）。</li>
+          <li>按“从里到外”顺序写通 <code>ServiceInfoDTO → SystemService → ServiceInfoQryExe → SystemController</code>。</li>
+          <li>编写 <code>TraceIdFilter</code>（让每行日志自动带上同一单号）与 <code>GlobalExceptionHandler</code>（含真实 404 避坑）。</li>
+          <li>点击运行并访问接口验证结果，攻克 4 道面试最高频 Web 与并发八股题。</li>
         </ul>
       </div>
+
+      <h2>一、先看图懂链路：一条 HTTP 请求是怎么穿过我们的系统的？</h2>
+      <p>写代码前先在脑子里建立清晰的画面：当你在浏览器敲下 <code>http://127.0.0.1:8092/api/v1/system/info</code>，请求并不是直接跳进 Controller 的，它先经过最外层的 <strong>Servlet Filter（贴追踪单号）</strong>，再按 <code>trigger → application → domain</code> 层层推进；如果中途抛错，统一由 <code>GlobalExceptionHandler</code> 接住翻译成 JSON，最后出门前在 <code>finally</code> 里把单号撕干净：</p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 880 215" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="HTTP请求穿过Filter与三层架构的完整链路图">
+          <defs>
+            <marker id="flowArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+            </marker>
+            <marker id="errFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="880" height="215" rx="10" fill="#f8fafc" />
+          <text x="440" y="24" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">一条请求的完整生命周期：进门贴单号 → 三层干活 → 出错统一翻译 → 出门清现场</text>
+
+          <rect x="18" y="48" width="142" height="72" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6" />
+          <text x="89" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e40af">① TraceIdFilter</text>
+          <text x="89" y="92" text-anchor="middle" font-size="10" fill="#1e3a8a">写 MDC(traceId)</text>
+          <text x="89" y="108" text-anchor="middle" font-size="10" fill="#2563eb">写 X-Trace-Id 头</text>
+
+          <rect x="190" y="48" width="146" height="72" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6" />
+          <text x="263" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369a1">② trigger 入口</text>
+          <text x="263" y="92" text-anchor="middle" font-size="10.5" fill="#0c4a6e">SystemController</text>
+          <text x="263" y="108" text-anchor="middle" font-size="10" fill="#0284c7">收请求 · 包信封</text>
+
+          <rect x="366" y="48" width="152" height="72" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" />
+          <text x="442" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#5b21b6">③ application</text>
+          <text x="442" y="92" text-anchor="middle" font-size="10.5" fill="#4c1d95">ServiceInfoQryExe</text>
+          <text x="442" y="108" text-anchor="middle" font-size="10" fill="#7c3aed">纯读编排 · 无事务</text>
+
+          <rect x="548" y="48" width="146" height="72" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" />
+          <text x="621" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#15803d">④ domain 核心</text>
+          <text x="621" y="92" text-anchor="middle" font-size="10.5" fill="#14532d">SystemService</text>
+          <text x="621" y="108" text-anchor="middle" font-size="10" fill="#16a34a">组装 DTO 返回</text>
+
+          <rect x="724" y="48" width="138" height="72" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.6" />
+          <text x="793" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#92400e">⑤ finally 收尾</text>
+          <text x="793" y="92" text-anchor="middle" font-size="10" fill="#78350f">MDC.remove()</text>
+          <text x="793" y="108" text-anchor="middle" font-size="10" fill="#b45309">返回 JSON 给浏览器</text>
+
+          <line x1="160" y1="84" x2="187" y2="84" stroke="#2563eb" stroke-width="1.8" marker-end="url(#flowArr)" />
+          <line x1="336" y1="84" x2="363" y2="84" stroke="#2563eb" stroke-width="1.8" marker-end="url(#flowArr)" />
+          <line x1="518" y1="84" x2="545" y2="84" stroke="#2563eb" stroke-width="1.8" marker-end="url(#flowArr)" />
+          <line x1="694" y1="84" x2="721" y2="84" stroke="#2563eb" stroke-width="1.8" marker-end="url(#flowArr)" />
+
+          <rect x="190" y="148" width="504" height="50" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="1.4" />
+          <text x="442" y="169" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#be123c">异常兜底：GlobalExceptionHandler (@RestControllerAdvice)</text>
+          <text x="442" y="188" text-anchor="middle" font-size="10" fill="#881337">AppException 打 warn | 坏 JSON 走 Logs.sanitize | 静态缺失返 HTTP 404 | 未知错打 error 堆栈</text>
+
+          <line x1="442" y1="120" x2="442" y2="146" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#errFlow)" />
+        </svg>
+        <div class="figure-cap">图 4-1：一次 HTTP 请求的完整流转路径（写代码时推荐按 <code>api → domain → application → trigger</code> 从里往外写，IDEA 全程零红线）</div>
+      </div>
+
+      <h2>二、保姆级 5 步实操：从启动类到浏览器验出 JSON</h2>
 
       <div class="step-head">
         <span class="step-num">Step 1</span>
         <h3>写最简 <code>application.yml</code> 与启动类 <code>Application.java</code></h3>
       </div>
-      <p>打开最顶层的 <code>group-buy-app</code> 模块，先在 <code>src/main/resources/application.yml</code> 里写上最基础的端口和应用名（后面第 07 课再往里填数据库和 Redis 配置）：</p>
+      <p>打开 <code>group-buy-app/src/main/resources/application.yml</code>，先写最轻量的起步配置（开启优雅停机与 Java 21 虚拟线程）：</p>
 
       <div class="code-wrap">
         <div class="code-head"><span>group-buy-app/src/main/resources/application.yml（起步最简版）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>server:
+        <pre data-lang="yaml">server:
   port: 8092
   shutdown: graceful
 
@@ -57,11 +118,11 @@ spring:
       enabled: true</pre>
       </div>
 
-      <p>接着在 <code>group-buy-app/src/main/java/com/fanjingzhi/groupbuy/Application.java</code> 新建入口启动类：</p>
+      <p>接着在根包 <code>group-buy-app/src/main/java/com/fanjingzhi/groupbuy/Application.java</code> 新建启动类（注意必须放在公共根包 <code>com.fanjingzhi.groupbuy</code>，这样 <code>@SpringBootApplication</code> 才能自动扫描到所有 6 个子模块里的 Bean）：</p>
 
       <div class="code-wrap">
         <div class="code-head"><span>group-buy-app/.../Application.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>package com.fanjingzhi.groupbuy;
+        <pre data-lang="java">package com.fanjingzhi.groupbuy;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -80,58 +141,21 @@ public class Application {
       </div>
 
       <div class="anno-list">
-        <div class="anno-title">代码逐行解释</div>
+        <div class="anno-title">生产级彩蛋：后续接入监控时的 Metrics 预热</div>
         <div class="anno-item">
-          <span class="anno-badge">virtual.enabled</span>
-          <div class="anno-body">开启 Java 21 虚拟线程支持，Tomcat 会自动用轻量级虚拟线程处理每一个 HTTP 请求。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">包路径位置</span>
-          <div class="anno-body"><strong>为什么 <code>Application.java</code> 要放在最外层包 <code>com.fanjingzhi.groupbuy</code> 下？</strong> 因为 <code>@SpringBootApplication</code> 默认只扫描它所在包以及子包里的类。放在根包下，它才能一次性扫描到另外 6 个子模块里带 <code>@Service</code> 和 <code>@RestController</code> 的全部类！</div>
+          <span class="anno-badge">ApplicationRunner</span>
+          <div class="anno-body">在本项目真实仓库中，<code>Application.java</code> 还定义了一个启动钩子 <code>bizMetricsWarmUpRunner(BizMetrics)</code>——因为 Micrometer 的 <code>Counter</code> 在首次调用 <code>.increment()</code> 之前不会出现在 Prometheus 端点，上线零流量期 Grafana 会报 No Data，启动时预注册归零就能让看板秒级就绪。</div>
         </div>
       </div>
 
       <div class="step-head">
         <span class="step-num">Step 2</span>
-        <h3>按“从里到外”顺序，写通第一条跨模块调用链</h3>
+        <h3>按“从里到外”顺序，写出第一个跨模块探活接口</h3>
       </div>
-      <p>我们来实现两个小接口：<code>GET /api/v1/system/ping</code>（直接返回 <code>"pong"</code>，测试服务活着没）和 <code>GET /api/v1/system/info</code>（返回应用名、版本号、当前 Java 版本和启动时间）。先看一眼请求是怎么在四个模块间传递的：</p>
-
-      <div class="figure-box">
-        <svg viewBox="0 0 860 130" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="一次接口请求穿过三层的顺序图">
-          <defs>
-            <marker id="simpleArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
-            </marker>
-          </defs>
-          <rect x="0" y="0" width="860" height="130" rx="10" fill="#f8fafc" />
-          <rect x="20" y="34" width="145" height="62" rx="8" fill="#dbeafe" stroke="#2563eb" />
-          <text x="92" y="60" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e40af">浏览器 / curl</text>
-          <text x="92" y="80" text-anchor="middle" font-size="10.5" fill="#1e3a8a">GET /system/info</text>
-
-          <rect x="210" y="34" width="180" height="62" rx="8" fill="#e0f2fe" stroke="#0284c7" />
-          <text x="300" y="58" text-anchor="middle" font-size="12" font-weight="bold" fill="#0369a1">groupbuy-trigger</text>
-          <text x="300" y="78" text-anchor="middle" font-size="10.5" fill="#0c4a6e">SystemController</text>
-
-          <rect x="435" y="34" width="185" height="62" rx="8" fill="#ede9fe" stroke="#7c3aed" />
-          <text x="527" y="58" text-anchor="middle" font-size="12" font-weight="bold" fill="#5b21b6">groupbuy-application</text>
-          <text x="527" y="78" text-anchor="middle" font-size="10.5" fill="#4c1d95">ServiceInfoQryExe</text>
-
-          <rect x="665" y="34" width="175" height="62" rx="8" fill="#dcfce7" stroke="#16a34a" />
-          <text x="752" y="58" text-anchor="middle" font-size="12" font-weight="bold" fill="#15803d">groupbuy-domain</text>
-          <text x="752" y="78" text-anchor="middle" font-size="10.5" fill="#14532d">SystemService</text>
-
-          <line x1="165" y1="65" x2="207" y2="65" stroke="#2563eb" stroke-width="1.8" marker-end="url(#simpleArr)" />
-          <line x1="390" y1="65" x2="432" y2="65" stroke="#2563eb" stroke-width="1.8" marker-end="url(#simpleArr)" />
-          <line x1="620" y1="65" x2="662" y2="65" stroke="#2563eb" stroke-width="1.8" marker-end="url(#simpleArr)" />
-        </svg>
-        <div class="figure-cap">图 4-1：一个简单查询接口在分层架构里的标准流转顺序（写代码时推荐反过来从最里面的 DTO 和 domain 往外写，这样不会报红线）</div>
-      </div>
-
-      <p><strong>2.1 先在 <code>groupbuy-api</code> 建返回对象</strong>：路径 <code>.../api/dto/ServiceInfoDTO.java</code></p>
+      <p><strong>① 在 <code>groupbuy-api</code> 建只读返回契约</strong>（路径 <code>.../api/dto/ServiceInfoDTO.java</code>）：</p>
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-api/.../dto/ServiceInfoDTO.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>package com.fanjingzhi.groupbuy.api.dto;
+        <pre data-lang="java">package com.fanjingzhi.groupbuy.api.dto;
 
 import java.time.Instant;
 import java.util.List;
@@ -145,10 +169,10 @@ public record ServiceInfoDTO(
 ) {}</pre>
       </div>
 
-      <p><strong>2.2 在 <code>groupbuy-domain</code> 建领域接口与实现</strong>：<code>ISystemService.java</code> 和 <code>SystemService.java</code></p>
+      <p><strong>② 在 <code>groupbuy-domain</code> 建领域接口与实现</strong>（<code>ISystemService</code> + <code>SystemService</code>）：</p>
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-domain/.../system/service/SystemService.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>@Service
+        <pre data-lang="java">@Service
 public class SystemService implements ISystemService {
 
     private final Environment environment;
@@ -167,10 +191,10 @@ public class SystemService implements ISystemService {
 }</pre>
       </div>
 
-      <p><strong>2.3 在 <code>groupbuy-application</code> 建查询执行器</strong>：<code>ServiceInfoQryExe.java</code></p>
+      <p><strong>③ 在 <code>groupbuy-application</code> 建查询执行器</strong>（按 CQS 规范命名 <code>*QryExe</code>，只读不加事务）：</p>
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-application/.../system/ServiceInfoQryExe.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>@Service
+        <pre data-lang="java">@Service
 public class ServiceInfoQryExe {
 
     private final ISystemService systemService;
@@ -185,10 +209,10 @@ public class ServiceInfoQryExe {
 }</pre>
       </div>
 
-      <p><strong>2.4 最后在 <code>groupbuy-trigger</code> 建 HTTP 控制器</strong>：<code>SystemController.java</code></p>
+      <p><strong>④ 在 <code>groupbuy-trigger</code> 建控制器</strong>（暴露 <code>/api/v1/system/ping</code> 与 <code>/info</code>）：</p>
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-trigger/.../http/SystemController.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>@RestController
+        <pre data-lang="java">@RestController
 @RequestMapping("/api/v1/system")
 public class SystemController {
 
@@ -210,25 +234,15 @@ public class SystemController {
 }</pre>
       </div>
 
-      <div class="anno-list">
-        <div class="anno-title">新手常问：这么简单的查询，为什么不直接在 Controller 里写完？</div>
-        <div class="anno-item">
-          <span class="anno-badge">养成习惯</span>
-          <div class="anno-body">今天这个 <code>/info</code> 确实很简单，但等后面做下单、退券、核销时，一个接口要调 4 个服务、开事务、发消息。我们约定<strong>查询类统一叫 <code>XxxQryExe</code>（不加事务），修改类统一叫 <code>XxxCmdExe</code>（加事务）</strong>。现在用最简单的接口把架子走一遍，后面写复杂业务就完全不会迷路。</div>
-        </div>
-      </div>
-
       <div class="step-head">
         <span class="step-num">Step 3</span>
-        <h3>加上“请求快递单号”：<code>TraceIdFilter.java</code></h3>
+        <h3>加上“请求快递单号”过滤器 <code>TraceIdFilter.java</code></h3>
       </div>
-      <p>上线后如果有 100 个用户同时访问你的服务，控制台日志会混在一起刷屏，根本分不清哪几行日志是同一个人触发的。解决办法很简单：在请求刚进门时，用一个 <strong>Filter（过滤器）</strong>给它贴一个唯一编号（<code>X-Trace-Id</code>），放进日志上下文 <code>MDC</code> 里，这样这个请求打印出的每一行日志都会自动带上同一个单号！</p>
-
-      <p>在 <code>group-buy-app/.../config/</code> 下新建 <code>TraceIdFilter.java</code>：</p>
+      <p>在 <code>group-buy-app/.../config/</code> 下新建 <code>TraceIdFilter.java</code>。每来一个请求，如果上游没传 <code>X-Trace-Id</code>，就随机生成 16 位短单号塞进 SLF4J 的 <code>MDC</code> 里并写回响应头，方便前后端拿单号秒查整条链路日志：</p>
 
       <div class="code-wrap">
         <div class="code-head"><span>group-buy-app/.../config/TraceIdFilter.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>@Component
+        <pre data-lang="java">@Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TraceIdFilter extends OncePerRequestFilter {
 
@@ -245,62 +259,47 @@ public class TraceIdFilter extends OncePerRequestFilter {
         try {
             chain.doFilter(req, res);
         } finally {
+            // 无论是否抛异常都必须清理 MDC，防止线程复用时单号串号
             MDC.remove(Constants.TRACE_ID);
         }
     }
 }</pre>
       </div>
 
-      <div class="anno-list">
-        <div class="anno-title">代码逐行解释</div>
-        <div class="anno-item">
-          <span class="anno-badge">最高优先级</span>
-          <div class="anno-body"><code>@Order(Ordered.HIGHEST_PRECEDENCE)</code> 让它排在所有过滤器最前面，哪怕后面登录校验失败被拦下来，这条失败日志也照样有单号可查。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">限制 64 位</span>
-          <div class="anno-body">如果前端或网关传了 <code>X-Trace-Id</code>，我们沿用它方便跨系统联查；但最多只截取前 64 位，防止别人故意传超长垃圾字符撑爆日志。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">finally 必清理</span>
-          <div class="anno-body">请求结束必须在 <code>finally</code> 里调用 <code>MDC.remove</code> 把单号清掉。另外记住一个小提醒：如果以后你在业务代码里自己手动 <code>new Thread</code> 开新线程，新线程不会自动继承这个单号，需要手动传过去。</div>
-        </div>
-      </div>
-
       <div class="step-head">
         <span class="step-num">Step 4</span>
-        <h3>加上“全局报错翻译官”：<code>GlobalExceptionHandler.java</code></h3>
+        <h3>加上“全局报错翻译官” <code>GlobalExceptionHandler.java</code></h3>
       </div>
-      <p>如果代码里抛出了我们在第 03 课写的 <code>AppException</code>，或者前端少传了参数、传了格式错误的 JSON，默认情况下 Spring Boot 会吐出一大段英文白页。我们在 <code>group-buy-app/.../config/</code> 新建 <code>GlobalExceptionHandler.java</code>，统一拦截并翻译成前端能直接弹窗提示的 <code>Response</code> JSON：</p>
+      <p>在 <code>group-buy-app/.../config/</code> 下新建 <code>GlobalExceptionHandler.java</code>，按四类异常精细分流：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-app/.../config/GlobalExceptionHandler.java（核心拦截分支）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>@Slf4j
+        <div class="code-head"><span>group-buy-app/.../config/GlobalExceptionHandler.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java">@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // 1. 业务主动抛出的提示（如库存不足）：只打一行 warn，不刷堆栈
+    // 1. 预期业务异常：只打一行 warn，不刷 100 行堆栈
     @ExceptionHandler(AppException.class)
     public Response&lt;Void&gt; handleAppException(AppException e) {
         log.warn("业务异常 code={} info={}", e.getCode(), e.getInfo());
         return Response.fail(e.getCode(), e.getInfo());
     }
 
-    // 2. 前端传了坏 JSON：用 Logs.sanitize 清洗后再记录，防日志注入
+    // 2. 畸形 JSON 请求体：先走 SEC-10 清洗再打印日志
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Response&lt;Void&gt; handleBadBody(HttpMessageNotReadableException e) {
-        log.warn("请求体格式错误: {}", Logs.sanitize(e.getMessage()));
+        log.warn("请求体解析失败: {}", Logs.sanitize(e.getMessage()));
         return Response.fail(ResponseCode.ILLEGAL_PARAMETER);
     }
 
-    // 3. 访问不存在的页面或静态文件：必须返回真正的 HTTP 404 状态码
+    // 3. 找不到页面/静态文件：必须返回真实 HTTP 404，避免浏览器把 JSON 当 JS 执行
     @ExceptionHandler(NoResourceFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public Response&lt;Void&gt; handleNoResource(NoResourceFoundException e) {
         return Response.fail(ResponseCode.ILLEGAL_PARAMETER.getCode(), "资源不存在: " + Logs.sanitize(e.getResourcePath()));
     }
 
-    // 4. 兜底拦截未预料的系统 Bug：必须打印完整堆栈 e，方便排查
+    // 4. 兜底未知系统故障：打印完整堆栈 e，方便排查
     @ExceptionHandler(Exception.class)
     public Response&lt;Void&gt; handleOther(Exception e) {
         log.error("系统未捕获异常", e);
@@ -309,38 +308,93 @@ public class GlobalExceptionHandler {
 }</pre>
       </div>
 
-      <div class="story-box">
-        <div class="callout-title">💡 为什么要单独拦截 <code>NoResourceFoundException</code> 返回 HTTP 404？</div>
-        <p>在 Spring Boot 3.2+ 里，如果浏览器请求了一个不存在的 JS 或图标文件，框架会抛出 <code>NoResourceFoundException</code>。如果不单独处理，它就会掉进第 4 个兜底方法里返回 <strong>HTTP 200 + JSON 错误</strong>。浏览器一看状态码是 200，就会把 JSON 当成 JS 代码去执行，结果控制台报一堆莫名其妙的语法错！加上 <code>@ResponseStatus(HttpStatus.NOT_FOUND)</code> 返回真正的 404，浏览器和接口文档页就完全正常了。</p>
-      </div>
-
       <div class="step-head">
         <span class="step-num">Step 5</span>
-        <h3>启动项目并访问接口验收！</h3>
+        <h3>启动项目 + 浏览器 / 终端双验收</h3>
       </div>
-      <p>在 IDEA 里打开 <code>Application.java</code>，点击左侧绿色运行三角；或者在终端输入下面命令启动（顺带加上 <code>-Dserver.port=8092</code>，防止你 Windows 系统环境变量里碰巧配过 <code>SERVER__PORT</code> 把端口偷偷改掉）：</p>
+      <p>启动时建议显式带上 <code>-Dserver.port=8092</code>（防止你 Windows 系统环境变量里碰巧留着旧项目的 <code>SERVER__PORT</code> 悄悄覆盖本地端口）：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell · 启动服务并测试两个接口</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre># 1. 启动项目
+        <div class="code-head"><span>PowerShell · 启动项目并测试 /ping 与 /info</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash"># 1. 启动 Spring Boot
 .\mvnw.cmd -pl group-buy-app spring-boot:run -Dspring-boot.run.jvmArguments="-Dserver.port=8092"
 
-# 2. 新开一个终端窗口，测试 /ping（-i 参数能同时看到响应头里的 X-Trace-Id）
+# 2. 新开终端测试 /ping（-i 参数可同时检查响应头 X-Trace-Id）
 curl -i http://127.0.0.1:8092/api/v1/system/ping
 
-# 3. 测试 /info（也可以直接把地址粘进浏览器打开）
+# 3. 测试 /info（也可以直接用浏览器打开该网址）
 curl -s http://127.0.0.1:8092/api/v1/system/info</pre>
       </div>
 
       <div class="verify-box">
-        <div class="verify-title">🎯 本步验证：看到以下结果就彻底成功了！</div>
-        1. <code>/ping</code> 响应头里能看到类似 <code>X-Trace-Id: a1b2c3d4e5f60708</code>，正文返回：<code>{"code":"0000","info":"成功","data":"pong"}</code>。<br>
-        2. <code>/info</code> 正文返回包含 <code>"applicationName":"group-buy-platform"</code> 和 <code>"javaVersion":"21..."</code> 的标准 JSON。
+        <div class="verify-title">🎯 本步验收：看到以下输出即全链路贯通！</div>
+        1. <code>/ping</code> 响应头包含 <code>X-Trace-Id: ...</code>，正文返回 <code>{"code":"0000","info":"成功","data":"pong"}</code>。<br>
+        2. <code>/info</code> 返回带有 <code>applicationName</code>、<code>javaVersion: "21..."</code> 和启动时间 <code>startedAt</code> 的完整 JSON。<br>
+        3. 随手访问一个不存在的路径 <code>curl -i http://127.0.0.1:8092/abc-not-found</code>，状态码应该是真正的 <code>HTTP/1.1 404</code>！
       </div>
 
-      <div class="callout tip">
-        <div class="callout-title">✅ 第 04 课完成！下一步给项目装上“防乱写警报”</div>
-        你的 7 模块项目已经能跑起来并响应请求了。下一课我们写一个只有 40 行却非常厉害的架构守护测试，防止以后写业务时不小心破坏模块边界：<a href="p05-archunit-guard.html">前往第 05 课：手把手写 ArchUnit 架构测试 →</a>
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 本课知识点梳理 &amp; 大厂高频八股</h2>
+          <div>
+            <a class="wiki-pill" href="00c-web-http-mvc.html">技术百科 · Spring MVC 与 Web 精讲 →</a>
+            <a class="wiki-pill" href="04-java-concurrent-jvm.html">技术百科 · ThreadLocal 与虚拟线程 →</a>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试高频：Filter（过滤器）、Interceptor（拦截器）和 AOP 的执行顺序与区别？为什么 <code>TraceIdFilter</code> 要用 Filter？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p><strong>执行顺序（洋葱模型，背熟必考）</strong>：<code>Filter → DispatcherServlet → Interceptor.preHandle → AOP 切面 → Controller → Interceptor.postHandle → Filter(finally)</code>。</p>
+            <ul>
+              <li><strong>Filter</strong> 属于 Servlet 容器规范（如 Tomcat），站在最外圈；<strong>Interceptor</strong> 属于 Spring MVC，能拿到 HandlerMethod 注解，但只在进入 DispatcherServlet 之后生效。</li>
+              <li><strong>为什么选 Filter + <code>HIGHEST_PRECEDENCE</code>？</strong> 因为很多请求（如 Spring Security 认证失败返 401、404 静态资源缺失）根本还没走到 Spring MVC Interceptor 就被拦回去了。用最高优先级 Filter 才能确保<strong>100% 进来的每一个请求</strong>都带 <code>X-Trace-Id</code>！</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试高频：SLF4J MDC 底层是 <code>ThreadLocal</code>，<code>ThreadLocal</code> 为什么会导致内存泄漏？为什么必须在 <code>finally</code> 里 <code>remove()</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li>每个 <code>Thread</code> 内部维护一个 <code>ThreadLocalMap</code>，里面的 <code>Entry</code> 是 <strong>Key 为弱引用（指向 ThreadLocal 对象）、Value 为强引用（指向存进去的 traceId / 用户对象）</strong>。</li>
+              <li>GC 回收掉没有外部强引用的 <code>ThreadLocal</code> 后，<code>Entry</code> 的 Key 会变成 <code>null</code>，但只要这条工作线程在线程池里一直复用不销毁，Value 依然被强引用链死死拉住无法回收，久而久之造成内存泄漏——更直接的线上事故是<strong>下次复用该线程时，新用户读到了上一个用户的旧 traceId（串号）</strong>！</li>
+              <li>因此铁律是：用完一定在 <code>try ... finally</code> 里显式 <code>MDC.remove()</code>。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试高频：Java 21 虚拟线程（Virtual Threads）和传统平台线程有什么区别？虚拟线程里用 MDC 有什么坑？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>传统平台线程</strong>与操作系统内核线程 1:1 绑定，创建一条要吃 ~1MB 栈内存且切换开销大，Tomcat 默认也就开 200 条。</li>
+              <li><strong>Java 21 虚拟线程</strong>由 JVM 调度，多对少挂载在少量载体线程（Carrier Thread）上，遇到数据库或网络阻塞 I/O 时自动卸载（unmount）让出 CPU，单机轻松扛数万并发。</li>
+              <li><strong>MDC 的坑</strong>：同一请求虚拟线程内部同步调用一切正常；但一旦在代码里自己 <code>new Thread()</code> 或提交给线程池异步执行，子线程拿不到原虚拟线程的 MDC，必须手动拷贝上下文（<code>MDC.getCopyOfContextMap()</code>）透传。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 面试高频：<code>@SpringBootApplication</code> 背后是怎么实现自动装配的？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>它是一个组合注解，核心由 3 个元注解组成：<code>@SpringBootConfiguration</code>（标记配置类）、<code>@ComponentScan</code>（扫描当前包及子包里的 Bean）、以及最关键的 <strong><code>@EnableAutoConfiguration</code></strong>。Spring Boot 3.x 启动时通过 <code>AutoConfigurationImportSelector</code> 读取所有 jar 包下 <code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code> 文件，再结合 <code>@ConditionalOnClass / @ConditionalOnMissingBean</code> 按需条件装配组件。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="checklist-box">
+        <div class="checklist-title">📝 本课自测清单</div>
+        <ul>
+          <li>☐ 我已经跑通 <code>/ping</code> 和 <code>/info</code>，并亲眼看到响应头里的 <code>X-Trace-Id</code>。</li>
+          <li>☐ 我能背出 Filter → Interceptor → AOP → Controller 的执行顺序。</li>
+          <li>☐ 我能讲清楚 <code>ThreadLocal</code> 弱引用 Key + 强引用 Value 引起内存泄漏的链条。</li>
+        </ul>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🚀 第一个接口已绿！下一课给代码装上“防乱写警报”</div>
+        骨架能跑之后，下一课我们用 10 分钟写下 7 条 <code>ArchUnit</code> 架构守卫单测，并亲手做一次违规实验看它如何自动拦截，顺带拿下 ASM 字节码与 Testcontainers vs H2 面试八股：<a href="p05-archunit-guard.html">前往第 05 课：手把手写 ArchUnit 架构测试 →</a>
       </div>
 
       <div id="chapter-footer"></div>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 06 课 · 搭好本地运行环境：用 Docker 一键拉起 MySQL、Redis、RabbitMQ 等 7 个服务 | 实战教学博客</title>
+  <title>第 06 课 · 搭好本地运行环境：Docker 一键拉起 7 服务与 Docker/Redis 八股 | 实战教学博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,81 +17,133 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">第 06 课 · Docker 零污染环境搭建</span>
-          <span class="pill">Stage 1 · 中间件集群编排</span>
+          <span class="pill purple">第 06 课 · 零污染本地集群</span>
+          <span class="pill">Stage 1 · Docker Compose 编排</span>
         </div>
         <h1>第 06 课 · 搭好本地运行环境：用 Docker 一键拉起 MySQL、Redis、RabbitMQ 等 7 个服务</h1>
         <p class="lead">
-          项目骨架已经能跑了，接下来要接入真正的数据库、缓存和消息队列。很多新手习惯在 Windows 上一个个下载安装包，装完发现端口冲突、卸载残留一堆垃圾。这一课我们用 Docker Compose，通过一份配置文件把全部 7 个外部服务隔离打包、一条命令全部启动。
+          很多同学学开源项目最劝退的一步，就是在自己 Windows 电脑上手工装 MySQL、Redis、RabbitMQ、Nacos——装了两天不是端口 3306 冲突，就是卸载不干净把注册表搞坏，换台电脑又得重来一遍。这一课我们用 <strong>Docker Compose</strong> 一条命令拉起全部 7 个完全隔离的中间件容器，提前绕开 Nacos 3 与 XXL-JOB 两个真实大坑，并吃透 Docker 隔离原理、容器网络和 Redis AOF 持久化八股。
         </p>
+        <div class="meta-bar">
+          <span>⏱️ 实操约 15 分钟</span>
+          <span>📊 难度：新手友好</span>
+          <span>🏷️ 本课八股：Docker vs 虚拟机(Namespace/Cgroups) · Bridge 内嵌 DNS · Redis RDB vs AOF</span>
+        </div>
       </div>
 
       <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 本课操作目标</div>
+        <div class="lesson-goal-title">🎯 本课操作与知识目标</div>
         <ul>
-          <li>搞清楚本项目用到的 7 个外部服务分别干什么用。</li>
-          <li>用最通俗的方式看懂“宿主机端口”与“容器内部端口”为什么不一样（如何避免和电脑旧软件端口撞车）。</li>
-          <li>掌握 <code>docker-compose.yml</code> 中 Nacos 3 与 XXL-JOB 两个必避的启动坑。</li>
-          <li>执行一条命令拉起全部 7 个服务，并验证它们全部处于健康（<code>healthy</code>）状态。</li>
+          <li>看清本项目 7 个中间件服务各自负责什么，以及它们避开默认端口后的宿主机端口号。</li>
+          <li>一图彻底搞懂“宿主机映射端口”和“Docker 内网容器名通信”的区别。</li>
+          <li>看懂 <code>docker-compose.yml</code> 中 3 处极易踩雷的配置细节，一条命令启动并全部验出 <code>healthy</code>。</li>
+          <li>掌握 3 道常考运维与中间件基础八股题。</li>
         </ul>
       </div>
 
+      <h2>一、先懂原理：为什么端口要写成 <code>13307:3306</code>？</h2>
       <div class="term-box">
-        <strong>💡 新手名词解释：什么是 Docker 和 <code>docker-compose.yml</code>？</strong><br>
-        把 <strong>Docker</strong> 想象成标准“集装箱”，每个集装箱里装好了一个独立软件（比如 MySQL 8.0），和你的 Windows 系统完全隔离，不用的时候一条命令就能关掉删干净。<br>
-        而 <strong><code>docker-compose.yml</code></strong> 就是一张“一键发车清单”——把 7 个集装箱的名字、端口、账号密码全写进这一个文件里，敲一句 <code>docker compose up -d</code>，7 个服务就会按顺序自动启动并联网。
+        <strong>💡 小林式比喻：把每个容器当成一间独立的“集装箱宿舍”</strong><br>
+        每个宿舍里的 MySQL 默认门牌号都是 <code>3306</code>。为了防止和你电脑上原来装的 MySQL 撞车，Docker 在宿舍楼外墙专门给你贴了一个防撞外门牌 <code>13307</code>（即 <code>13307:3306</code>，<strong>左外右内</strong>）：<br>
+        • <strong>你电脑上的 IDEA / Navicat</strong>（在大楼外面）：必须敲外门牌 <code>127.0.0.1:13307</code>；<br>
+        • <strong>同样住在 Docker 大楼里的 XXL-JOB 容器</strong>（都在楼内）：直接喊邻居名字加内门牌 <code>gbp-mysql:3306</code> 就能连通，绝不要填宿主机端口！
       </div>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 880 235" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="宿主机防撞端口映射与Docker内网DNS通信图">
+          <defs>
+            <marker id="netA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+            </marker>
+            <marker id="netG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="880" height="235" rx="10" fill="#f8fafc" />
+          <text x="440" y="25" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#0f172a">左外右内原则：宿主机连防撞端口 · 容器间走内网 DNS · Prometheus 反向采宿主机 8092</text>
+
+          <rect x="24" y="48" width="228" height="152" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6" />
+          <text x="138" y="74" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1d4ed8">你的 Windows 宿主机</text>
+          <text x="138" y="100" text-anchor="middle" font-size="11" fill="#334155">IDEA 运行 group-buy-app</text>
+          <text x="138" y="120" text-anchor="middle" font-size="10.5" fill="#475569">暴露 :8092/actuator/prometheus</text>
+          <text x="138" y="156" text-anchor="middle" font-size="11" font-weight="bold" fill="#2563eb">连容器统一用左侧防撞端口</text>
+          <text x="138" y="176" text-anchor="middle" font-size="10" fill="#1e40af">13307 / 16380 / 5673 / 8858</text>
+
+          <rect x="320" y="48" width="536" height="152" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-dasharray="5 3" stroke-width="1.5" />
+          <text x="588" y="70" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#475569">Docker Bridge 隔离内网（工程名 name: gbp）</text>
+
+          <rect x="342" y="88" width="156" height="90" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5" />
+          <text x="420" y="112" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369a1">gbp-mysql (:3306)</text>
+          <text x="420" y="132" text-anchor="middle" font-size="10" fill="#475569">MySQL 8.0.32</text>
+          <text x="420" y="152" text-anchor="middle" font-size="9.5" fill="#0284c7">宿主机映射 13307</text>
+
+          <rect x="518" y="88" width="156" height="90" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5" />
+          <text x="596" y="112" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#5b21b6">gbp-xxl-job-admin</text>
+          <text x="596" y="132" text-anchor="middle" font-size="10" fill="#475569">内网连 gbp-mysql:3306</text>
+          <text x="596" y="152" text-anchor="middle" font-size="9.5" fill="#7c3aed">宿主机映射 8086</text>
+
+          <rect x="692" y="88" width="146" height="90" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+          <text x="765" y="112" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#047857">Prometheus</text>
+          <text x="765" y="132" text-anchor="middle" font-size="10" fill="#475569">host-gateway 映射</text>
+          <text x="765" y="152" text-anchor="middle" font-size="9.5" fill="#059669">反采宿主机 :8092</text>
+
+          <line x1="252" y1="126" x2="339" y2="126" stroke="#2563eb" stroke-width="1.8" marker-end="url(#netA)" />
+          <line x1="518" y1="126" x2="501" y2="126" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#netA)" />
+          <path d="M 765 178 L 765 218 L 138 218 L 138 202" fill="none" stroke="#10b981" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#netG)" />
+        </svg>
+        <div class="figure-cap">图 6-1：本项目 Docker 隔离网络拓扑（注意下方绿色虚线：容器内的 Prometheus 靠 <code>host.docker.internal</code> 反向抓取你宿主机 IDEA 里的 Java 指标）</div>
+      </div>
+
+      <h2>二、保姆级 4 步实操：认全 7 服务、排 3 个坑、一键起飞</h2>
 
       <div class="step-head">
         <span class="step-num">Step 1</span>
-        <h3>先认全：本项目要启动哪 7 个服务？各自干什么？</h3>
+        <h3>认识我们要启动的 7 个服务与防撞端口表</h3>
       </div>
-      <p>不用死记硬背，看下面这张大白话速查表，知道每个软件在团购项目里负责什么活就行：</p>
-
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>服务名（镜像版本）</th>
-              <th>在本项目里干什么用？</th>
-              <th>电脑访问端口（避开默认端口防冲突）</th>
+              <th>服务与镜像版本</th>
+              <th>在团购平台里负责什么活？</th>
+              <th>宿主机访问端口</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><strong>MySQL</strong> (<code>8.0.32</code>)</td>
-              <td>存所有正式业务数据（用户、活动、订单、电子券、账单），同时存定时任务调度表。</td>
-              <td><code>13307</code>（避开本机旧 MySQL 的 3306）</td>
+              <td>存 18 张业务表与 XXL-JOB 调度表（启用 <code>mysql_native_password</code> 与 <code>utf8mb4_0900_ai_ci</code>）。</td>
+              <td><code>13307</code>（避开本机 3306）</td>
             </tr>
             <tr>
               <td><strong>Redis</strong> (<code>6.2</code>)</td>
-              <td>热点活动缓存、抢购预扣库存、分布式锁（开启 <code>appendonly yes</code> 持久化）。</td>
-              <td><code>16380</code>（避开本机旧 Redis 的 6379）</td>
+              <td>热点活动缓存、抢购库存预扣、Redisson 分布式锁（开 <code>--appendonly yes</code>）。</td>
+              <td><code>16380</code>（避开本机 6379）</td>
             </tr>
             <tr>
               <td><strong>RabbitMQ</strong> (<code>3.12.9-management</code>)</td>
-              <td>异步发消息，比如“拼团成功了 → 通知发券模块发电子券”。</td>
-              <td>程序连 <code>5673</code>；网页后台 <code>15673</code></td>
+              <td>成团发券、异步状态通知消息队列（独立开发账密 <code>gbp_app / gbp_app_dev</code>）。</td>
+              <td>程序 <code>5673</code> / 后台 <code>15673</code></td>
             </tr>
             <tr>
               <td><strong>Nacos</strong> (<code>v3.0.3</code>)</td>
-              <td>动态配置中心，不用重启程序就能线上改开关和限流规则。</td>
-              <td>程序连 <code>8848 / 9848</code>；网页后台 <code>8858</code></td>
+              <td>动态配置中心与 Sentinel 限流规则持久化存储。</td>
+              <td><code>8848 / 9848</code> / UI <code>8858</code></td>
             </tr>
             <tr>
               <td><strong>XXL-JOB</strong> (<code>2.4.1</code>)</td>
-              <td>分布式定时任务调度后台（如每天扫过期券、生成门店日结账单）。</td>
-              <td>网页后台 <code>8086</code></td>
+              <td>分布式定时任务调度（过期券扫描、冷静期转待结、门店日结出账）。</td>
+              <td>后台 <code>8086</code></td>
             </tr>
             <tr>
               <td><strong>Prometheus</strong> (<code>v2.53.1</code>)</td>
-              <td>定时采集我们 Java 服务的 QPS、延迟和业务指标。</td>
-              <td>网页后台 <code>9090</code></td>
+              <td>拉取 Java 服务 <code>/actuator/prometheus</code> 暴露的 JVM 与业务指标。</td>
+              <td>后台 <code>9090</code></td>
             </tr>
             <tr>
               <td><strong>Grafana</strong> (<code>11.1.0</code>)</td>
-              <td>把 Prometheus 采到的数据画成漂亮的实时监控大盘曲线图。</td>
-              <td>网页后台 <code>3000</code></td>
+              <td>可视化监控大盘（配 <code>gf_install_plugins: ""</code> 防止连外网装插件卡死）。</td>
+              <td>后台 <code>3000</code></td>
             </tr>
           </tbody>
         </table>
@@ -99,55 +151,13 @@
 
       <div class="step-head">
         <span class="step-num">Step 2</span>
-        <h3>一图看懂：为什么端口写成 <code>13307:3306</code>？</h3>
+        <h3>看懂 <code>docker-compose.yml</code> 里 3 个最容易坑死新手的细节</h3>
       </div>
-      <p>新手第一次看 Docker 配置最容易晕的就是端口映射，比如 MySQL 写着 <code>"13307:3306"</code>。记住一个口诀：<strong>冒号左边是留给你电脑（宿主机）连的门牌号，冒号右边是集装箱内部软件原本的门牌号</strong>。</p>
-
-      <div class="figure-box">
-        <svg viewBox="0 0 860 220" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="宿主机端口映射与容器内网通信图">
-          <defs>
-            <marker id="dArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
-            </marker>
-          </defs>
-          <rect x="0" y="0" width="860" height="220" rx="10" fill="#f8fafc" />
-          <text x="430" y="26" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#0f172a">记住一条规则：宿主机连左边（防撞端口），容器之间直接连名字和右边（原端口）</text>
-
-          <!-- Host -->
-          <rect x="30" y="54" width="230" height="135" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6" />
-          <text x="145" y="80" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1d4ed8">你的 Windows 电脑</text>
-          <text x="145" y="106" text-anchor="middle" font-size="11" fill="#334155">IDEA 运行的 Spring Boot</text>
-          <text x="145" y="128" text-anchor="middle" font-size="11" fill="#334155">以及 Navicat / 浏览器</text>
-          <text x="145" y="160" text-anchor="middle" font-size="11" font-weight="bold" fill="#2563eb">连 MySQL 写: 127.0.0.1:13307</text>
-
-          <!-- Docker box -->
-          <rect x="330" y="54" width="500" height="135" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-dasharray="5 3" stroke-width="1.5" />
-          <text x="580" y="76" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#475569">Docker 内网（name: gbp）</text>
-
-          <rect x="355" y="96" width="195" height="72" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.6" />
-          <text x="452" y="120" text-anchor="middle" font-size="12" font-weight="bold" fill="#0369a1">gbp-mysql 容器</text>
-          <text x="452" y="142" text-anchor="middle" font-size="10.5" fill="#475569">内部端口永远是 3306</text>
-
-          <rect x="615" y="96" width="195" height="72" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
-          <text x="712" y="120" text-anchor="middle" font-size="12" font-weight="bold" fill="#5b21b6">gbp-xxl-job-admin</text>
-          <text x="712" y="142" text-anchor="middle" font-size="10.5" fill="#475569">直接连 gbp-mysql:3306</text>
-
-          <line x1="260" y1="132" x2="352" y2="132" stroke="#2563eb" stroke-width="1.8" marker-end="url(#dArr)" />
-          <text x="306" y="122" text-anchor="middle" font-size="10" font-weight="bold" fill="#1d4ed8">13307→3306</text>
-          <line x1="615" y1="132" x2="553" y2="132" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#dArr)" />
-        </svg>
-        <div class="figure-cap">图 6-1：宿主机通过 13307 访问 MySQL，但容器内部的 XXL-JOB 直接通过容器名 <code>gbp-mysql:3306</code> 访问</div>
-      </div>
-
-      <div class="step-head">
-        <span class="step-num">Step 3</span>
-        <h3>看懂 <code>docker-compose.yml</code> 里的 3 个真实避坑点</h3>
-      </div>
-      <p>完整的编排文件放在项目的 <code>docs/dev-ops/docker-compose.yml</code> 中（项目名设为 <code>name: gbp</code>）。里面除了常规端口映射，还有 3 处如果新手照网上旧教程抄就会直接报错的坑，这里提前帮你排好：</p>
+      <p>编排文件位于 <code>docs/dev-ops/docker-compose.yml</code>。别全盘盲抄网上几年前的老教程，下面 3 处都是本项目真刀真枪踩完填平的坑：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>docs/dev-ops/docker-compose.yml（3 处关键避坑片段）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>  # 坑 1：Nacos v3.0.3 即使关闭登录鉴权也必须填 Base64 Token，且健康检查改打 /nacos/
+        <div class="code-head"><span>docs/dev-ops/docker-compose.yml（3 处高频避坑核心片段）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="yaml">  # 避坑 1：Nacos v3 移除了旧 Readiness 接口，健康检查改打 /nacos/，且必须填 Base64 Token
   nacos:
     image: nacos/nacos-server:v3.0.3
     container_name: gbp-nacos
@@ -159,7 +169,7 @@
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8848/nacos/ &gt; /dev/null || exit 1"]
 
-  # 坑 2：XXL-JOB 镜像里没装 curl/wget，改用 Bash 内置 /dev/tcp 探活
+  # 避坑 2：XXL-JOB 镜像太精简连 curl/wget 都没有，改用 Bash 原生 /dev/tcp 探活
   xxl-job-admin:
     image: xuxueli/xxl-job-admin:2.4.1
     container_name: gbp-xxl-job-admin
@@ -167,48 +177,96 @@
     healthcheck:
       test: ["CMD-SHELL", "exec 3&lt;&gt;/dev/tcp/127.0.0.1/8080 &amp;&amp; echo -e 'GET /xxl-job-admin HTTP/1.0\\r\\n\\r\\n' &gt;&amp;3 &amp;&amp; grep -q HTTP &lt;&amp;3"]
 
-  # 坑 3：Prometheus 在容器里，必须加 host-gateway 才能采集宿主机 IDEA 的 8092 端口
+  # 避坑 3：Prometheus 加 host-gateway 才能从容器里访问宿主机 IDEA 监听的 8092
   prometheus:
     image: prom/prometheus:v2.53.1
     extra_hosts: ["host.docker.internal:host-gateway"]</pre>
       </div>
 
       <div class="anno-list">
-        <div class="anno-title">顺便了解另外 2 个贴心小配置</div>
+        <div class="anno-title">顺便了解 MySQL 自动建空库机制</div>
         <div class="anno-item">
-          <span class="anno-badge">MySQL 自动建库</span>
-          <div class="anno-body"><code>gbp-mysql</code> 挂载了 <code>./mysql/init:/docker-entrypoint-initdb.d:ro</code>，首次启动会自动执行里面的 SQL，先建好空的业务库和 <code>xxl_job</code> 库，同时配好 <code>mysql_native_password</code> 认证方式和 <code>utf8mb4_0900_ai_ci</code> 编码。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">Grafana 不卡外网</span>
-          <div class="anno-body"><code>grafana:11.1.0</code> 里设置了 <code>gf_install_plugins: ""</code>，避免容器启动时去外网下载插件卡死半天。RabbitMQ 独立配置了开发账号 <code>gbp_app / gbp_app_dev</code>。</div>
+          <span class="anno-badge">initdb.d 挂载</span>
+          <div class="anno-body"><code>gbp-mysql</code> 把本地 <code>./mysql/init</code> 以只读方式挂载进 <code>/docker-entrypoint-initdb.d:ro</code>。MySQL 容器<strong>首次空数据目录启动时</strong>会自动按文件名顺序执行里面的建库脚本，一次性建好业务空库和 <code>xxl_job</code> 库！</div>
         </div>
       </div>
 
       <div class="step-head">
-        <span class="step-num">Step 4</span>
-        <h3>一键启动全部 7 个服务并验收健康状态</h3>
+        <span class="step-num">Step 3</span>
+        <h3>一条命令后台启动 7 个容器并核验健康状态</h3>
       </div>
-      <p>确保电脑上的 Docker Desktop 已经打开，然后在项目根目录终端运行下面两条命令：</p>
+      <p>先打开桌面上的 Docker Desktop 等左下角变绿，再在项目根目录终端运行：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell · 一键后台拉起 7 个容器并检查状态</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre># 1. 首次启动会自动下载镜像，请稍等片刻
+        <div class="code-head"><span>PowerShell · 启动集群并检查健康度</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash"># 1. 后台拉起全部 7 个服务（首次会下载镜像，请耐心等待）
 docker compose -f docs/dev-ops/docker-compose.yml up -d
 
-# 2. 查看全部 7 个容器的状态（等待约 20~30 秒后复查）
+# 2. 等待 20~30 秒后查看容器健康状态
 docker compose -f docs/dev-ops/docker-compose.yml ps</pre>
       </div>
 
+      <div class="step-head">
+        <span class="step-num">Step 4</span>
+        <h3>浏览器打开管理后台做肉眼验收</h3>
+      </div>
       <div class="verify-box">
-        <div class="verify-title">🎯 本步验证：怎么确认全部启动成功？</div>
-        1. <code>docker compose ps</code> 里 7 个容器状态都显示为 <code>Up ... (healthy)</code>。<br>
-        2. 打开浏览器访问 RabbitMQ 后台 <code>http://127.0.0.1:15673</code>（账号 <code>gbp_app</code>，密码 <code>gbp_app_dev</code>）以及 Nacos 后台 <code>http://127.0.0.1:8858</code>，能正常打开登录/管理界面就说明本地中间件集群全部就绪！
+        <div class="verify-title">🎯 本步验收清单</div>
+        1. <code>docker compose ps</code> 中全部 7 个服务状态均显示 <code>Up ... (healthy)</code>。<br>
+        2. 浏览器访问 RabbitMQ 后台 <code>http://127.0.0.1:15673</code>（账密 <code>gbp_app / gbp_app_dev</code>）能登录看到监控页。<br>
+        3. 浏览器访问 Nacos 后台 <code>http://127.0.0.1:8858</code> 和 XXL-JOB 后台 <code>http://127.0.0.1:8086/xxl-job-admin</code> 均可正常打开！
       </div>
 
-      <div class="callout tip">
-        <div class="callout-title">✅ 第 06 课完成！最后一步：把 Java 程序和数据库连起来</div>
-        MySQL、Redis、RabbitMQ 都已经跑起来了。下一课是 Stage 1 的收官课：我们配好 Spring Boot 配置文件，用 Flyway 一键自动建出全套 18 张业务表：<a href="p02-infra-docker-flyway.html">前往第 07 课：连上数据库与自动建表 →</a>
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 本课知识点梳理 &amp; 大厂高频八股</h2>
+          <div>
+            <a class="wiki-pill" href="00f-cs-os-linux.html">技术百科 · 操作系统与 Linux →</a>
+            <a class="wiki-pill" href="01-redis-mastery.html">技术百科 · Redis 持久化与高可用 →</a>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试高频：Docker 容器和传统虚拟机（VMware）底层有什么区别？为什么容器启动只要 1 秒？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>传统虚拟机</strong>通过 Hypervisor 虚拟出一整套硬件和完整的 Guest OS 操作系统内核，启动慢、占用 GB 级内存。</li>
+              <li><strong>Docker 容器</strong>直接<strong>共享宿主机的 Linux 内核</strong>，本质上只是一个被隔离起来的宿主机进程！它靠 Linux 内核两大特性实现：① <strong>Namespace（命名空间）</strong>隔离进程号 PID、网络网卡 NET、挂载文件系统 MNT，让容器觉得自己是一台独立机器；② <strong>Cgroups（控制组）</strong>限制它最多能吃多少 CPU 和内存。因此启动只需毫秒到秒级，资源开销极小。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试高频：Docker 里为什么容器之间可以直接通过名字 <code>gbp-mysql:3306</code> 访问？常见网络模式有哪些？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>Docker Compose 默认会创建一个自定义的 <strong><code>bridge</code>（桥接）网络</strong>，并内置了一个 <strong>Embedded DNS（内嵌域名解析器，地址 <code>127.0.0.11</code>）</strong>。同一个自定义网桥里的所有容器会自动把自己的服务名和容器名注册进去，因此 <code>gbp-xxl-job-admin</code> 请求 <code>gbp-mysql</code> 时，Docker 内置 DNS 自动把它解析为对应的内网 IP，彻底摆脱硬编码 IP 的烦恼。</p>
+            <p>常见网络模式还有 <code>host</code>（共享宿主机网卡无端口映射损耗）、<code>none</code>（彻底断网）以及跨宿主机集群用的 <code>overlay</code>。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试高频：本课 Redis 启动命令加了 <code>--appendonly yes</code>，Redis 的 RDB 和 AOF 持久化有什么区别？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>RDB（快照）</strong>：每隔一段时间用 <code>bgsave</code> fork 子进程把全量内存拍成紧凑二进制快照 <code>dump.rdb</code>。优点是体积小、恢复极快；缺点是宕机可能丢失最近几分钟数据。</li>
+              <li><strong>AOF（追加日志，即 <code>--appendonly yes</code>）</strong>：把每条写命令像流水账一样追加写进 <code>appendonly.aof</code>，配合默认 <code>everysec</code>（每秒刷盘），最多只丢 1 秒数据，安全性高得多；文件太大时会自动触发 <code>bgrewriteaof</code> 瘦身重写。生产中常开启 <strong>RDB + AOF 混合持久化</strong>兼顾速度与安全。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="checklist-box">
+        <div class="checklist-title">📝 本课自测清单</div>
+        <ul>
+          <li>☐ 我已经拉起全部 7 个 Docker 容器并确认状态均为 <code>healthy</code>。</li>
+          <li>☐ 我彻底分清了为什么宿主机连 <code>13307</code>，而容器内部互连要写 <code>gbp-mysql:3306</code>。</li>
+          <li>☐ 我能向面试官清晰说出 Docker 底层靠 Namespace + Cgroups 隔离，以及 Redis AOF 与 RDB 的区别。</li>
+        </ul>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🚀 中间件全绿待命！进入 Stage 1 收官课：连库调优与自动建 18 张表</div>
+        下一课我们把 Java 项目和刚刚拉起的 MySQL/Redis/RabbitMQ 正式打通，配好三套环境参数，用 Flyway 自动建出全部 18 张核心业务表，并顺带攻克 HikariCP 连接池、TCP 全连接队列与 MySQL 防重八股：<a href="p02-infra-docker-flyway.html">前往第 07 课：连上数据库与自动建表 →</a>
       </div>
 
       <div id="chapter-footer"></div>

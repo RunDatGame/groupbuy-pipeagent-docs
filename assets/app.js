@@ -503,13 +503,144 @@
       });
     }
 
+    function escHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function detectLang(pre, headText) {
+      const explicit = pre.getAttribute('data-lang');
+      if (explicit) return explicit.toLowerCase();
+      const h = (headText || '').toLowerCase();
+      if (h.includes('.java')) return 'java';
+      if (h.includes('pom.xml') || h.includes('.xml')) return 'xml';
+      if (h.includes('.yml') || h.includes('.yaml')) return 'yaml';
+      if (h.includes('.sql')) return 'sql';
+      if (h.includes('powershell') || h.includes('bash') || h.includes('shell') || h.includes('curl')) return 'bash';
+      const raw = pre.textContent.trim();
+      if (raw.startsWith('<')) return 'xml';
+      if (/^(SELECT|CREATE|UNIQUE|ALTER|--)/i.test(raw)) return 'sql';
+      if (/^(package |import |public |@|private )/.test(raw)) return 'java';
+      if (/^[a-zA-Z0-9_-]+:\s*(\n|$)/.test(raw)) return 'yaml';
+      return 'plain';
+    }
+
+    function hlLine(line, lang, state) {
+      if (lang === 'java') {
+        if (state.inBlock) {
+          const endIdx = line.indexOf('*/');
+          if (endIdx === -1) return '<span class="hl-cmt">' + escHtml(line) + '</span>';
+          state.inBlock = false;
+          return '<span class="hl-cmt">' + escHtml(line.slice(0, endIdx + 2)) + '</span>' + hlLine(line.slice(endIdx + 2), lang, state);
+        }
+        const re = /(\/\*[\s\S]*?\*\/|\/\*.*$|\/\/.*$|"(?:\\.|[^"\\])*"|@[A-Za-z_]\w*|\b(?:package|import|public|private|protected|class|interface|enum|record|extends|implements|static|final|void|return|new|try|catch|finally|throw|throws|if|else|for|while|switch|case|default|boolean|int|long|char|byte|double|float|this|super|null|true|false|synchronized)\b|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?[lLfFdD]?)\b|\b[A-Z][A-Za-z0-9_]*\b)/g;
+        let out = '', last = 0, m;
+        while ((m = re.exec(line)) !== null) {
+          out += escHtml(line.slice(last, m.index));
+          const tok = m[0];
+          if (tok.startsWith('/*') && !tok.endsWith('*/')) {
+            state.inBlock = true;
+            out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
+          } else if (tok.startsWith('//') || tok.startsWith('/*')) {
+            out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
+          } else if (tok.startsWith('"')) {
+            out += '<span class="hl-str">' + escHtml(tok) + '</span>';
+          } else if (tok.startsWith('@')) {
+            out += '<span class="hl-ann">' + escHtml(tok) + '</span>';
+          } else if (/^(?:0x|\d)/.test(tok)) {
+            out += '<span class="hl-num">' + escHtml(tok) + '</span>';
+          } else if (/^[A-Z]/.test(tok)) {
+            out += '<span class="hl-type">' + escHtml(tok) + '</span>';
+          } else {
+            out += '<span class="hl-kw">' + escHtml(tok) + '</span>';
+          }
+          last = re.lastIndex;
+        }
+        return out + escHtml(line.slice(last));
+      }
+      if (lang === 'xml') {
+        const re = /(<!--[\s\S]*?-->|<\/?[A-Za-z_][\w:.-]*|\/?>|"[^"]*")/g;
+        let out = '', last = 0, m;
+        while ((m = re.exec(line)) !== null) {
+          out += escHtml(line.slice(last, m.index));
+          const tok = m[0];
+          if (tok.startsWith('<!--')) out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
+          else if (tok.startsWith('"')) out += '<span class="hl-str">' + escHtml(tok) + '</span>';
+          else if (tok.startsWith('<')) out += '<span class="hl-tag">' + escHtml(tok) + '</span>';
+          else out += '<span class="hl-tag">' + escHtml(tok) + '</span>';
+          last = re.lastIndex;
+        }
+        return out + escHtml(line.slice(last));
+      }
+      if (lang === 'yaml') {
+        const cIdx = line.indexOf('#');
+        const mainPart = cIdx >= 0 ? line.slice(0, cIdx) : line;
+        const cmtPart = cIdx >= 0 ? '<span class="hl-cmt">' + escHtml(line.slice(cIdx)) + '</span>' : '';
+        const km = mainPart.match(/^(\s*-?\s*)([A-Za-z0-9_.-]+)(:)(.*)$/);
+        if (km) {
+          const vre = /("[^"]*"|'[^']*'|\$\{[^}]+\}|\b(?:true|false|null|\d+)\b)/g;
+          let vout = '', vlast = 0, vm;
+          while ((vm = vre.exec(km[4])) !== null) {
+            vout += escHtml(km[4].slice(vlast, vm.index));
+            const t = vm[0];
+            if (t.startsWith('"') || t.startsWith("'")) vout += '<span class="hl-str">' + escHtml(t) + '</span>';
+            else if (t.startsWith('${')) vout += '<span class="hl-ann">' + escHtml(t) + '</span>';
+            else vout += '<span class="hl-num">' + escHtml(t) + '</span>';
+            vlast = vre.lastIndex;
+          }
+          vout += escHtml(km[4].slice(vlast));
+          return escHtml(km[1]) + '<span class="hl-key">' + escHtml(km[2]) + '</span>' + escHtml(km[3]) + vout + cmtPart;
+        }
+        return escHtml(mainPart) + cmtPart;
+      }
+      if (lang === 'sql') {
+        const re = /(--.*$|'[^']*'|\b(?:CREATE|TABLE|PRIMARY|KEY|UNIQUE|NOT|NULL|DEFAULT|CURRENT_TIMESTAMP|BIGINT|VARCHAR|DATETIME|INT|DECIMAL|TINYINT|SELECT|FROM|WHERE|INSERT|INTO|UPDATE|SET|DELETE|AND|OR|IN|USE|SHOW|TABLES|INDEX|ENGINE|COMMENT|AUTO_INCREMENT)\b|\b\d+\b)/gi;
+        let out = '', last = 0, m;
+        while ((m = re.exec(line)) !== null) {
+          out += escHtml(line.slice(last, m.index));
+          const tok = m[0];
+          if (tok.startsWith('--')) out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
+          else if (tok.startsWith("'")) out += '<span class="hl-str">' + escHtml(tok) + '</span>';
+          else if (/^\d+$/.test(tok)) out += '<span class="hl-num">' + escHtml(tok) + '</span>';
+          else out += '<span class="hl-kw">' + escHtml(tok) + '</span>';
+          last = re.lastIndex;
+        }
+        return out + escHtml(line.slice(last));
+      }
+      if (lang === 'bash') {
+        const re = /(#.*$|"[^"]*"|'[^']*'|\$[A-Za-z0-9_:]+|\.\\mvnw\.cmd|\b(?:java|mvn|docker|curl|git|echo|grep|exec)\b)/g;
+        let out = '', last = 0, m;
+        while ((m = re.exec(line)) !== null) {
+          out += escHtml(line.slice(last, m.index));
+          const tok = m[0];
+          if (tok.startsWith('#')) out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
+          else if (tok.startsWith('"') || tok.startsWith("'")) out += '<span class="hl-str">' + escHtml(tok) + '</span>';
+          else if (tok.startsWith('$')) out += '<span class="hl-ann">' + escHtml(tok) + '</span>';
+          else out += '<span class="hl-kw">' + escHtml(tok) + '</span>';
+          last = re.lastIndex;
+        }
+        return out + escHtml(line.slice(last));
+      }
+      return escHtml(line);
+    }
+
     document.querySelectorAll('.code-wrap').forEach(wrap => {
       const btn = wrap.querySelector('.copy-btn');
       const code = wrap.querySelector('pre');
-      if (!btn || !code) return;
+      const headSpan = wrap.querySelector('.code-head span');
+      if (!code) return;
+      const raw = code.textContent.replace(/\r\n/g, '\n').replace(/\n+$/, '');
+      code.dataset.rawCode = raw;
+      const lang = detectLang(code, headSpan ? headSpan.textContent : '');
+      const state = { inBlock: false };
+      const htmlLines = raw.split('\n').map((ln, idx) =>
+        `<span class="code-line"><span class="line-no">${idx + 1}</span><span class="line-code">${hlLine(ln, lang, state)}</span></span>`
+      ).join('');
+      code.innerHTML = htmlLines;
+      code.classList.add('hl-ready');
+      if (!btn) return;
       btn.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(code.innerText);
+          await navigator.clipboard.writeText(code.dataset.rawCode || code.innerText);
           btn.textContent = '已复制 ✓';
           setTimeout(() => (btn.textContent = '复制代码'), 1600);
         } catch {

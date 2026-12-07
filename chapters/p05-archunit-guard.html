@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 05 课 · 给代码装上“防乱写警报”：手把手写 ArchUnit 架构测试 | 实战教学博客</title>
+  <title>第 05 课 · 给代码装上“防乱写警报”：ArchUnit 架构测试与字节码 / 测试策略八股 | 实战教学博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -18,37 +18,46 @@
       <div class="article-hero">
         <div class="tag-row">
           <span class="pill purple">第 05 课 · 架构防腐蚀实战</span>
-          <span class="pill">Stage 1 · ArchUnit 单元测试</span>
+          <span class="pill">Stage 1 · ArchUnit 自动化守卫</span>
         </div>
-        <h1>第 05 课 · 给代码装上“防乱写警报”：手把手写 ArchUnit 架构测试</h1>
+        <h1>第 05 课 · 给代码装上“防乱写警报”：手把手写 ArchUnit 架构守卫测试</h1>
         <p class="lead">
-          第 01 课我们定下了规矩：核心业务层（<code>domain</code>）不准碰数据库代码和 Web 代码，基础设施层不准反向调用控制器。但如果只靠口头约定，项目写到第 3 周赶进度时，很容易顺手写乱。这一课我们用 10 分钟给项目装一套自动检查脚本——谁敢乱写跨层引用，运行测试立刻亮红灯！
+          几乎每个团队都遇到过同一个魔咒：项目立项时架构图画得漂漂亮亮，可上线两个月一赶需求，有人图省事在 <code>domain</code> 里直接引了 MyBatis 注解，有人在 <code>infrastructure</code> 里反手调用了 <code>Controller</code> 里的工具类，靠人工 Code Review 根本拦不住。这一课我们花 10 分钟给项目装一套 <strong>ArchUnit 自动化警报测试</strong>——只要有人破坏分层规矩，跑单测当场红灯报错！顺带拿下 Java 字节码静态分析与“为什么禁用 H2 内存库”的高频面试八股。
         </p>
+        <div class="meta-bar">
+          <span>⏱️ 实操约 12 分钟</span>
+          <span>📊 难度：新手友好</span>
+          <span>🏷️ 本课八股：ASM 字节码分析 · SOLID 开闭与单一职责 · 为什么禁 H2 用 Testcontainers</span>
+        </div>
       </div>
 
       <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 本课学习与实操目标</div>
+        <div class="lesson-goal-title">🎯 本课操作与知识目标</div>
         <ul>
-          <li>用大白话搞懂什么是 <code>ArchUnit</code>，它和普通单元测试有什么区别。</li>
-          <li>在 <code>group-buy-app</code> 测试目录写好 <code>ArchitectureTest.java</code> 的 7 条守护规则。</li>
-          <li>跑通一次全绿测试，并亲手做一次“故意违规实验”，亲眼看它如何揪出乱写的代码。</li>
+          <li>用大白话搞懂 ArchUnit 不启动 Spring 就能抓出架构违规的底层原理。</li>
+          <li>在 <code>group-buy-app</code> 写出 <code>ArchitectureTest.java</code> 的 7 条铁律。</li>
+          <li>跑通全绿测试，并亲手做一个 30 秒“故意违规实验”，亲眼看它如何精准报警。</li>
+          <li>掌握 3 道高质量工程架构八股题，面试聊起代码治理立刻拉开差距。</li>
         </ul>
       </div>
 
+      <h2>一、动手前先懂原理：ArchUnit 怎么做到 1 秒抓出跨层违规？</h2>
       <div class="term-box">
-        <strong>💡 新手名词解释：什么是 ArchUnit？</strong><br>
-        普通单元测试测的是“<code>1 + 1</code> 等不等于 <code>2</code>”；而 <strong>ArchUnit 测的是“你的代码结构写得规不规范”</strong>。它直接扫描编译出来的 <code>.class</code> 文件，检查 A 包里的类有没有偷偷 <code>import</code> 了不该引用的 B 包。只要发现违规，单元测试直接报错失败，就像给代码装了一个全自动巡检员。
+        <strong>💡 小林式大白话：ArchUnit 就像代码的“安检 X 光机”</strong><br>
+        普通单元测试需要把类 <code>new</code> 出来跑业务方法；而 ArchUnit 根本不需要运行你的业务代码！它底层用 <strong>ASM 字节码库</strong>直接读取 <code>target/classes</code> 里编译好的 <code>.class</code> 文件，把每个类的常量池、字段类型、方法入参和调用目标全部扫一遍，拼出一张完整的依赖关系图。只要发现 <code>domain</code> 包里哪怕有一行代码引用了 <code>com.baomidou</code> 或 <code>com.fasterxml.jackson</code>，立刻精准报出违规类名、方法名和行号！
       </div>
+
+      <h2>二、保姆级 4 步实操：写下 7 条防越界规则并做违规实验</h2>
 
       <div class="step-head">
         <span class="step-num">Step 1</span>
-        <h3>确认测试依赖已引入</h3>
+        <h3>确认测试依赖 <code>archunit-junit5</code> 已配置</h3>
       </div>
-      <p>打开 <code>group-buy-app/pom.xml</code>，确认里面已经引入了 <code>archunit-junit5</code>（版本号由第 02 课的父 POM 统一锁定为 <code>1.3.0</code>，且 <code>scope</code> 是 <code>test</code>，打包上线时不会把测试库带进生产程序）：</p>
+      <p>打开 <code>group-buy-app/pom.xml</code>，确认测试范围内已引入 ArchUnit（版本号由第 02 课父 POM 锁定为 <code>1.3.0</code>）：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-app/pom.xml（ArchUnit 测试依赖）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>&lt;dependency&gt;
+        <div class="code-head"><span>group-buy-app/pom.xml（仅测试期有效，不打入生产包）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml">&lt;dependency&gt;
     &lt;groupId&gt;com.tngtech.archunit&lt;/groupId&gt;
     &lt;artifactId&gt;archunit-junit5&lt;/artifactId&gt;
     &lt;scope&gt;test&lt;/scope&gt;
@@ -57,44 +66,42 @@
 
       <div class="step-head">
         <span class="step-num">Step 2</span>
-        <h3>先看懂我们要写哪 7 条“防乱写规则”</h3>
+        <h3>先把 7 条规则翻译成 7 句大白话</h3>
       </div>
-      <p>在写代码之前，先用人话把 7 条规则对应清楚，你会发现它们全部和第 01 课的餐馆分工一一吻合：</p>
-
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>规则编号</th>
-              <th>被检查的包</th>
-              <th>大白话规定（绝对不允许做什么）</th>
+              <th>盯防的包</th>
+              <th>铁律内容（谁也不准碰的红线）</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td>规则 1</td>
-              <td><code>types</code>（公共包）</td>
-              <td>最底层谁都不认识，不准反向依赖上面任何业务或框架包。</td>
+              <td><code>..groupbuy.types..</code></td>
+              <td>最底层公共包，不准反向依赖上面 5 个业务或适配包中的任何一个。</td>
             </tr>
             <tr>
               <td>规则 2</td>
-              <td><code>api</code>（接口契约）</td>
-              <td>只定义入参出参，不准依赖 <code>domain</code>、<code>infrastructure</code>、<code>trigger</code>。</td>
+              <td><code>..groupbuy.api..</code></td>
+              <td>接口契约包，不准依赖 <code>domain</code>、<code>infrastructure</code>、<code>trigger</code>。</td>
             </tr>
             <tr>
               <td>规则 3 &amp; 4</td>
-              <td><code>application</code>（编排层）</td>
-              <td>不准依赖外层的 <code>infrastructure</code> 和 <code>trigger</code>；也不准直接出现 Web、MyBatis、Redis、MQ、Jackson 具体类。</td>
+              <td><code>..groupbuy.application..</code></td>
+              <td>不准依赖外层（<code>infrastructure / trigger</code>），也不准直接出现 Servlet/Web/MyBatis/JDBC/AMQP/Redisson/Jackson 具体类。</td>
             </tr>
             <tr>
               <td>规则 5 &amp; 6</td>
-              <td><code>domain</code>（核心业务层）</td>
-              <td>保持 100% 纯净！不准依赖外层任何模块，也不准出现 Web、MyBatis、JDBC、Redis、MQ、Jackson 具体类。</td>
+              <td><code>..groupbuy.domain..</code></td>
+              <td>业务心脏 100% 净土：不准依赖外层任何包，也不准出现上述全部底层技术框架黑名单类。</td>
             </tr>
             <tr>
               <td>规则 7</td>
-              <td><code>infrastructure</code>（实现层）</td>
-              <td>负责读写数据库，绝对不准反向去调 <code>trigger</code> 里的 Controller。</td>
+              <td><code>..groupbuy.infrastructure..</code></td>
+              <td>技术实现层严禁反向调用 <code>trigger</code>（比如在 DAO 里偷调 Controller 工具方法）。</td>
             </tr>
           </tbody>
         </table>
@@ -102,13 +109,13 @@
 
       <div class="step-head">
         <span class="step-num">Step 3</span>
-        <h3>新建 <code>ArchitectureTest.java</code> 写入 7 条规则</h3>
+        <h3>编写 <code>ArchitectureTest.java</code></h3>
       </div>
-      <p>在 <code>group-buy-app/src/test/java/com/fanjingzhi/groupbuy/</code> 目录下新建 <code>ArchitectureTest.java</code>，写入下面代码：</p>
+      <p>在 <code>group-buy-app/src/test/java/com/fanjingzhi/groupbuy/ArchitectureTest.java</code> 写入下面代码：</p>
 
       <div class="code-wrap">
         <div class="code-head"><span>group-buy-app/src/test/.../ArchitectureTest.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>package com.fanjingzhi.groupbuy;
+        <pre data-lang="java">package com.fanjingzhi.groupbuy;
 
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -123,7 +130,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 )
 public class ArchitectureTest {
 
-    // domain 和 application 绝对禁止直接引用的技术框架黑名单
+    // domain 与 application 绝不允许直接引用的技术框架黑名单
     private static final String[] TECH_BLACKLIST = {
             "jakarta.servlet..", "org.springframework.web..",
             "org.apache.ibatis..", "org.springframework.jdbc..",
@@ -175,35 +182,78 @@ public class ArchitectureTest {
       <div class="anno-list">
         <div class="anno-title">代码逐行解释</div>
         <div class="anno-item">
-          <span class="anno-badge">DoNotIncludeTests</span>
-          <div class="anno-body"><strong>为什么忽略测试代码？</strong> 只扫描 <code>src/main</code> 里的正式业务代码，不扫描 <code>src/test</code> 里的测试工具类，避免测试辅助代码误触警报。</div>
+          <span class="anno-badge">为什么连 Jackson 也禁？</span>
+          <div class="anno-body">如果在核心业务实体上挂满 <code>@JsonProperty</code> 或手动调 <code>ObjectMapper</code>，以后外部渠道要求改一个 JSON 字段名，你就得被迫改核心业务代码！JSON 转换永远应该隔离在 <code>trigger</code> 入口或 <code>infrastructure</code> 适配层。</div>
         </div>
         <div class="anno-item">
-          <span class="anno-badge">包名里的两点 ..</span>
-          <div class="anno-body"><code>"..groupbuy.domain.."</code> 里的两个点是通配符，表示匹配 <code>groupbuy.domain</code> 以及它下面所有子包里的每一个类。</div>
+          <span class="anno-badge">DoNotIncludeTests</span>
+          <div class="anno-body">只检查 <code>src/main</code> 里的正式代码，放行 <code>src/test</code> 里的测试夹具代码，避免误报。</div>
         </div>
       </div>
 
       <div class="step-head">
         <span class="step-num">Step 4</span>
-        <h3>运行测试 + 亲手做一次“故意违规实验”</h3>
+        <h3>运行单测 + 亲手做一次“故意违规实验”</h3>
       </div>
-      <p>在根目录终端输入下面命令运行全部单元测试：</p>
+      <p>在根目录终端执行单元测试命令：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell · 运行架构守卫测试</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>.\mvnw.cmd -o test</pre>
+        <div class="code-head"><span>PowerShell · 执行 ArchUnit 架构测试</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash">.\mvnw.cmd -o test</pre>
       </div>
 
       <div class="verify-box">
-        <div class="verify-title">🎯 本步验证：看到 7 条规则全部 PASS</div>
-        终端会显示 <code>ArchitectureTest — Tests run: 7, Failures: 0, Errors: 0</code>，说明当前 7 个模块的代码边界干干净净。<br>
-        <strong>强烈建议你做个 30 秒小实验</strong>：故意去 <code>groupbuy-infrastructure</code> 里随便建个类引入一下 <code>SystemController</code>，再跑一遍 <code>.\mvnw.cmd -o test</code>，你会立刻看到控制台标红打印出违规的类名和行号！删掉那行测试代码后再跑一次，重新恢复全绿。
+        <div class="verify-title">🎯 本步验收与 30 秒违规实验</div>
+        1. 正常情况下看到 <code>ArchitectureTest — Tests run: 7, Failures: 0</code> 全绿通过。<br>
+        2. <strong>亲自验证它真的管用</strong>：去 <code>groupbuy-infrastructure</code> 随便建个临时类引用一下 <code>SystemController</code>，再敲一遍 <code>.\mvnw.cmd -o test</code>——终端会立刻爆红并精准打印出违规的规则名 <code>infrastructure_should_not_depend_on_trigger</code> 与具体行号！实验完把临时类删掉再跑回全绿。
       </div>
 
-      <div class="callout tip">
-        <div class="callout-title">✅ 第 05 课完成！纯 Java 骨架部分全部验收完毕</div>
-        到这里，我们零数据库的 7 模块项目骨架、第一个接口、请求追踪、异常处理与自动防乱写守卫已经全部搞定。接下来进入外部环境搭建：<a href="p06-docker-middleware.html">前往第 06 课：用 Docker 一键拉起本地 7 个中间件服务 →</a>
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 本课知识点梳理 &amp; 大厂高频八股</h2>
+          <a class="wiki-pill" href="05b-design-patterns.html">深度阅读：技术百科 · 设计模式与 SOLID 原则 →</a>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试高频：Java 编译后的 <code>.class</code> 文件里存了什么？ArchUnit 为什么不跑代码就能检查依赖？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>每个 <code>.class</code> 字节码文件里都有一张<strong>常量池（Constant Pool）</strong>，里面以符号引用的形式完整记录了这个类用到的所有父类、接口、字段描述符、方法签名以及调用到的外部类名。ArchUnit 底层通过 <strong>ASM 字节码读取器</strong>直接解析常量池与字节码指令（如 <code>invokevirtual</code> / <code>getfield</code>），无需加载运行业务对象就能 100% 还原类间依赖图，所以既快又准。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试高频：为什么很多规范团队禁止用 H2 内存数据库跑集成测试，而改用 Testcontainers？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>H2 只是“语法模仿”，底层引擎完全不同</strong>：H2 没有 InnoDB 的行锁、间隙锁（Gap Lock）、死锁检测，对 <code>ON DUPLICATE KEY UPDATE</code> 返回的影响行数、<code>utf8mb4_0900_ai_ci</code> 排序以及部分 MySQL 8.0 JSON 函数行为都有细微差异，极易出现“测试全绿，上线死锁或并发穿透”的假象。</li>
+              <li><strong>我们的分层测试方案</strong>：纯内存逻辑与架构守卫放在 <code>*Test</code>（Surefire 秒级执行），涉及真实 SQL 锁与并发互斥的测试放在 <code>*IT</code>（Failsafe + Testcontainers 自动拉起真 MySQL 8.0 容器），开发效率与线上真实性两手都硬。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试高频：你在项目里是怎么把 SOLID 设计原则真正落地的？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>单一职责（SRP）</strong>：Controller 只做 HTTP 接参、<code>QryExe/CmdExe</code> 只做流程与事务编排、<code>domain</code> 只做核心业务算账。</li>
+              <li><strong>依赖倒置（DIP）</strong>：<code>domain</code> 定义 Port 接口，<code>infrastructure</code> 实现它，用 <strong>Maven 依赖剪裁 + ArchUnit 7 条规则</strong>构成“编译期 + 测试期”双保险，把架构原则固化进 CI 门禁而不是停留在文档里。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="checklist-box">
+        <div class="checklist-title">📝 本课自测清单</div>
+        <ul>
+          <li>☐ 我已经跑通 <code>ArchitectureTest</code> 7 条规则，并亲手做了违规红灯实验。</li>
+          <li>☐ 我能解释为什么 <code>domain</code> 连 Jackson 的 <code>ObjectMapper</code> 都要禁止引入。</li>
+          <li>☐ 我能向面试官说清为什么不拿 H2 内存库假装 MySQL 做并发测试。</li>
+        </ul>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🚀 纯 Java 骨架彻底毕业！下一课启动全部 7 个中间件容器</div>
+        代码骨架和自动防越界警报已经全部就位。下一课我们用 Docker Compose 一条命令拉起 MySQL、Redis、RabbitMQ、Nacos、XXL-JOB、Prometheus 和 Grafana，并掌握 Docker 底层隔离与 Redis 持久化八股：<a href="p06-docker-middleware.html">前往第 06 课：用 Docker 一键拉起 7 个本地服务 →</a>
       </div>
 
       <div id="chapter-footer"></div>
