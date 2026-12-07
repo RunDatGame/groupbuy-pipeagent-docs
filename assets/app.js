@@ -1,11 +1,12 @@
 (function () {
   window.COURSE_STAGES = [
-    { id: 'all', name: '全部 22 大专题' },
-    { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）' },
-    { id: 's1', name: '阶段一：Java 核心与 JVM' },
-    { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式' },
-    { id: 's3', name: '阶段三：数据库与核心中间件' },
-    { id: 's4', name: '阶段四：AI、商业架构、Git 与系统设计' }
+    { id: 'all', name: '全部 25 篇', track: 'all' },
+    { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）', track: 'wiki' },
+    { id: 's1', name: '阶段一：Java 核心与 JVM', track: 'wiki' },
+    { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式', track: 'wiki' },
+    { id: 's3', name: '阶段三：数据库与核心中间件', track: 'wiki' },
+    { id: 's4', name: '阶段四：AI、商业架构、Git 与系统设计', track: 'wiki' },
+    { id: 'p1', name: '🚀 专栏 Stage 1：立项、7模块DDD骨架与DB基建', track: 'devlog' }
   ];
 
   window.COURSE_CHAPTERS = [
@@ -281,6 +282,44 @@
       desc: '4 步系统设计模板、高并发秒杀 5 层架构、15m 关单 4 方案对比、Base62 短链接完整代码与幂等 6 防线，以及可直接对镜口述的双项目 STAR 讲稿与 6 轮反问攻防脚本！',
       projectTag: '校招二三面决胜：场景设计 + 双项目深度口述讲稿',
       keywords: '系统设计 秒杀 热点拆分 延迟关单 时间轮 短链接 base62 301 302 幂等 面试 讲稿 star 压测'
+    },
+
+    // ============ 独立连载专栏：团购平台从 0 到 1 开发全纪实 ============
+    {
+      id: 'p00-roadmap',
+      stage: 'p1',
+      file: 'p00-roadmap-architecture.html',
+      num: '连载00',
+      badge: '专栏 · 总序与路线图',
+      badgeClass: 'purple',
+      title: '开篇总序：《餐饮团购与清结算平台》从 0 到 1 六阶段开发路线与工程铁律',
+      desc: '为什么不做三层大泥球？展示项目从 M1 空仓建库到 v3.1 双对账的完整 6 阶段演进地图、7 模块依赖倒置结构图及 Day1 立下的 5 条工程习惯！',
+      projectTag: '独立连载 · Stage 1：从头构建全过程第一站',
+      keywords: '连载 从0到1 路线图 7模块 ddd archunit 虚拟线程 record fillinstacktrace testcontainers'
+    },
+    {
+      id: 'p01-scaffold',
+      stage: 'p1',
+      file: 'p01-m1-scaffold-archunit.html',
+      num: '连载01',
+      badge: '专栏 · Stage 1 (M1)',
+      badgeClass: 'purple',
+      title: '从 0 创建 7 模块 Maven 工程：BOM 版本锁、全局基类与 ArchUnit 铁律',
+      desc: '不连库零依赖先跑通：根 pom.xml BOM、types 四件套（Response/ResponseCode/AppException/Logs SEC-10 清洗）、TraceIdFilter/404 避坑与 7 条 ArchUnit 完整源码！',
+      projectTag: '独立连载 · Stage 1：M1 骨架建仓真实逐行源码',
+      keywords: 'maven bom pom 7模块 types response appexception logs traceidfilter globalexceptionhandler archunit systemcontroller'
+    },
+    {
+      id: 'p02-infra-db',
+      stage: 'p1',
+      file: 'p02-infra-docker-flyway.html',
+      num: '连载02',
+      badge: '专栏 · Stage 1 基建',
+      badgeClass: 'purple',
+      title: '基建落盘：Docker 端口防冲突编排、配置调优与业务库表从 0 设计（V1）',
+      desc: 'MySQL(13307)/Redis(16380)/RabbitMQ(5673)/Nacos(8858)/XXL-JOB(8086) 端口避撞与无 curl 探活技巧；yml 5 处踩坑调优；V1 四大域 15 张表设计与 V2~V9 演化！',
+      projectTag: '独立连载 · Stage 1：Docker Compose + application.yml + V1 SQL',
+      keywords: 'docker compose 端口冲突 nacos3 xxl-job healthcheck hikaricp redisson application.yml v1 sql participation_guard outbox'
     }
   ];
 
@@ -321,25 +360,34 @@
     const isChapter = !!document.body.getAttribute('data-chapter');
     const homeHref = isChapter ? '../index.html' : 'index.html';
     const topbar = document.getElementById('site-topbar');
+    const curObj = window.COURSE_CHAPTERS.find(c => c.id === curId);
+    const curTrack = curObj ? (curObj.stage.startsWith('p') ? 'devlog' : 'wiki') : 'wiki';
+
     if (topbar) {
       topbar.className = 'topbar';
+      const backUrl = isChapter && curTrack === 'devlog' ? '../index.html?track=devlog' : homeHref;
+      const backLabel = isChapter && curTrack === 'devlog' ? '🚀 返回连载专栏总览' : '🏠 返回总览';
       topbar.innerHTML = `
         <a class="brand" href="${homeHref}">
           <span class="brand-logo">学</span>
-          <span>Java 全栈与 AI 面试百科</span>
+          <span>Java 全栈百科 &amp; 项目实战连载</span>
         </a>
         <div class="topbar-actions">
-          ${isChapter ? `<a class="btn" href="${homeHref}">🏠 返回 5 阶段总览</a>` : ''}
+          ${isChapter ? `<a class="btn" href="${backUrl}">${backLabel}</a>` : ''}
           <button class="btn" id="theme-toggle" type="button" onclick="toggleTheme()">🌙 夜间模式</button>
         </div>
       `;
     }
 
     const sidebar = document.getElementById('site-sidebar');
-    const curId = document.body.getAttribute('data-chapter');
     if (sidebar) {
       const stages = window.COURSE_STAGES.filter(s => s.id !== 'all');
-      const groupedHtml = stages.map(st => {
+      // Put current track stages first in sidebar
+      const orderedStages = [
+        ...stages.filter(s => s.track === curTrack),
+        ...stages.filter(s => s.track !== curTrack)
+      ];
+      const groupedHtml = orderedStages.map((st, idx) => {
         const items = window.COURSE_CHAPTERS.filter(c => c.stage === st.id);
         const rows = items.map(ch => {
           const done = localStorage.getItem('study_done_' + ch.id) === '1' ? '✓' : '';
@@ -349,21 +397,25 @@
             <span style="font-size:12px;color:var(--success);font-weight:800;">${done}</span>
           </a>`;
         }).join('');
-        return `<div class="side-title" style="margin-top:14px;">${st.name}</div>${rows}`;
+        const sep = idx > 0 && st.track !== orderedStages[idx - 1].track
+          ? '<hr style="border:none;border-top:1px dashed var(--border);margin:14px 4px;">' : '';
+        return `${sep}<div class="side-title" style="margin-top:14px;">${st.name}</div>${rows}`;
       }).join('');
       sidebar.innerHTML = groupedHtml;
     }
 
     const footer = document.getElementById('chapter-footer');
     if (footer && curId) {
-      const idx = window.COURSE_CHAPTERS.findIndex(c => c.id === curId);
-      const prev = idx > 0 ? window.COURSE_CHAPTERS[idx - 1] : null;
-      const next = idx < window.COURSE_CHAPTERS.length - 1 ? window.COURSE_CHAPTERS[idx + 1] : null;
+      const trackChapters = window.COURSE_CHAPTERS.filter(c => (c.stage.startsWith('p') ? 'devlog' : 'wiki') === curTrack);
+      const idx = trackChapters.findIndex(c => c.id === curId);
+      const prev = idx > 0 ? trackChapters[idx - 1] : null;
+      const next = idx < trackChapters.length - 1 ? trackChapters[idx + 1] : null;
+      const backHome = curTrack === 'devlog' ? '../index.html?track=devlog' : '../index.html';
       footer.className = 'article-footer';
       footer.innerHTML = `
-        <div>${prev ? `<a class="btn" href="${prev.file}">← 上一章：${prev.num}. ${prev.title.split('：')[0]}</a>` : `<a class="btn" href="../index.html">← 返回首页</a>`}</div>
+        <div>${prev ? `<a class="btn" href="${prev.file}">← 上一篇：${prev.num}. ${prev.title.split('：')[0]}</a>` : `<a class="btn" href="${backHome}">← 返回专栏首页</a>`}</div>
         <button id="mark-done-btn" class="btn btn-primary" type="button" onclick="toggleDone('${curId}')">⬜ 标记本专题为已学完</button>
-        <div>${next ? `<a class="btn" href="${next.file}">下一章：${next.num}. ${next.title.split('：')[0]} →</a>` : `<a class="btn" href="../index.html">全部学完 · 回首页 →</a>`}</div>
+        <div>${next ? `<a class="btn" href="${next.file}">下一篇：${next.num}. ${next.title.split('：')[0]} →</a>` : `<a class="btn" href="${backHome}">${curTrack === 'devlog' ? '本阶段更新完毕 · 回专栏 →' : '全部学完 · 回首页 →'}</a>`}</div>
       `;
       renderDoneState(curId);
     }

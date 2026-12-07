@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 01 篇 · Stage 1：从零搭建 7 模块 Maven 骨架、核心基类与 ArchUnit 铁律 | 实战连载专栏</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p01-scaffold">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">🚀 实战连载专栏 · 第 01 篇</span>
+          <span class="pill">Stage 1 (M1) · 从零建仓到一键启动探活</span>
+          <span class="pill green">真实 POM BOM / Response / AppException / TraceIdFilter / ArchUnit</span>
+        </div>
+        <h1>第 01 篇 · 从 0 创建 7 模块 Maven 工程：BOM 锁定、全局基类与 ArchUnit 架构防线</h1>
+        <p class="lead">
+          这一篇我们不连接任何数据库、不起 Docker，把纯正的<strong>可运行 7 模块骨架</strong>亲手搭起来：从根 <code>pom.xml</code> 统一版本锁（BOM）讲起，逐个写出 <code>groupbuy-types</code> 统一信封、分段错误码、无堆栈业务异常、日志防注入清洗工具，贯通 <code>trigger → application → domain</code> 全链路探活，最后写下 <strong>7 条可执行 ArchUnit 单元测试</strong>——违反分层规则编译直接红灯报错！
+        </p>
+      </div>
+
+      <h2>一、第一步：建立空仓与根 <code>pom.xml</code> 统一依赖锁（BOM）</h2>
+      <p>在本地新建项目根目录 <code>group-buy-platform</code>，下面规划 7 个子目录：<code>groupbuy-types</code>、<code>groupbuy-api</code>、<code>groupbuy-domain</code>、<code>groupbuy-application</code>、<code>groupbuy-infrastructure</code>、<code>groupbuy-trigger</code>、<code>group-buy-app</code>。</p>
+      <p><strong>为什么根 <code>pom.xml</code> 用 <code>&lt;dependencyManagement&gt;</code> 而不是直接在根里写 <code>&lt;dependencies&gt;</code>？</strong><br>
+      因为如果根 POM 用 <code>&lt;dependencies&gt;</code> 全局乱引入 MyBatis 和 Spring Web，那底层的 <code>domain</code> 模块被迫全部吃进去，分层就形同虚设了！正确做法是<strong>根 POM 只通过 <code>&lt;dependencyManagement&gt;</code> 锁死全部第三方版本号（避免各子模块版本打架），具体哪个模块需要什么才在自己小 POM 里按需领用</strong>；同时挂上 <code>maven-failsafe-plugin</code>，把秒级单元测试（<code>mvn test</code>）和重量级真容器集成测试 <code>*IT</code>（<code>mvn verify</code>）彻底分开！</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>根 pom.xml 核心版本矩阵 &amp; 测试插件切分</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>&lt;parent&gt;
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-starter-parent&lt;/artifactId&gt;
+    &lt;version&gt;3.5.16&lt;/version&gt;
+&lt;/parent&gt;
+
+&lt;modules&gt;
+    &lt;module&gt;groupbuy-types&lt;/module&gt;
+    &lt;module&gt;groupbuy-api&lt;/module&gt;
+    &lt;module&gt;groupbuy-domain&lt;/module&gt;
+    &lt;module&gt;groupbuy-application&lt;/module&gt;
+    &lt;module&gt;groupbuy-infrastructure&lt;/module&gt;
+    &lt;module&gt;groupbuy-trigger&lt;/module&gt;
+    &lt;module&gt;group-buy-app&lt;/module&gt;
+&lt;/modules&gt;
+
+&lt;properties&gt;
+    &lt;java.version&gt;21&lt;/java.version&gt;
+    &lt;spring-cloud.version&gt;2025.0.3&lt;/spring-cloud.version&gt;
+    &lt;spring-cloud-alibaba.version&gt;2025.0.0.0&lt;/spring-cloud-alibaba.version&gt;
+    &lt;mybatis-plus.version&gt;3.5.17&lt;/mybatis-plus.version&gt;
+    &lt;aviator.version&gt;5.4.3&lt;/aviator.version&gt;
+    &lt;redisson.version&gt;3.52.0&lt;/redisson.version&gt;
+    &lt;archunit.version&gt;1.3.0&lt;/archunit.version&gt;
+    &lt;jjwt.version&gt;0.12.6&lt;/jjwt.version&gt;
+&lt;/properties&gt;
+
+&lt;!-- 构建插件配置：maven-compiler-plugin 开 -parameters；failsafe 专门跑 *IT 集成测试 --&gt;</pre>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>对比：groupbuy-domain/pom.xml（故意极度克制，只引 api 和 spring-context！）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>&lt;dependencies&gt;
+    &lt;dependency&gt;&lt;groupId&gt;com.fanjingzhi.groupbuy&lt;/groupId&gt;&lt;artifactId&gt;groupbuy-api&lt;/artifactId&gt;&lt;/dependency&gt;
+    &lt;!-- 仅允许用 @Service/@Value，物理层面禁止出现 Web / MyBatis / Redis / MQ！ --&gt;
+    &lt;dependency&gt;&lt;groupId&gt;org.springframework&lt;/groupId&gt;&lt;artifactId&gt;spring-context&lt;/artifactId&gt;&lt;/dependency&gt;
+    &lt;dependency&gt;&lt;groupId&gt;org.slf4j&lt;/groupId&gt;&lt;artifactId&gt;slf4j-api&lt;/artifactId&gt;&lt;/dependency&gt;
+&lt;/dependencies&gt;</pre>
+      </div>
+
+      <h2>二、第二步：编写最底层 <code>groupbuy-types</code> 公共四件套</h2>
+      <p>任何业务项目动工前，先把全站共用的<strong>统一返回体 <code>Response&lt;T&gt;</code>、分段错误码 <code>ResponseCode</code>、高性能业务异常 <code>AppException</code> 与日志防注入清洗 <code>Logs</code></strong> 写稳。注意看下面源码里的每一处“大白话注释”，全是实战踩坑总结出来的细节：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types：Response.java + ResponseCode.java（分段约定）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. Response.java — 使用 Java 21 record：天然不可变、零 Lombok 样板代码！
+package com.fanjingzhi.groupbuy.types.response;
+
+import com.fanjingzhi.groupbuy.types.enums.ResponseCode;
+
+public record Response&lt;T&gt;(String code, String info, T data) {
+    public static &lt;T&gt; Response&lt;T&gt; success() {
+        return new Response&lt;&gt;(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(), null);
+    }
+    public static &lt;T&gt; Response&lt;T&gt; success(T data) {
+        return new Response&lt;&gt;(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(), data);
+    }
+    public static &lt;T&gt; Response&lt;T&gt; fail(ResponseCode rc) {
+        return new Response&lt;&gt;(rc.getCode(), rc.getInfo(), null);
+    }
+    public static &lt;T&gt; Response&lt;T&gt; fail(String code, String info) {
+        return new Response&lt;&gt;(code, info, null);
+    }
+    public boolean isSuccess() { return ResponseCode.SUCCESS.getCode().equals(code); }
+}
+
+// 2. ResponseCode.java — 按业务域严格分段，前后端联调一眼定位出错层级！
+// 0000 成功 | 1xxx 参数 | 2xxx 活动规则 | 3xxx 交易订单 | 4xxx 权益核销 | 5xxx 鉴权 | 6xxx 门店店员 | 9xxx 系统
+public enum ResponseCode {
+    SUCCESS("0000", "成功"),
+    ILLEGAL_PARAMETER("1001", "参数非法"),
+    STOCK_NOT_ENOUGH("2007", "活动名额不足"),
+    OUT_TRADE_NO_DUPLICATE("3005", "外部交易单号重复"),
+    COUPON_STORE_MISMATCH("4005", "该券不属于当前门店"),
+    UNAUTHORIZED("5001", "未登录或登录已过期"),
+    STAFF_DISABLED("6006", "店员账号已停用"),
+    UN_ERROR("9001", "系统异常，请稍后再试");
+    // ... 其余段位枚举与 getter 略
+}</pre>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>AppException.java（关闭堆栈提升高并发性能）+ Logs.java（SEC-10 日志注入防御）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 3. AppException.java — 非受检业务异常，最核心的性能优化在最后三行！
+package com.fanjingzhi.groupbuy.types.exception;
+
+public class AppException extends RuntimeException {
+    private final String code;
+    private final String info;
+
+    public AppException(ResponseCode rc) { super(rc.getInfo()); this.code = rc.getCode(); this.info = rc.getInfo(); }
+    public AppException(ResponseCode rc, String info) { super(info); this.code = rc.getCode(); this.info = info; }
+    public AppException(String code, String info) { super(info); this.code = code; this.info = info; }
+    public String getCode() { return code; }
+    public String getInfo() { return info; }
+
+    /** 💡 高并发关键优化：库存不足、限购拦截属于“预期内分支”，重写 fillInStackTrace 避免昂贵的 JVM 本地栈抓取！ */
+    @Override
+    public synchronized Throwable fillInStackTrace() {
+        return this;
+    }
+}
+
+// 4. Logs.java — SEC-10 防御：Jackson/SQL 异常 message 会回显恶意用户输入（甚至用 \n 伪造假日志行！）
+package com.fanjingzhi.groupbuy.types.util;
+
+public final class Logs {
+    private static final int MAX_LEN = 200;
+    private Logs() {}
+
+    public static String sanitize(String raw) {
+        if (raw == null) return null;
+        StringBuilder sb = new StringBuilder(raw.length());
+        boolean prevSpace = false;
+        for (int i = 0; i &lt; raw.length() &amp;&amp; sb.length() &lt; MAX_LEN; i++) {
+            char c = raw.charAt(i);
+            char out = (c &lt; 0x20 || c == 0x7F) ? ' ' : c; // 把换行/回车/制表符等控制字符统一洗成空格！
+            if (out == ' ') {
+                if (prevSpace) continue;
+                prevSpace = true;
+            } else { prevSpace = false; }
+            sb.append(out);
+        }
+        if (raw.length() &gt; MAX_LEN) sb.append("...(truncated)");
+        return sb.toString();
+    }
+}</pre>
+      </div>
+
+      <h2>三、第三步：打通 <code>trigger → application → domain</code> 最小垂直切片 + 全链路防护</h2>
+      <p>在写业务功能之前，先写一个极简的 <code>/api/v1/system/ping</code> 与 <code>/info</code> 接口，把整套 COLA 分层命名习惯跑通（写操作叫 <code>XxxCmdExe</code>，只读查询叫 <code>XxxQryExe</code>）：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>打通三层的真实骨架：SystemController → ServiceInfoQryExe → SystemService + 启动入口 Application</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. trigger 层：只做协议适配 + 包装成 Response，绝不直接调用 domain 服务！
+@RestController
+@RequestMapping("/api/v1/system")
+public class SystemController {
+    private final ServiceInfoQryExe serviceInfoQryExe;
+    public SystemController(ServiceInfoQryExe serviceInfoQryExe) { this.serviceInfoQryExe = serviceInfoQryExe; }
+
+    @GetMapping("/ping")
+    public Response&lt;String&gt; ping() { return Response.success("pong"); }
+
+    @GetMapping("/info")
+    public Response&lt;ServiceInfoDTO&gt; info() { return Response.success(serviceInfoQryExe.execute()); }
+}
+
+// 2. application 层：用例编排入口（后续所有写事务 @Transactional 都加在这层的 *CmdExe 上）
+@Component
+public class ServiceInfoQryExe {
+    private final ISystemService systemService;
+    public ServiceInfoQryExe(ISystemService systemService) { this.systemService = systemService; }
+    public ServiceInfoDTO execute() { return systemService.queryServiceInfo(); }
+}
+
+// 3. app 启动壳 Application.java：扫全包 + 开启定时 + 启动即预热 Micrometer 业务指标防止 Grafana 断线
+@EnableScheduling
+@ConfigurationPropertiesScan("com.fanjingzhi.groupbuy.infrastructure.config")
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) { SpringApplication.run(Application.class, args); }
+}</pre>
+      </div>
+
+      <h3>接入层的两大“守门员”：<code>TraceIdFilter</code> 与 <code>GlobalExceptionHandler</code></h3>
+      <div class="code-wrap">
+        <div class="code-head"><span>TraceIdFilter（虚拟线程 MDC 生命周期）+ GlobalExceptionHandler（前后端联调真实避坑）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. TraceIdFilter.java（排最高优先级 @Order(Ordered.HIGHEST_PRECEDENCE)）
+// 每次请求生成 16 位 traceId 塞进 SLF4J MDC 日志上下文，并写回响应头 X-Trace-Id，finally 必清理！
+// ⚠️ 虚拟线程提示：请求同一虚拟线程下 MDC 生效，但业务另开异步线程/MQ 必须显式透传 traceId。
+
+// 2. GlobalExceptionHandler.java（@RestControllerAdvice）三大关键细节：
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+    // ① 预期内业务异常：只记 warn，不打几十行堆栈污染磁盘！
+    @ExceptionHandler(AppException.class)
+    public Response&lt;Void&gt; handleAppException(AppException e) {
+        log.warn("业务异常 code={} info={}", e.getCode(), e.getInfo());
+        return Response.fail(e.getCode(), e.getInfo());
+    }
+
+    // ② 请求体 JSON 畸形：绝不原样日志打印 e.getMessage()，必须先过 Logs.sanitize() 防日志注入！
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public Response&lt;Void&gt; handleNotReadable(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败：{}", Logs.sanitize(e.getMessage()));
+        return Response.fail(ResponseCode.ILLEGAL_PARAMETER.getCode(), "请求体格式错误");
+    }
+
+    // ③ 🌟 前端联调真实踩过的巨坑：静态资源(JS/CSS)找不到 NoResourceFoundException 必须单拎出来返回 HTTP 404！
+    // 若不单独拦，它会落进全局 Exception 兜底返回「HTTP 200 + JSON 错误信封」，浏览器把 JSON 当 JS 执行报错 Unexpected token 掩盖真相！
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Response&lt;Void&gt; handleStaticNotFound(NoResourceFoundException e) {
+        return Response.fail("404", "资源不存在");
+    }
+}</pre>
+      </div>
+
+      <h2>四、第四步：写下“架构安检门”——7 条 ArchUnit 自动化守护测试</h2>
+      <p>团队多人协作或者自己写急眼时，很容易在 <code>domain</code> 或 <code>application</code> 里顺手注入一个 <code>MyBatis Mapper</code> 或 <code>RestTemplate</code>，破坏整洁架构。把规则写进 <code>group-buy-app/src/test/.../ArchitectureTest.java</code>，每次跑 <code>.\mvnw.cmd test</code> 自动帮我们守住 7 条依赖底线：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/src/test/java/com/fanjingzhi/groupbuy/ArchitectureTest.java（完整真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy;
+
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.junit.AnalyzeClasses;
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+@AnalyzeClasses(packages = "com.fanjingzhi.groupbuy", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+
+    // 规则 1：types 是最底层，不得依赖任何上层包
+    @ArchTest static final ArchRule types_should_be_the_bottom_layer =
+            noClasses().that().resideInAPackage("..groupbuy.types..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "..groupbuy.api..", "..groupbuy.domain..", "..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    // 规则 2：api 只许依赖 types
+    @ArchTest static final ArchRule api_should_only_depend_on_types =
+            noClasses().that().resideInAPackage("..groupbuy.api..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "..groupbuy.domain..", "..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    // 规则 3 &amp; 4：application 编排层不依赖 outer 层，也不准出现 Web/MyBatis/MQ/Redisson/Jackson 具体实现类!
+    @ArchTest static final ArchRule application_should_not_depend_on_outer_layers =
+            noClasses().that().resideInAPackage("..groupbuy.application..")
+                    .should().dependOnClassesThat().resideInAnyPackage("..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    @ArchTest static final ArchRule application_should_be_free_of_technical_types =
+            noClasses().that().resideInAPackage("..groupbuy.application..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "jakarta.servlet..", "org.springframework.web..", "org.apache.ibatis..",
+                            "org.springframework.jdbc..", "org.springframework.amqp..", "com.baomidou..",
+                            "org.redisson..", "redis.clients..", "com.fasterxml.jackson..");
+
+    // 规则 5 &amp; 6：domain 领域心脏同理保持 100% 纯净，底层实现必须通过接口依赖倒置由 infrastructure 注入!
+    @ArchTest static final ArchRule domain_should_not_depend_on_outer_layers =
+            noClasses().that().resideInAPackage("..groupbuy.domain..")
+                    .should().dependOnClassesThat().resideInAnyPackage("..groupbuy.application..", "..groupbuy.infrastructure..", "..groupbuy.trigger..");
+
+    @ArchTest static final ArchRule domain_should_be_free_of_technical_types =
+            noClasses().that().resideInAPackage("..groupbuy.domain..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "jakarta.servlet..", "org.springframework.web..", "org.apache.ibatis..",
+                            "org.springframework.jdbc..", "org.springframework.amqp..",
+                            "org.redisson..", "redis.clients..", "com.fasterxml.jackson..");
+
+    // 规则 7：infrastructure 绝对不得反向依赖 trigger
+    @ArchTest static final ArchRule infrastructure_should_not_depend_on_trigger =
+            noClasses().that().resideInAPackage("..groupbuy.infrastructure..")
+                    .should().dependOnClassesThat().resideInAnyPackage("..groupbuy.trigger..");
+}</pre>
+      </div>
+
+      <h2>五、M1 骨架里程碑验收命令（零外部中间件秒跑通！）</h2>
+      <div class="code-wrap">
+        <div class="code-head"><span>运行 M1 架构测试与探活验证</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre># 1. 运行 ArchUnit 与基础单测（全部通过说明 7 模块边界安全！）
+.\mvnw.cmd -o test
+
+# 2. 运行 Application.java，请求探活并检查响应头 X-Trace-Id：
+curl -i http://127.0.0.1:8092/api/v1/system/ping
+# 预期返回: {"code":"0000","info":"成功","data":"pong"}，且响应头自带 X-Trace-Id！</pre>
+      </div>
+
+      <div class="callout tip">
+        <div class="callout-title">✅ Stage 1 上半段完工！接下来做什么？</div>
+        空跑骨架已经绿了，下一步进入 <a href="p02-infra-docker-flyway.html">第 02 篇</a>：我们把全套 <strong>Docker 中间件容器</strong>（MySQL / Redis / RabbitMQ / Nacos / XXL-JOB / Prometheus / Grafana）一口气稳稳拉起来，调通 <code>application.yml</code> 避坑参数，并从头画出整套业务数据库表 <code>V1__business_baseline.sql</code>！
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

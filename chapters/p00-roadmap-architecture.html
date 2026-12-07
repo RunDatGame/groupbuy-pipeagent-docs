@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 00 篇 · 开篇总序：团购平台从 0 到 1 完整开发路线图 | 实战连载专栏</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p00-roadmap">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">🚀 实战连载专栏 · 第 00 篇总序</span>
+          <span class="pill">Stage 1 · 立项、路线图与工程铁律</span>
+          <span class="pill green">group-buy-platform 从零搭建到 v3.1 上线</span>
+        </div>
+        <h1>第 00 篇 · 开篇总序：《餐饮到店限时拼团与清结算平台》从 0 到 1 完整开发路线图</h1>
+        <p class="lead">
+          欢迎来到独立连载专栏！本专栏不讲空洞概念，而是像一本<strong>真实工程研发日记</strong>，分阶段、一页一页完整复盘 <code>group-buy-platform</code> 如何从一条空目录、第一行 <code>pom.xml</code> 起步，一步步长成支持<strong>高并发抢购试算、Lua 库存预占、Outbox/RabbitMQ 发券、JWT 多店权限、到 v3.1 部分退款、限时反核销与双维度对账</strong>的生产级交易系统。
+        </p>
+      </div>
+
+      <h2>一、为什么要从头写这个项目？（商业背景与简历定位）</h2>
+      <p>
+        市面上 80% 的 Java 教程项目都在做“商品列表 → 购物车 → <code>INSERT</code> 订单表”，面试官一问并发超卖、异步消息丢单、部分退款算错一分钱、或者店员误核销怎么撤，立刻答不上来。
+      </p>
+      <p>
+        我们的 <strong><code>group-buy-platform</code>（餐饮到店限时拼团与履约清结算平台）</strong> 对标<strong>美团到店团购 / 抖音生活服务（goodlife）</strong>真实交易链路，拆成前后两大半程、六个开发阶段慢慢敲出来：
+      </p>
+      <ul>
+        <li><strong>前半程（v1 核心基线 M1~P2）</strong>：打通“下单锁库 → 优惠试算引擎（策略+责任链+Aviator+Redis Bitmap）→ 支付回调与成团互斥 → Outbox/MQ 发券 → 多门店商家台与 JWT 在职鉴权 → 压测与可观测监控”。</li>
+        <li><strong>后半程（v3.1 定稿履约清结算演进）</strong>：升级“1～20 张同质券包均摊尾差 → 未核销子券分次部分退款（6 态恢复与模拟渠道查单）→ 60 分钟限时防误撤反核销 → 核销同步记账 + 单店游标顺序日结 + 内部核验与独立模拟渠道双向对账”。</li>
+      </ul>
+
+      <h2>二、全专栏 6 个开发阶段分期规划图（慢慢写、每篇啃透一块）</h2>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 225" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="213" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">group-buy-platform 从 0 到 1 六大演进阶段地图（当前所在：Stage 1 搭骨架与建库基建！）</text>
+          <g font-size="11.5" font-weight="700">
+            <rect x="20" y="48" width="248" height="72" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
+            <text x="34" y="69" fill="#5b21b6">Stage 1（本阶段 · Ep 00~02）✓</text>
+            <text x="34" y="88" font-size="10.5" fill="#334155" font-weight="500">• 7模块DDD建仓 + ArchUnit 7铁律</text>
+            <text x="34" y="105" font-size="10.5" fill="#334155" font-weight="500">• Docker端口隔离 + V1全库表设计</text>
+
+            <rect x="286" y="48" width="248" height="72" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+            <text x="300" y="69" fill="#1e40af">Stage 2（M1.5~M2 · 算价与规则树）</text>
+            <text x="300" y="88" font-size="10.5" fill="#475569" font-weight="500">• 策略+模板+Aviator热算价引擎</text>
+            <text x="300" y="105" font-size="10.5" fill="#475569" font-weight="500">• 责任链校验 + Redis人群Bitmap降级</text>
+
+            <rect x="552" y="48" width="248" height="72" rx="8" fill="#ecfdf5" stroke="#10b981"/>
+            <text x="566" y="69" fill="#065f46">Stage 3（M3~M4 · 高并发锁单发券）</text>
+            <text x="566" y="88" font-size="10.5" fill="#475569" font-weight="500">• Redis Lua扣库(M8修复) + 库存台账</text>
+            <text x="566" y="105" font-size="10.5" fill="#475569" font-weight="500">• 成团CAS + Outbox退避重放 + Inbox</text>
+
+            <rect x="20" y="132" width="248" height="72" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="34" y="153" fill="#92400e">Stage 4（M5~M7 · 履约与可观测压测）</text>
+            <text x="34" y="172" font-size="10.5" fill="#78350f" font-weight="500">• 核销/关单/退款 &amp; Security JWT守卫</text>
+            <text x="34" y="189" font-size="10.5" fill="#78350f" font-weight="500">• Prometheus大盘 + Testcontainers压测</text>
+
+            <rect x="286" y="132" width="248" height="72" rx="8" fill="#fff1f2" stroke="#e11d48"/>
+            <text x="300" y="153" fill="#9f1239">Stage 5（P2 · V8 多店商户台）</text>
+            <text x="300" y="172" font-size="10.5" fill="#be123c" font-weight="500">• 门店管理、店员角色与停权即时失效</text>
+            <text x="300" y="189" font-size="10.5" fill="#be123c" font-weight="500">• Vue 3 前后端完整联调接管</text>
+
+            <rect x="552" y="132" width="248" height="72" rx="8" fill="#f1f5f9" stroke="#475569"/>
+            <text x="566" y="153" fill="#0f172a">Stage 6（v3.1 · 清结算与双向对账）</text>
+            <text x="566" y="172" font-size="10.5" fill="#475569" font-weight="500">• 均摊尾差/部分退款6态/60m反核销</text>
+            <text x="566" y="189" font-size="10.5" fill="#475569" font-weight="500">• 同步分录、游标出账与模拟渠道对账</text>
+          </g>
+        </svg>
+        <div class="figure-cap">图：本连载专栏完整 6 阶段路线图（先吃透 Stage 1 建仓与基建，不一口吞下几万行）</div>
+      </div>
+
+      <h2>三、为什么从第 1 天就坚持用 7 模块 DDD + ArchUnit？（不做“三层大泥球”）</h2>
+      <p>
+        很多初学者写 Spring Boot 习惯只建 <code>controller / service / mapper</code> 三个包，写到第 2 万行时，发现 <code>Service</code> 里到处混杂着 <code>HttpServletRequest</code>、<code>RedisTemplate</code>、<code>RabbitTemplate</code> 和十几张表的 <code>Mapper</code>，想改个数据库或者测一段扣款计算必须启动整个 Tomcat + MySQL，慢到想吐！
+      </p>
+      <p>
+        我们在第 1 天建仓库时，就把整个项目按 <strong>COLA / 7 模块 DDD 架构</strong>劈开，核心原则叫<strong>“依赖倒置”</strong>——越核心的业务规则越在最内圈，绝不依赖任何数据库或 Web 框架：
+      </p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 185" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="173" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="29" font-size="13" font-weight="700" fill="#0f172a">7 个 Maven 模块精确依赖方向（越往右越底层纯净；ArchitectureTest 编译期强制拦截逆向依赖！）</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="18" y="48" width="102" height="72" rx="8" fill="#f1f5f9" stroke="#475569"/>
+            <text x="69" y="72" fill="#0f172a">group-buy-app</text>
+            <text x="69" y="92" font-size="9.5" fill="#475569" font-weight="500">启动类/配置/Flyway</text>
+            <text x="69" y="108" font-size="9.5" fill="#475569" font-weight="500">过滤器/集成测试</text>
+
+            <rect x="142" y="42" width="122" height="36" rx="6" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="203" y="64" fill="#1e40af">trigger (HTTP/Job/MQ)</text>
+
+            <rect x="142" y="88" width="122" height="36" rx="6" fill="#fef3c7" stroke="#d97706"/>
+            <text x="203" y="110" fill="#92400e">infrastructure (DAO/MQ)</text>
+
+            <rect x="292" y="48" width="136" height="72" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="360" y="72" fill="#065f46">application</text>
+            <text x="360" y="92" font-size="9.5" fill="#047857" font-weight="500">CmdExe(写+事务)</text>
+            <text x="360" y="108" font-size="9.5" fill="#047857" font-weight="500">QryExe(只读用例)</text>
+
+            <rect x="456" y="48" width="136" height="72" rx="8" fill="#f5f3ff" stroke="#7c3aed"/>
+            <text x="524" y="72" fill="#5b21b6">domain</text>
+            <text x="524" y="92" font-size="9.5" fill="#6d28d9" font-weight="500">纯领域模型/算价/规则树</text>
+            <text x="524" y="108" font-size="9.5" fill="#6d28d9" font-weight="500">仓储与渠道端口接口</text>
+
+            <rect x="618" y="48" width="84" height="72" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+            <text x="660" y="76" fill="#1e40af">api</text>
+            <text x="660" y="98" font-size="9.5" fill="#475569" font-weight="500">DTO Record</text>
+
+            <rect x="724" y="48" width="76" height="72" rx="8" fill="#fff1f2" stroke="#e11d48"/>
+            <text x="762" y="76" fill="#9f1239">types</text>
+            <text x="762" y="98" font-size="9.5" fill="#be123c" font-weight="500">Response</text>
+          </g>
+          <path d="M120 70 L140 60 M120 96 L140 106 M264 60 L290 74 M264 106 L454 96 M428 84 L454 84 M592 84 L616 84 M702 84 L722 84" stroke="#334155" stroke-width="1.8" marker-end="url(#r-arr)"/>
+          <text x="24" y="154" font-size="11.5" fill="#0f172a">📌 <b>极简记忆</b>：<code>domain</code> 定义接口 <code>ICouponRepository</code>；<code>infrastructure</code> 去实现它——这就是依赖倒置！写完单测无需连 MySQL 也能 1 秒跑通全部领域规则。</text>
+          <defs><marker id="r-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#334155"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：group-buy-platform 7 模块物理隔离与依赖倒置全景</div>
+      </div>
+
+      <h2>四、从第一天就立下的 5 条工程习惯（为什么写进源代码里？）</h2>
+      <ol>
+        <li><strong>全面拥抱 Java 21 <code>record</code> 表达不可变契约与响应体</strong>：如 <code>Response&lt;T&gt;</code>、DTO、领域只读快照不再写冗长 Lombok <code>@Data</code>，天然不可变且无副作用；</li>
+        <li><strong>开启 Java 21 虚拟线程，但明确标注 MDC 边界</strong>：配置文件打开 <code>spring.threads.virtual.enabled: true</code>，同时在 <code>TraceIdFilter</code> 里明确提醒自己——虚拟线程里手写另起线程会丢 MDC <code>traceId</code>；</li>
+        <li><strong>业务异常绝不抓取本地堆栈（<code>fillInStackTrace() { return this; }</code>）</strong>：库存不足、限购拦截属于高频“预期内分支”，省掉抓几百行 JVM 堆栈，并发吞吐翻倍；</li>
+        <li><strong>安全防线写进基线（SEC-10 日志注入防线 + 环境变量注入凭据）</strong>：任何异常入参进日志前先过 <code>Logs.sanitize()</code> 清洗换行与截断，仓库绝不提交明文生产密码；</li>
+        <li><strong>真实容器测并发（Testcontainers），拒绝用 H2 内存库“假装测通过”</strong>：从 M1 就配好 <code>maven-failsafe-plugin</code>，把秒级单测（<code>mvn test</code>）和真实 Docker 并发验证（<code>*IT + mvn verify</code>）优雅分开！</li>
+      </ol>
+
+      <div class="callout info">
+        <div class="callout-title">👉 准备好开始第一行代码了吗？</div>
+        下一篇 <a href="p01-m1-scaffold-archunit.html">第 01 篇</a> 我们直接从空白文件夹开始：建出 7 个 Maven 模块、敲下核心基础包代码、写完 7 条 ArchUnit 编译守卫，然后亲手把接口 <code>GET /api/v1/system/ping</code> 跑通！
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

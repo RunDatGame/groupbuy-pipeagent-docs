@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 02 篇 · Stage 1：Docker 容器隔离编排、配置调优与数据库表从 0 设计 (V1) | 实战连载专栏</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p02-infra-db">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">🚀 实战连载专栏 · 第 02 篇</span>
+          <span class="pill">Stage 1 · Docker Compose / application.yml / Flyway V1→V8</span>
+          <span class="pill green">真实容器健康检查技巧 + HikariCP/Redisson 避坑 + 15 张基线表拆解</span>
+        </div>
+        <h1>第 02 篇 · 基建落盘：Docker 端口防冲突编排、配置避坑与业务库表从 0 设计（V1）</h1>
+        <p class="lead">
+          骨架代码能跑之后，立刻要把支撑整座大楼的水电煤（MySQL、Redis、RabbitMQ、Nacos、XXL-JOB、Prometheus、Grafana）安全隔离地拉起来，并从零设计第一版业务数据库表结构。这一篇逐行拆解真实仓库里的 <strong><code>docker-compose.yml</code> 健康检查秘籍</strong>、<strong><code>application.yml</code> 5 处生产级参数微调</strong>，以及 <strong><code>V1__business_baseline.sql</code> 4 大域 15 张表的设计原由与 <code>V2~V8</code> 演进脉络</strong>。
+        </p>
+      </div>
+
+      <h2>一、Docker Compose 全套中间件编排（核心难题：多项目同机端口绝不打架！）</h2>
+      <p>
+        如果你同一台开发电脑上既跑了 AI Agent 项目（占了 <code>8080</code> 和 <code>Postgres 5433</code>），又跑着其它测试数据库（占用默认 <code>3306 / 6379 / 5672</code>），直接抄默认 <code>docker-compose.yml</code> 启动必报端口冲突！来看我们项目 <code>docs/dev-ops/docker-compose.yml</code> 的<strong>独立项目名 <code>name: gbp</code> + 全隔离端口规划表</strong>：
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>服务名 / 容器名</th><th>镜像版本</th><th>宿主机端口 → 容器内端口</th><th>项目真实踩过的坑与 healthcheck 技巧</th></tr></thead>
+          <tbody>
+            <tr><td><strong>mysql</strong><br><code>gbp-mysql</code></td><td><code>mysql:8.0.32</code></td><td><code>13307 → 3306</code></td><td>设 <code>utf8mb4_0900_ai_ci</code>；首次挂载 <code>./mysql/init</code> 自动初始化库；健康检查 <code>mysqladmin ping</code></td></tr>
+            <tr><td><strong>redis</strong><br><code>gbp-redis</code></td><td><code>redis:6.2</code></td><td><code>16380 → 6379</code></td><td>开启 <code>--appendonly yes</code> AOF 持久化；故意设无密码本地开发（配合 YML 注意绝不填空密码串！）</td></tr>
+            <tr><td><strong>rabbitmq</strong><br><code>gbp-rabbitmq</code></td><td><code>rabbitmq:3.12.9-management</code></td><td>AMQP <code>5673 → 5672</code><br>UI <code>15673 → 15672</code></td><td>浏览器访问 <code>15673</code> 看队列堆积与死信；检查 <code>rabbitmq-diagnostics -q ping</code></td></tr>
+            <tr><td><strong>nacos</strong><br><code>gbp-nacos</code></td><td><code>nacos/nacos-server:v3.0.3</code></td><td>API <code>8848</code> · gRPC <code>9848</code><br>控制台 <strong><code>8858 → 8080</code></strong></td><td>🌟 <strong>避坑 1</strong>：Nacos 3 默认控制台也是 8080，映射到 <code>8858</code> 避让 AI Agent！<br>🌟 <strong>避坑 2</strong>：Nacos 3 移除了旧版 readiness 端点返回 410，健康检查直接探 <code>/nacos/</code>！</td></tr>
+            <tr><td><strong>xxl-job-admin</strong><br><code>gbp-xxl-job-admin</code></td><td><code>xuxueli/xxl-job-admin:2.4.1</code></td><td>控制台 <code>8086 → 8080</code></td><td>🌟 <strong>避坑 3</strong>：官方 2.4.1 镜像里既没装 <code>curl</code> 也没装 <code>wget</code>！只能用 Bash 内置 <code>exec 3&lt;&gt;/dev/tcp/127.0.0.1/8080</code> 发 HTTP 探活！且依赖 MySQL 健康后才起。</td></tr>
+            <tr><td><strong>prometheus / grafana</strong></td><td><code>v2.53.1 / 11.1.0</code></td><td><code>9090</code> / <code>3000</code></td><td>容器通过 <code>host.docker.internal:8092</code> 回抓宿主机 Java 的 <code>/actuator/prometheus</code>（Linux 需加 <code>host-gateway</code>）。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>docs/dev-ops/docker-compose.yml 精华片段（Nacos 3 与无 curl 镜像的 bash 探活真实写法）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>name: gbp
+
+services:
+  nacos:
+    image: nacos/nacos-server:v3.0.3
+    container_name: gbp-nacos
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+      NACOS_AUTH_TOKEN: "R2JQRFZMT2NhbFRva2VuMjAyNkxvY2FsRGV2T25seU5vdEZvclByb2R1Y3Rpb24h"
+      NACOS_AUTH_IDENTITY_KEY: "gbpServerIdentity"
+      NACOS_AUTH_IDENTITY_VALUE: "gbpLocalDev"
+    ports: ["8848:8848", "9848:9848", "8858:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs --max-time 5 http://127.0.0.1:8848/nacos/ || exit 1"]
+
+  xxl-job-admin:
+    image: xuxueli/xxl-job-admin:2.4.1
+    container_name: gbp-xxl-job-admin
+    ports: ["8086:8080"]
+    depends_on:
+      mysql: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-c", "timeout 4 bash -c 'exec 3&lt;&gt;/dev/tcp/127.0.0.1/8080 &amp;&amp; printf \"GET /xxl-job-admin/ HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" &gt;&amp;3 &amp;&amp; read -r s &lt;&amp;3 &amp;&amp; [[ \"$s\" == *\"200\"* || \"$s\" == *\"302\"* ]]'"]</pre>
+      </div>
+
+      <h2>二、<code>application.yml</code> &amp; <code>application-dev.yml</code>：5 处看似小细节却能救命的配置</h2>
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/src/main/resources/application.yml 核心配置注解</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>spring:
+  flyway:
+    # ⚠️ 细节 1：安全门禁！默认 false 防止误在存量脏库上强跑迁移；需先 preflight 检查后再显式设 true 开启
+    enabled: ${FLYWAY_ENABLED:false}
+    baseline-on-migrate: false
+    clean-disabled: true
+  threads:
+    virtual:
+      enabled: true   # 启用 Java 21 虚拟线程扛高并发 I/O
+  config:
+    # 🌟 细节 2：optional: 前缀非常关键！万一本机还没起 Nacos 容器，程序依然用本地 yml 兜底成功启动不报错！
+    import: optional:nacos:${spring.application.name}.yml
+  datasource:
+    url: ${MYSQL_URL:jdbc:mysql://127.0.0.1:13307/group_buy_platform?useUnicode=true&amp;characterEncoding=utf8&amp;useSSL=false&amp;serverTimezone=Asia/Shanghai&amp;allowPublicKeyRetrieval=true}
+    hikari:
+      # 🌟 细节 3：连接池按 MySQL 承受上限(20)定，绝不能因为开了几万个虚拟线程就把池子放大到 500 压死数据库！
+      maximum-pool-size: 20
+      minimum-idle: 5
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:16380}
+      # 🌟 细节 4：无密码环境绝对不要写 `password: ""`！空字符串会诱发 Redisson 乱发 AUTH 命令导致启动失败！
+  rabbitmq:
+    port: ${RABBITMQ_PORT:5673}
+    publisher-confirm-type: correlated  # 开启 Publisher Confirm 确认回调
+    publisher-returns: true             # 路由不到队列退回通知
+    template: { mandatory: true }
+    listener:
+      simple:
+        acknowledge-mode: manual        # 消费端关闭自动 ACK，必须等业务事务成功提交后再手动 basicAck！
+
+# application-dev.yml 细节 5（压测时踩出的真经验！）：
+# logging.level.com.fanjingzhi.groupbuy.infrastructure.dao.mapper 设为 info（勿开 debug）！
+# 因为 MyBatis 的 PreparedStatementLogger OGNL 格式化并同步写 2 行日志，高并发压测下每秒直接拖慢毫秒级吞吐！</pre>
+      </div>
+
+      <h2>三、从 0 设计商业数据库基线：<code>V1__business_baseline.sql</code> 全 15 张表</h2>
+      <p>
+        一个健壮的商业系统，库表设计决定一半上限。我们在 <code>V1</code> 基线脚本里就把表拆成了 <strong>4 大核心业务群共 15 张表</strong>，先通过图解看清它们是怎么咬合起来的：
+      </p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 220" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="208" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">V1__business_baseline.sql 四大域表集群（从账号主体 → 营销算价 → 高并发交易/Outbox → 履约核销）</text>
+          <g font-size="11.5" font-weight="700">
+            <rect x="20" y="48" width="180" height="146" rx="8" fill="#f8fafc" stroke="#64748b"/>
+            <text x="110" y="69" fill="#0f172a" text-anchor="middle">① 主体与鉴权域 (4表)</text>
+            <text x="32" y="92" font-size="10.5" fill="#334155" font-weight="500">• <b>user</b> (C端用户 + user_level)</text>
+            <text x="32" y="114" font-size="10.5" fill="#334155" font-weight="500">• <b>merchant</b> (品牌商户)</text>
+            <text x="32" y="136" font-size="10.5" fill="#334155" font-weight="500">• <b>store</b> (核销归属门店)</text>
+            <text x="32" y="158" font-size="10.5" fill="#334155" font-weight="500">• <b>staff</b> (店员/店长 + 停用态)</text>
+            <text x="32" y="180" font-size="10" fill="#64748b">BCrypt 密码 · 状态停用拦截</text>
+
+            <rect x="215" y="48" width="188" height="146" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+            <text x="309" y="69" fill="#1e40af" text-anchor="middle">② 营销与圈选域 (5表)</text>
+            <text x="227" y="92" font-size="10.5" fill="#334155" font-weight="500">• <b>activity</b> (团人数/限购/valid)</text>
+            <text x="227" y="114" font-size="10.5" fill="#334155" font-weight="500">• <b>activity_sku</b> (原价/总库存)</text>
+            <text x="227" y="136" font-size="10.5" fill="#334155" font-weight="500">• <b>discount_plan</b> (MJ/ZJ/ZK+Aviator)</text>
+            <text x="227" y="158" font-size="10.5" fill="#334155" font-weight="500">• <b>crowd_tag / detail</b> (Bitmap源)</text>
+            <text x="227" y="180" font-size="10" fill="#1d4ed8">支持热更优惠规则 · 人群位图</text>
+
+            <rect x="418" y="48" width="198" height="146" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="517" y="69" fill="#92400e" text-anchor="middle">③ 交易与可靠消息域 (6表)</text>
+            <text x="430" y="92" font-size="10.5" fill="#334155" font-weight="500">• <b>team</b> (成团人数 CAS 竞争)</text>
+            <text x="430" y="112" font-size="10.5" fill="#334155" font-weight="500">• <b>trade_order</b> (价格快照+防重seq)</text>
+            <text x="430" y="132" font-size="10.5" fill="#334155" font-weight="500">• <b>participation_guard</b> (限购锁)</text>
+            <text x="430" y="152" font-size="10.5" fill="#334155" font-weight="500">• <b>pay_callback_log</b> (回调去重)</text>
+            <text x="430" y="172" font-size="10.5" fill="#334155" font-weight="500">• <b>outbox_message / refund_order</b></text>
+
+            <rect x="631" y="48" width="165" height="146" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="713" y="69" fill="#065f46" text-anchor="middle">④ 履约核销域 (3表)</text>
+            <text x="642" y="96" font-size="10.5" fill="#334155" font-weight="500">• <b>coupon_template</b></text>
+            <text x="642" y="118" font-size="10.5" fill="#334155" font-weight="500">• <b>coupon</b> (<code>uk_event_order</code></text>
+            <text x="642" y="136" font-size="10.5" fill="#334155" font-weight="500">   发券去重 + CAS 状态)</text>
+            <text x="642" y="160" font-size="10.5" fill="#334155" font-weight="500">• <b>redeem_record</b></text>
+            <text x="642" y="180" font-size="10" fill="#047857">(v1简化1单1券 → v3.1扩多券)</text>
+          </g>
+        </svg>
+        <div class="figure-cap">图：V1 基线表设计全景（细看 participation_guard 与 trade_order 唯一索引：用数据库物理兜底并发限购与幂等）</div>
+      </div>
+
+      <h3>重点解读 V1 表设计里最精妙的 4 个核心并发索引：</h3>
+      <div class="code-wrap">
+        <div class="code-head"><span>V1__business_baseline.sql 中体现并发功底的 4 处建表设计原声</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 1. user_activity_participation_guard: 为什么单独建一张只有两个列的小锁表？
+-- 防止 TOCTOU 并发限购穿透！下单锁单事务一进来先 FOR UPDATE 锁这行，两个并发请求只能排队算限购次数！
+CREATE TABLE `user_activity_participation_guard` (
+    `activity_id` BIGINT NOT NULL,
+    `user_id`     BIGINT NOT NULL,
+    PRIMARY KEY (`activity_id`, `user_id`)
+) ENGINE = InnoDB COMMENT = '用户活动限购事务锁';
+
+-- 2. trade_order 核心防线：价格快照(original_price / final_price) + 双唯一索引 + 名额释放标志
+UNIQUE KEY `uk_out_trade_no` (`user_id`, `out_trade_no`) COMMENT '客户端幂等键防手抖重复下单',
+UNIQUE KEY `uk_activity_user_seq` (`activity_id`, `user_id`, `seq`) COMMENT '限购物理兜底（绝不超过第 take_limit 次）',
+`stock_released` TINYINT NOT NULL DEFAULT 0 COMMENT '名额释放标记：先 CAS 改 1 再退回 Redis 库存，防止关单和退款重复释放两次库存！'
+
+-- 3. outbox_message：本地消息表状态机与重放退避扫描索引
+`status` VARCHAR(16) NOT NULL DEFAULT 'INIT' COMMENT 'INIT/PUBLISHING/SENT/CONSUMED/DEAD',
+UNIQUE KEY `uk_message_id` (`message_id`),
+KEY `idx_status_next_retry` (`status`, `next_retry_time`)
+
+-- 4. coupon：发券天然幂等唯一约束（就算 MQ 重复消费 10 次成团事件，直接撞 uk_event_order 冲突安全跳过！）
+UNIQUE KEY `uk_event_order` (`event_id`, `order_id`, `seq_in_pack`)</pre>
+      </div>
+
+      <h2>四、随着项目演进，数据库表是怎么借助 Flyway 一步步“生长”的？（V1 → V8 实录）</h2>
+      <p>写项目最真实的体验就是：<strong>V1 不会一蹴而就完美无缺，而是在发现压测 bug、安全加固、拓展多门店时通过 Flyway 增量脚本一丝不苟升级出来的！</strong> 后续专栏各阶段我们会按真实时间线一一揭晓它们为什么要加：</p>
+      <ul>
+        <li><code>V2__stock_ledger.sql</code>（Stage 3 揭秘）：为解决纯靠 Redis 丢键超卖隐患，引入持久库存台账表与同库事务扣减；</li>
+        <li><code>V3~V4</code>（Stage 3）：规范订单身份与支付回调渠道签名兼容；</li>
+        <li><code>V5__outbox_publish_attempt.sql</code> &amp; <code>V6__controlled_outbox_replay.sql</code>（Stage 3）：解决 Outbox 抢锁与死信人工受控重放；</li>
+        <li><code>V7__trade_order_payment_deadline.sql</code>（Stage 4）：支付截止时间与超时关单严密边界；</li>
+        <li><code>V8__store_attribution_and_staff_identity.sql</code>（Stage 5）：引入完整商家首店、员工身份策略与多店归属；</li>
+        <li><code>V9</code>（Stage 6 — <a href="08b-v31-dev-walkthrough.html">已见 08b v3.1 手册</a>）：最终扩展为券包均摊部分退款、限时反核销、游标出账与双对账！</li>
+      </ul>
+
+      <div class="callout tip">
+        <div class="callout-title">🏁 第一阶段（Stage 1：建仓、骨架、ArchUnit、Docker 与 V1 库表）至此全部讲完！</div>
+        到这里，你已经手握一套可以真正一键启停全套中间件、跑通 7 模块依赖检查并完成数据库基线落盘的现代化工程底座。<br>
+        <strong>下一阶段（Stage 2）预告</strong>：我们将正式写入第一块硬核业务代码——<strong>优惠算价引擎（策略+模板方法+Aviator 沙箱动态公式）</strong>与 <strong>规则过滤责任链（Redis Bitmap 人群标签与容灾降级）</strong>！等你消化完本阶段，随时告诉我开启下一阶段连载！
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

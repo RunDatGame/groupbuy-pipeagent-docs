@@ -138,6 +138,7 @@ body {
 .pill.green { background: var(--success-soft); color: var(--success); }
 .pill.amber { background: var(--warning-soft); color: var(--warning); }
 .pill.rose { background: var(--danger-soft); color: var(--danger); }
+.pill.purple { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 
 .article h1 { font-size: 30px; line-height: 1.3; margin: 0 0 12px; letter-spacing: -0.4px; }
 .lead { font-size: 16.5px; color: var(--text-muted); margin: 0; }
@@ -260,6 +261,21 @@ tr:last-child td { border-bottom: none; }
 .chapter-card h3 { margin: 8px 0 8px; font-size: 18px; }
 .chapter-card p { font-size: 13.5px; color: var(--text-muted); margin: 0 0 14px; }
 .card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.track-bar {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 20px;
+}
+.track-card {
+  text-align: left; cursor: pointer; background: var(--surface); border: 2px solid var(--border);
+  border-radius: 14px; padding: 16px 18px; transition: all 0.16s ease; box-shadow: var(--shadow);
+  font: inherit; color: var(--text);
+}
+.track-card:hover { border-color: var(--primary); transform: translateY(-1px); }
+.track-card.active {
+  border-color: var(--primary); background: var(--primary-soft);
+}
+.track-card.devlog.active {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
 
 @media (max-width: 1180px) {
   .layout { grid-template-columns: 240px minmax(0, 1fr); }
