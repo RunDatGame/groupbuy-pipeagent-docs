@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>00f · 操作系统核心与 Linux 线上排障指南 | 个人全栈学习博客</title>
+  <title>00f · 操作系统与 Linux 线上排障深度全解 | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,103 +17,187 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill rose">阶段〇 · 简历技能：操作系统与 Linux</span>
-          <span class="pill">进程/线程/虚拟线程 · 死锁</span>
-          <span class="pill green">epoll 多路复用 / 零拷贝 / 线上排障命令</span>
+          <span class="pill rose">阶段〇 · 操作系统 &amp; Linux 实战深度版</span>
+          <span class="pill">进程线程协程 / 调度 / 死锁</span>
+          <span class="pill green">虚拟内存 TLB / epoll 零拷贝 / Linux 排障命令全家桶</span>
         </div>
-        <h1>00f · 操作系统核心与 Linux 线上排障实战（CPU 飙高 / 内存泄漏 / 慢查定位）</h1>
+        <h1>00f · 操作系统核心与 Linux 线上排障实战：调度、死锁、虚拟内存、epoll 与零拷贝</h1>
         <p class="lead">
-          你简历里写着“了解操作系统基础知识、熟悉 Linux 基本使用”。大厂一二面特别爱问：进程和线程到底差在哪？为什么 Redis/Nginx 用 <code>epoll</code> 多路复用就能单机扛十万连接？线上 Java 服务 CPU 飙到 100% 了你在 Linux 上敲哪几条命令定位到具体那一行代码？一章全部拿下。
+          不用单独去啃几百页《现代操作系统》：这一章把校招面试核心考点全部讲透——从<strong>用户态/内核态与进程 7 状态（孤儿/僵尸进程）</strong>、<strong>CPU 6 大调度算法</strong>、<strong>进程同步与死锁</strong>、<strong>虚拟内存分段/分页/TLB/缺页与页面置换</strong>，直通后端拉开差距的 <strong>5 种 I/O 模型（<code>select/poll/epoll</code> 红黑树与 LT/ET 图解）</strong>、<strong>零拷贝（<code>mmap/sendfile</code>）</strong>，最后送上能直接救命的 <strong>Linux Shell 排障命令宝典</strong>。
         </p>
       </div>
 
-      <h2>一、进程、线程、协程（Java 21 虚拟线程）与 IPC 通信</h2>
+      <h2>一、操作系统职责、用户态 vs 内核态 &amp; 进程 / 线程 / 虚拟线程</h2>
+      <p>没有操作系统，每写一个 Java 程序都得自己手写驱动去读写磁盘扇区、控制网卡引脚！操作系统的两大天职是<strong>资源管理（把有限 CPU/内存分给几百个程序别打架）</strong>和<strong>硬件抽象（向程序暴露统一的系统调用 API）</strong>。</p>
       <ul>
-        <li><strong>进程（Process）</strong>：操作系统进行<strong>资源分配</strong>的基本单位（就像一家独立工厂，有自己独立的虚拟内存空间、打开的文件表；一个 Java 应用跑起来就是一个操作系统进程）。</li>
-        <li><strong>线程（Thread）</strong>：CPU <strong>调度执行</strong>的基本单位（工厂里干活的工人！同一个进程里的多线程共享堆内存，但各自有独立的程序计数器、虚拟机栈）。</li>
-        <li><strong>为什么进程切换比线程慢得多？</strong> 切换进程不仅要保存寄存器，还要整个切换页表目录、把高速地址缓存 TLB 全清掉；线程共享同一个内存空间，切换轻快得多。</li>
-        <li><strong>Java 21 虚拟线程（协程思想）再升维</strong>：传统 Java 线程 1:1 映射到操作系统内核线程，创建切换还要进内核态花费微秒；虚拟线程是在 JVM 用户态由代码调度的“超轻量工人”，遇到数据库/网络等待就秒切走，切换成本接近 0！</li>
+        <li><strong>为什么划分「用户态（Ring 3）」和「内核态（Ring 0）」？</strong>
+          防止普通业务代码（或流氓病毒）直接随心所欲把显卡、网卡或别的软件内存改烂！Java 程序平时都在受限的用户态跑；只要涉及<strong>打开文件、建 Socket 网络发包、分配堆外内存</strong>，必须通过 <strong>系统调用（System Call）</strong>主动触发软中断，把现场寄存器压栈切进内核态请 OS 帮忙干完活再切回——<strong>注意：每次系统调用上下文切换都很昂贵，这就是池化和零拷贝极力减少切换的原因！</strong></li>
       </ul>
 
-      <h3>1.1 进程间通信（IPC）6 大方式（面试简答稳拿分）</h3>
-      <ol>
-        <li><strong>管道（Pipe / FIFO）</strong>：半双工单向水管（如 Linux 命令 <code>ps aux | grep java</code> 的竖线 <code>|</code> 就是匿名管道）；</li>
-        <li><strong>消息队列（内核级链表）</strong>：按类型发小消息，但仍需要用户态与内核态之间来回拷贝数据；</li>
-        <li><strong>共享内存（Shared Memory，最快！）</strong>：多个进程直接映射同一块物理内存页，读写不用进内核拷贝，但要配合信号量防冲突；</li>
-        <li><strong>信号量（Semaphore）</strong>：不是传数据的，是个计数器专门协调并发访问互斥/同步；</li>
-        <li><strong>信号（Signal）</strong>：通知异常事件（如 <code>kill -9</code> 强制杀死进程、<code>kill -15</code> 通知优雅停机完成手头事务再退出）；</li>
-        <li><strong>套接字（Socket）</strong>：<strong>唯一支持跨机器网络通信</strong>的通用方式（你电脑 Java 连 Docker 容器里的 MySQL/Redis、以及 Java 调 PipeScope Python 服务本质都是它）。</li>
-      </ol>
-
-      <h2>二、死锁 4 大必要条件与虚拟内存机制</h2>
-      <h3>2.1 什么是死锁？必须同时满足哪 4 个条件？</h3>
-      <p>比如线程 A 拿着订单 1 锁想抢订单 2 锁；同时线程 B 拿着订单 2 锁等订单 1 锁，谁也不放手：</p>
-      <ol>
-        <li><strong>互斥条件</strong>（资源一次只给一个人用）；</li>
-        <li><strong>占有且等待</strong>（拿着旧资源不撒手还去要新资源）；</li>
-        <li><strong>不可剥夺</strong>（别人不能强行把你手里的锁抢走）；</li>
-        <li><strong>循环等待</strong>（A 等 B，B 又等 A，形成闭环）。</li>
-      </ol>
-      <p><strong>项目中怎么根治？（破坏第 4 条“循环等待”！）</strong> 看你项目源码 <code>IssueCouponPackCmdExe.java</code> 第 74 行：成团发券给多张订单逐个加行锁前，特意写了 <strong><code>.sorted(Comparator.comparing(TradeOrder::orderId))</code></strong>——<strong>按订单号从小到大排好顺序再去依次加锁</strong>！所有线程都遵循“先锁小的再锁大的”，循环永远不可能形成！</p>
-
-      <h3>2.2 虚拟内存、分页与页面置换算法</h3>
-      <ul>
-        <li>为什么每个程序都觉得自己独占整条 4GB/64位 大内存且互不踩踏？操作系统通过<strong>页表（MMU 硬件 + TLB 快表缓存）</strong>把程序里的“虚拟页地址”悄悄映射到零散的真实物理内存框上，用不上的冷数据还能暂存进硬盘 Swap 分区。</li>
-        <li><strong>缺页中断</strong>：访问的虚拟页还不在物理内存里时，CPU 触发中断让内核从磁盘调一页进来。如果物理内存满啦要踢谁出去？常用 <strong>LRU（最近最少使用）</strong> 或更省开销的近似算法 <strong>Clock（时钟扫描）</strong>——这和 Redis 内存淘汰思想完全相通！</li>
-      </ul>
-
-      <h2>三、5 种 I/O 模型与 <code>epoll</code>、零拷贝原理（大厂拉开差距必问！）</h2>
-
-      <h3>3.1 为什么说 Redis 和 Nginx 的高性能离不开 <code>epoll</code> 多路复用？</h3>
+      <h3>1.1 进程、线程、协程与 Java 21 虚拟线程深度对比</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>I/O 模型</th><th>去餐厅吃饭比喻</th><th>底层本质与优缺点</th></tr></thead>
+          <thead><tr><th>执行单元</th><th>本质与资源拥有</th><th>调度开销与切换成本</th><th>常见面试陷阱</th></tr></thead>
           <tbody>
-            <tr><td><strong>BIO（同步阻塞）</strong></td><td>1 个服务员死等 1 桌客人点菜，客人不点他什么都干不了</td><td>1 个连接配 1 个线程，并发 1 万就得开 1 万个线程直接炸掉（早期老版本 Tomcat 默认）</td></tr>
-            <tr><td><strong>NIO（同步非阻塞）</strong></td><td>服务员每隔 1 分钟挨桌问“点好了吗”，没好直接走开去问下一桌</td><td>线程没卡死，但空转遍历疯狂空耗 CPU 轮询检查</td></tr>
-            <tr><td><strong>I/O 多路复用<br>(<code>select/poll/epoll</code>)</strong></td><td>装了服务铃！服务员平时休息，哪桌按铃（内核事件通知），他就只过去处理那一桌</td><td><ul><li><code>select</code>：最多盯 1024 个连接，每次要把全量集合拷贝进内核且傻傻从头遍历找出是谁就绪 O(n)；</li><li><code>poll</code>：去掉了 1024 上限，但依然全量遍历 O(n)；</li><li><strong><code>epoll</code>（Linux 王者）</strong>：内核维护一棵<strong>红黑树</strong>存监控连接，另配一个<strong>就绪链表</strong>，只返回真正活跃有数据的几个连接 <strong>O(1)</strong>！支撑十万级并发。</li></ul></td></tr>
-            <tr><td><strong>AIO（异步 I/O）</strong></td><td>客人直接手机下单，菜炒好了端上桌直接喊“吃吧”</td><td>内核连读取拷贝都帮用户态搬好再通知，Linux 网络层面成熟度不如 epoll</td></tr>
+            <tr><td><strong>进程（Process）</strong></td><td><strong>资源分配最小单位</strong>（拥有独立 4GB 虚拟地址空间、打开文件句柄、堆全局变量）</td><td>极重！切一次进程要刷新页表和 TLB 快表，耗时微秒级且污染 CPU Cache</td><td>异常终止看“<strong>孤儿进程</strong>”（父挂了 OS <code>init/systemd</code> 会好心收养）vs “<strong>僵尸进程</strong>”（子挂了但父没调 <code>wait()</code> 回收子进程 PID 占满进程表！杀父进程或重启可破）</td></tr>
+            <tr><td><strong>内核级线程（OS Thread）</strong></td><td><strong>CPU 调度最小单位</strong>（共享同进程堆和方法区，私有自己程序计数器+栈）</td><td>较重（依赖内核调度器，每个 Java 线程默认吃掉约 **1MB 栈内存**，开上万个就 OOM）</td><td>Java 8 <code>new Thread()</code> 与系统物理内核线程是 **1 : 1 绑定**</td></tr>
+            <tr><td><strong>协程 / Java 21 虚拟线程</strong></td><td><strong>用户态轻量级调度任务（M : N 映射）</strong>，由 JVM / Go 调度器在几十个平台线程间优雅切换</td><td>极轻！单个只占几百字节，切换纯内存寄存器恢复，一台机器轻松起 **100 万并发！**</td><td><strong>⚠️ Java 21 Pinning 钉住坑</strong>：在虚拟线程里遇到传统 <code>synchronized</code> 块卡 I/O 会把底下干活的物理载体线程死死钉住阻塞！高并发 I/O 场景（如调 LLM/HTTP 接口）务必把锁换成 <code>ReentrantLock</code>！</td></tr>
           </tbody>
         </table>
       </div>
-      <p><strong>进阶追问：<code>epoll</code> 的 LT（水平触发）与 ET（边缘触发）有什么区别？</strong><br>
-      <strong>LT（默认，安全好写）</strong>：只要缓冲区里还有未读完的数据，每次调 <code>epoll_wait</code> 都会一直提醒你；<br>
-      <strong>ET（高效，Nginx 默认）</strong>：只在状态从“无数据变有数据”的那一瞬间通知你 **1 次**！逼着程序必须用非阻塞循环一次性把缓冲区全读光，否则剩下的数据以后再也不提醒了，极大减少系统重复通知次数。</p>
 
-      <h3>3.2 什么是“零拷贝（Zero-Copy）”？</h3>
-      <p>以前服务端要从硬盘读一个视频/静态网页发给浏览器，傻傻调 <code>read() + write()</code> 需要 <strong>4 次用户态/内核态切换 + 4 次数据拷贝</strong>（硬盘→内核页缓存→Java/程序用户缓冲→内核 Socket 缓冲→网卡），极其费 CPU。<strong><code>sendfile</code>（或 Kafka/Nginx 常用）</strong>直接让数据从“内核读缓冲”走 DMA 硬件直达“Socket/网卡”，<strong>完全跳过用户态拷贝</strong>（CPU 零拷贝）！而 <code>mmap</code> 则是把内核缓冲区直接内存映射给进程共享减少一次 CPU 拷贝（适合小文件频繁随机读写，如 RocketMQ CommitLog 写日志）。</p>
+      <h3>1.2 进程 6 大经典 IPC 通信方式</h3>
+      <ol>
+        <li><strong>匿名管道（<code>ps -ef | grep java</code> 竖线）</strong>：半双工内存中环形缓冲区，只限父子亲戚进程；</li>
+        <li><strong>命名管道（FIFO）</strong>：挂个文件系统名字，陌生进程也能用；</li>
+        <li><strong>消息队列</strong>：内核维护链表报文，异步解耦按类型取；</li>
+        <li><strong>信号（Signal）</strong>：如 <code>kill -9 PID</code>（强杀 SIGKILL 无法捕获，慎用！）、<code>kill -15 PID</code>（优雅通知 Spring Boot 先停接流量把在途事务收尾再关机 <strong>SIGTERM</strong>！）；</li>
+        <li><strong>信号量（Semaphore）</strong>：仅靠计数器做同步互斥控制；</li>
+        <li><strong>共享内存（最快！）</strong>：不同进程把同一片物理内存直接映射进各自页表，无需来回拷贝内核！（配合信号量防冲突）。</li>
+        <li><strong>Socket 套接字</strong>：唯一既能同机也能跨机器跨公网通信！</li>
+      </ol>
 
-      <h2>四、Linux 高频线上排障实战命令（背下来直接能救场！）</h2>
-      <div class="code-wrap">
-        <div class="code-head"><span>场景：线上告警 Java 服务 CPU 飙升到 100%！四步破案命令</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre># 1. 找到 CPU 最高的 Java 进程 PID（比如看到是 18432）
-top
+      <h2>二、CPU 进程调度算法与死锁四大必要条件</h2>
+      <ul>
+        <li><strong>6 大经典 CPU 调度算法</strong>：① <strong>先来先服务（FCFS）</strong>（对短任务极不友好，排在 10 小时大作业后面饿死）；② <strong>短作业优先（SJF）</strong>（平均等待时间最短，但长作业永远饥饿）；③ <strong>时间片轮转（RR，现代交互系统核心）</strong>（每人跑 10ms 强制剥夺排队尾，保证响应）；④ <strong>高响应比优先（HRRN）</strong>（等得越久权重越大 <code>(等待+服务)/服务</code>，兼顾公平）；⑤ <strong>多级反馈队列（MLFQ，Linux/Windows 主力思想）</strong>（新来的小短任务优先跑高优先级短时间片，跑不完说明你是计算狂人就往下贬一级延长单次时间片，兼顾流畅响应与长任务吞吐！）。</li>
+        <li><strong>线程同步 4 武器</strong>：互斥锁（抢不到睡着让出 CPU 触发上下文切换）、<strong>自旋锁</strong>（抢不到原地死循环空转几百次等，省去切换代价适合极短临界区如 CAS）、读写锁（读共享写排他）、信号量 / 条件变量（生产者消费者 <code>wait/notify</code> 唤醒底座）。</li>
+        <li><strong>死锁 4 大必要条件（破除任意 1 条即绝对不会死锁！）</strong>：
+          ① 互斥（资源独占）→ ② 占有且等待（抓着券 A 不放还去要券 B）→ ③ 不可剥夺（不能硬抢）→ ④ <strong>循环等待（A 等 B、B 等 A）</strong>。<br>
+          👉 <strong>工程防死锁铁律 &amp; 银行家算法</strong>：实际高并发很难用复杂的动态银行家安全序列检测，工程上统一通过<strong>“破坏第 4 条循环等待——资源有序加锁法”</strong>（如团购批锁券和门店转账按 <code>id</code> 升序加锁，MySQL 与 Redis 锁均严格遵循！）。</li>
+      </ul>
 
-# 2. 把该进程内所有线程展开排序，找出最耗 CPU 的那个“罪魁祸首线程 ID”（比如看到 TID=18499）
-top -Hp 18432
+      <h2>三、虚拟内存、分页机制、TLB 与页面置换算法</h2>
+      <p>如果 Java 进程和 MySQL 直接读写物理内存绝对地址，A 程序随时能覆盖 B 程序代码直接蓝屏！OS 给每个进程变出一套假想的、整整齐齐的 <strong>4GB 连续虚拟内存空间（在 64 位 Linux 下更大）</strong>：</p>
 
-# 3. 把十进制线程 ID 转成十六进制（因为 jstack 日志里的 nid 是 0x 开头的十六进制！例如 0x4843）
-printf "%x\n" 18499
+      <div class="figure-box">
+        <svg viewBox="0 0 820 200" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="188" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">MMU 硬件如何把「虚拟地址」瞬间翻成「物理内存地址」？（TLB 快表 + 多级页表 + 缺页中断）</text>
+          <g font-size="11.5" font-weight="700">
+            <rect x="24" y="48" width="135" height="54" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="91" y="71" fill="#1e40af" text-anchor="middle">CPU 吐出虚拟地址</text>
+            <text x="91" y="89" font-size="10.5" fill="#475569" text-anchor="middle">[页号 VPN | 页内偏移]</text>
 
-# 4. 导出进程线程栈并精准过滤那几行，一眼看见到底死循环卡在哪个 Java 文件哪一行！
-jstack 18432 | grep -A 25 4843</pre>
+            <rect x="190" y="48" width="165" height="54" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="272" y="71" fill="#065f46" text-anchor="middle">1. 先查硬件 TLB 快表</text>
+            <text x="272" y="89" font-size="10.5" fill="#047857" text-anchor="middle">命中率 99%! 直接直出物理页框</text>
+
+            <rect x="385" y="48" width="195" height="54" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="482" y="71" fill="#92400e" text-anchor="middle">2. TLB 未中 → 走多级页表</text>
+            <text x="482" y="89" font-size="10.5" fill="#78350f" text-anchor="middle">省 99% 内存! 只需按需建二级页</text>
+
+            <rect x="610" y="48" width="184" height="54" rx="8" fill="#fff1f2" stroke="#e11d48"/>
+            <text x="702" y="71" fill="#9f1239" text-anchor="middle">3. 页表项标“不在内存”?</text>
+            <text x="702" y="89" font-size="10.5" fill="#be123c" text-anchor="middle">触发【缺页中断】从磁盘捞页!</text>
+          </g>
+          <path d="M159 75 L186 75 M355 75 L381 75 M580 75 L606 75" stroke="#475569" stroke-width="2" marker-end="url(#os-arr)"/>
+          <rect x="24" y="118" width="770" height="58" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="40" y="140" font-size="12" font-weight="700" fill="#0f172a">Linux 经典 4GB 进程空间布局（32 位为例）：低 3GB 用户空间（代码段/.text → 数据段 → 堆 ↑ → 映射区 → 栈 ↓）｜ 高 1GB 内核空间（全进程共享！）</text>
+          <text x="40" y="162" font-size="11.5" fill="#475569">💡 缺页置换四大经典算法：OPT（理论上帝视角做标杆）｜ FIFO（老先进先出，有反直觉的 Belady 异常！）｜ LRU（淘汰最久未用，命中高）｜ Clock 时钟（LRU 近似省开销）。</text>
+          <defs><marker id="os-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#475569"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：虚拟地址翻译、多级页表（省空间原理）与缺页中断置换全景</div>
       </div>
 
-      <div class="code-wrap">
-        <div class="code-head"><span>日常排障其他高频命令速查</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>free -h                     # 看机器物理内存、Cache/Buffer 和可用余量
-df -h                       # 看磁盘是不是被日志写满了（满了数据库和 MQ 都会写挂！）
-ss -tanp | grep :8092       # 比 netstat 更快的连接状态查看（统计 ESTABLISHED/TIME_WAIT/CLOSE_WAIT）
-tail -n 200 -f app.log      # 实时滚动跟踪线上日志末尾
-grep -C 5 "ORDER_NOT_EXISTS" app.log  # 查报错关键词并附带上下 5 行上下文
-ps -ef | grep java          # 查后台运行中的 Java 进程与启动参数</pre>
+      <h2>四、I/O 五大演进模型、<code>select/poll/epoll</code> 与零拷贝底层</h2>
+      <p>一次网络请求读取分成两步走：① <strong>等网卡数据到达 OS 内核缓冲区</strong>；② <strong>把内核缓冲区拷贝到 JVM 用户程序内存里</strong>。</p>
+      <ol>
+        <li><strong>同步阻塞 I/O（BIO）</strong>：一步两步都死等（Java 老式 <code>ServerSocket</code> 每个用户霸占一条线程，并发到几千就卡死）；</li>
+        <li><strong>同步非阻塞 I/O（NIO 轮询）</strong>：一步死循环问内核“好了没？好了没？”吃光 CPU；</li>
+        <li><strong>I/O 多路复用（<code>select / poll / epoll</code> — Nginx、Redis、Netty 扛 10 万并发的唯一核心！）</strong>：派一个管家线程同时盯着上万个 Socket，哪个真有数据到才唤醒业务去读；</li>
+        <li><strong>信号驱动 I/O</strong> &amp; <strong>异步 I/O（AIO）</strong>：两步全交给内核干完回调通知（Linux 内核对磁盘真异步较复杂 <code>io_uring</code> 兴起，网络服务主流仍是 <code>epoll</code> 模型）。</li>
+      </ol>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>多路复用对比</th><th><code>select</code></th><th><code>poll</code></th><th><code>epoll</code>（Linux 绝对王者）</th></tr></thead>
+          <tbody>
+            <tr><td><strong>并发监控上限</strong></td><td>死限制 <strong>1024</strong>（位图大小限制）</td><td>无上限（改用链表）</td><td>仅受机器内存打开文件上限限制（几十万！）</td></tr>
+            <tr><td><strong>每次调用传参拷贝</strong></td><td>每次从用户态全量拷贝几千 fd 进内核（O(n)巨浪费）</td><td>同 select 全量拷</td><td>只需 <code>epoll_ctl</code> 注册 1 次挂到内核<strong>红黑树</strong>里，零重复拷贝！</td></tr>
+            <tr><td><strong>怎么找到真活跃的连接</strong></td><td>傻瓜式 **O(n) 遍历轮询**全部连接谁就绪</td><td>同样 O(n) 傻扫</td><td>网卡驱动硬件中断直接回调挂进内核<strong>双向就绪链表 rdlist</strong>，返回全是活跃连接 **O(1)**！</td></tr>
+            <tr><td><strong>触发模式</strong></td><td>仅 LT 水平触发</td><td>仅 LT 水平触发</td><td>支持 <strong>LT（水平触发：没读干净下次继续吵你，安全不易丢数据）</strong> &amp; <strong>ET（边缘触发：状态变化只叫醒 1 次，必须用非阻塞循环一口气 <code>read</code> 到 <code>EAGAIN</code>！Nginx/Netty 默认用 ET 效率更高）</strong></td></tr>
+          </tbody>
+        </table>
       </div>
 
-      <h2>五、自测思考</h2>
+      <h3>4.1 什么是零拷贝（Zero-Copy）？（为什么 Kafka / Nginx 发文件飞快？）</h3>
+      <ul>
+        <li><strong>传统发文件 4 次拷贝 + 4 次用户/内核态切换</strong>：硬盘 <code>-(DMA)→</code> 内核 PageCache <code>-(CPU拷)→</code> JVM 用户缓冲 <code>-(CPU拷)→</code> 内核 Socket 缓冲 <code>-(DMA)→</code> 网卡。（白白被毫无意义地搬进用户态又搬回内核态！）；</li>
+        <li><strong><code>mmap</code> 内存映射</strong>（RocketMQ 选用）：直接让用户空间指针直接指向内核 PageCache 省下第 1 次 CPU 拷贝（降为 3 次拷贝），适合还需要对文件做少许修改后写回的场景；</li>
+        <li><strong><code>sendfile</code> + Gather SG-DMA（Kafka / Nginx 选用）</strong>：Java 调 <code>FileChannel.transferTo()</code>，直接在内核里把 PageCache 的**起始地址与长度描述符**递给网卡控制器，底层 DMA 直接跨空间顺手取走发出——<strong>全程 **0 次 CPU 拷贝** + 仅 **2 次 DMA 拷贝** + **2 次上下文切换**！</strong></li>
+      </ul>
+
+      <h2>五、Linux 高频线上排障与日常运维 Shell 命令全集</h2>
+      <div class="code-wrap">
+        <div class="code-head"><span>保命排障全套命令行：CPU 飙高 / 内存泄漏 / 磁盘打满 / 日志三剑客</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre># 【场景 1：收到告警线上一台 Java 服务 CPU 飙到 100%，3 分钟抓出元凶代码行】
+top                                    # 1. 找到飙高 Java 进程号 PID (如 12345)
+top -Hp 12345                          # 2. 按大写的 P，揪出该进程里最耗 CPU 的线程号 TID (如 12399)
+printf "%x\n" 12399                    # 3. 转成小写 16 进制 (得 306f)
+jstack 12345 | grep -A 30 "0x306f"     # 4. 在线程栈直指具体死循环或正则回溯或狂 GC 代码行！
+
+# 【场景 2：Java 内存 OOM / 频繁 Full GC 怎么排查？】
+free -h                                # 看机器剩余内存、OS PageCache 与 Swap
+jstat -gcutil 12345 1000 10            # 每秒看一次 YGC / FGC 次数与老年代 O 区是否一直 99% 下不去！
+jmap -dump:live,format=b,file=/tmp/heap.hprof 12345  # 导出堆快照拖回本地 MAT / JProfiler 找占用最大对象树
+
+# 【场景 3：磁盘空间满了报 No space left on device，可 df 看着没满怎么回事？】
+df -h                                  # 看整盘容量与挂载点使用率
+df -i                                  # ⚠️ 大厂常见阴间故障：小碎文件太多把 inode 耗尽 100% 了！
+du -sh /* 2&gt;/dev/null | sort -hr       # 查具体哪个目录占用几十 G 最大 (如大日志未轮转)
+lsof | grep deleted                    # ⚠️ 另一大经典坑：直接 rm 删除了正被 Java 打开写入的大日志文件，句柄没关空间根本不释放！
+
+# 【场景 4：日志分析三剑客 grep / awk / sed &amp; 查找 find】
+grep -C 5 "OutboxDispatcher" app.log   # 搜报错关键词并带出上下 5 行异常堆栈
+tail -f -n 200 app.log | grep --line-buffered "ERROR"
+find /var/log -name "*.log" -mtime +7 -size +100M    # 找 7 天前大于 100M 的老日志
+# 用 awk 统计 Nginx 访问日志今天 QPS 最高的 Top 5 接口：
+awk '{print $7}' access.log | sort | uniq -c | sort -rn | head -n 5</pre>
+      </div>
+
+      <h2>六、操作系统 &amp; Linux 面经连环追问自测（6 道）</h2>
+
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：用 <code>free -h</code> 查 Linux 内存时，看到 <code>free</code> 几乎快变成 0 了，是不是说明服务器快内存溢出了？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：什么是“孤儿进程”与“僵尸进程”？遇到僵尸进程怎么杀掉它？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          <strong>不一定！千万别看错了指标！</strong> Linux 极其聪明，不会让闲置物理内存白白浪费，会把暂时没被程序申请的空闲内存拿来做磁盘缓存（<strong><code>buff/cache</code></strong>）加速读写。一旦 Java 或 MySQL 真要内存，内核立刻就能把这部分 Cache 腾出来！真正看机器还剩多少能用内存，必须看最后一列的 <strong><code>available</code></strong>，而不是 <code>free</code>！
+          ① <strong>孤儿进程</strong>：父进程提前死掉，留下的子进程被操作系统 1 号祖宗进程（<code>init/systemd</code>）收养负责以后善后，<strong>完全无害</strong>；<br>
+          ② <strong>僵尸进程（Zombie，<code>top</code> 状态标 <code>Z</code>）</strong>：子进程自己运行死掉了，但父进程没有调用 <code>wait() / waitpid()</code> 读取它的死亡退出码帮它注销户籍，导致死去的子进程虽然不再占内存却一直死死霸占宝贵的 PID 号与内核进程表项！<br>
+          ③ <strong>怎么清除僵尸进程？</strong> 僵尸已经死了，对它发 <code>kill -9</code> <strong>完全无效！</strong> 只能给它的<strong>父进程</strong>发信号通知它回收，或干脆杀掉懒惰父进程——僵尸瞬间变成孤儿被 1 号进程统一安葬回收！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：为什么程序申请的内存总大小可以远远超过机器实际物理内存条容量？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          靠<strong>虚拟内存按需调页 + Swap 交换区</strong>机制！程序 <code>malloc / new</code> 拿到的只是虚拟页号，根本没立刻分配真物理页框；OS 遵循“谁真正碰写哪一页触发缺页中断才给谁现划一页物理页框”的原则；当物理内存真的快吃光时，OS 按 <strong>LRU / Clock 置换算法</strong>把长时间睡大觉的冷页暂存踢进磁盘 <code>Swap</code> 空间腾地方。但注意高并发 Java/Redis/MySQL 服务器生产环境通常把 Swap 关掉或调极小（<code>vm.swappiness=1</code>），宁愿直接报错也不让 GC 停顿因为换入磁盘卡成几十秒！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：简述 <code>epoll</code> 为什么能在单机扛住百万连接且吊打 <code>select/poll</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          三个底层杀手锏：① <strong>内核红黑树管理所有监听 fd</strong>，通过 <code>epoll_ctl</code> 增删查只要 O(log n)，免除了 <code>select/poll</code> 每次系统调用来回拷贝几万 fd 数组的巨额损耗；② <strong>内核就绪链表 + 硬件回调机制</strong>：无需像 <code>select</code> 一样盲目轮询全表 1 万次看谁来了数据，而是网卡中断回调直接把真正发来消息的 fd 扔进就绪链表，<code>epoll_wait</code> 每次唤醒全是在干正事（复杂度 O(活跃连接数)）；③ <strong>ET 边缘触发模式</strong>减少同一波数据包被反复多次通知唤醒的次数。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：Java 里 <code>FileChannel.transferTo()</code> 背后调了什么系统调用？零拷贝真的“零次拷贝”吗？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          Linux 下底层直接调系统调用 <strong><code>sendfile()</code></strong>。严格来说“零拷贝”指的是<strong>零次【CPU 参与的】冗余内存拷贝</strong>！物理数据还是得由硬件 DMA 控制器从磁盘搬进内核 PageCache、再由带聚合散列收集功能（SG-DMA）的网卡直接从内核 PageCache 读走发上网络（一共只有 2 次 DMA 拷贝 + 2 次用户/内核切换，彻底跨过了用户态应用程序内存）。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：Docker 容器停机发版时，运维脚本为什么永远先用 <code>kill -15</code> 而禁用 <code>kill -9</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <code>kill -9</code> 发送的是内核级强制斩杀信号 <code>SIGKILL</code>，应用代码根本捕获不到，瞬间半路截断正在写的本地事务、RabbitMQ Ack 和 Redis Lua，极易造成在途下单数据半残甚至资金不一致；而 <code>kill -15</code> 发送 <code>SIGTERM</code>，Spring Boot <code>server.shutdown=graceful</code> 收到后能从容向 Nacos 注销下线拒绝新请求，等正在处理的线程安全提交完事务、关闭连接池后再体面退出！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q6：遇到线上磁盘报满但 <code>du -sh /*</code> 加起来却只有一半空间，最常见的原因是什么？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          最常见两个隐藏幽灵：① <strong>已删未闭文件句柄</strong>：有人线上急着用 <code>rm -f app.log</code> 删了几十 G 大日志，但 Java 进程还死死持有这个文件的写入描述符，Linux 必须等最后一个打开它的进程关闭后才真正回收磁盘块（用 <code>lsof | grep deleted</code> 揪出后 <code>cat /dev/null &gt; ...</code> 清空或重启进程释放）；② <strong>inode 索引节点耗尽</strong>（用 <code>df -i</code> 一看 100%）：目录下堆积了上百万个几字节的零碎小临时文件把文件号指标全消耗光了！
         </div>
       </div>
 

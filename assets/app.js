@@ -1,11 +1,11 @@
 (function () {
   window.COURSE_STAGES = [
-    { id: 'all', name: '全部 19 大专题' },
-    { id: 's0', name: '阶段〇：计算机基础（网络/OS/算法）' },
+    { id: 'all', name: '全部 21 大专题' },
+    { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）' },
     { id: 's1', name: '阶段一：Java 核心与 JVM' },
     { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式' },
-    { id: 's3', name: '阶段三：核心中间件全家桶' },
-    { id: 's4', name: '阶段四：AI、商业架构与系统设计面经' }
+    { id: 's3', name: '阶段三：数据库与核心中间件' },
+    { id: 's4', name: '阶段四：AI、商业架构、Git 与系统设计' }
   ];
 
   window.COURSE_CHAPTERS = [
@@ -17,10 +17,10 @@
       num: '01',
       badge: '阶段〇 · 计网',
       badgeClass: 'rose',
-      title: '计算机网络深度通关：TCP 三次握手/四次挥手、拥塞控制与 HTTPS 原理',
-      desc: '输入 URL 全过程、TCP/IP 四层、三次握手与四次挥手状态机（2MSL/TIME_WAIT/CLOSE_WAIT 排查）、滑动窗口与拥塞控制、HTTP 1~3 演进与 TLS 证书握手。',
-      projectTag: '对应简历“计算机基础” + 支付回调短连接/HTTPS 签名验签',
-      keywords: '计算机网络 tcp udp 三次握手 四次挥手 time_wait close_wait 2msl 拥塞控制 滑动窗口 http https tls dns arp'
+      title: '计算机网络深度通关：IP/NAT、TCP状态机、HTTP 1~3 与 HTTPS',
+      desc: 'CIDR/NAT/ARP/ICMP 网络层实操、输入 URL 全过程、三次握手与四次挥手（2MSL/TIME_WAIT/CLOSE_WAIT）、拥塞控制曲线、HTTP 原始报文、TLS 1.3 与 tcpdump。',
+      projectTag: '对应简历“计算机网络” + 支付回调 HTTPS 签名验签',
+      keywords: '计算机网络 tcp udp cidr nat arp icmp dns 三次握手 四次挥手 time_wait close_wait 2msl 拥塞控制 滑动窗口 http https tls tcpdump ss'
     },
     {
       id: '00f-os-linux',
@@ -29,22 +29,34 @@
       num: '02',
       badge: '阶段〇 · OS & Linux',
       badgeClass: 'rose',
-      title: '操作系统与 Linux 线上排障：进程线程、死锁、epoll 多路复用与零拷贝',
-      desc: '进程/线程/虚拟线程、IPC 6 大通信、死锁 4 条件与有序锁破局、虚拟内存 TLB、BIO/NIO/epoll LT·ET 与零拷贝 sendfile/mmap、CPU 100% 线上排查命令行。',
-      projectTag: '对应简历“操作系统与 Linux” + top/jstack 排障',
-      keywords: '操作系统 linux 进程 线程 协程 死锁 虚拟内存 bio nio epoll lt et 零拷贝 sendfile mmap top jstack free'
+      title: '操作系统与 Linux 线上排障：调度、死锁、虚拟内存与 epoll 零拷贝',
+      desc: '进程/线程/虚拟线程 Pinning、6 大 IPC、CPU 调度算法、虚拟内存 TLB/缺页置换、select/poll/epoll LT·ET、零拷贝 sendfile/mmap 与 CPU 飙高/磁盘排查 Shell。',
+      projectTag: '对应简历“操作系统与 Linux” + top/jstack/awk 排障',
+      keywords: '操作系统 linux 进程 线程 协程 虚拟线程 孤儿 僵尸 死锁 虚拟内存 tlb 缺页 bio nio epoll lt et 零拷贝 sendfile mmap top jstack df inode awk grep'
+    },
+    {
+      id: '00h-coa',
+      stage: 's0',
+      file: '00h-cs-coa-architecture.html',
+      num: '03',
+      badge: '阶段〇 · 计组硬件',
+      badgeClass: 'rose',
+      title: '计算机组成原理：补码、IEEE754、CPU 缓存、MESI 伪共享与 DMA',
+      desc: '补齐简历核心基石：冯诺依曼、为什么 0.1+0.2!=0.3、大小端序、L1~L3 存储金字塔与局部性原理、Cache Line 伪共享 @Contended、Store Buffer 内存屏障与 DMA。',
+      projectTag: '对应简历“计算机组成原理” + BigDecimal 与 volatile 硬件根源',
+      keywords: '计算机组成原理 冯诺依曼 补码 ieee754 大小端 局部性原理 缓存行 cache line mesi 伪共享 contended store buffer 内存屏障 分支预测 dma'
     },
     {
       id: '00g-dsa',
       stage: 's0',
       file: '00g-dsa-leetcode-hot.html',
-      num: '03',
+      num: '04',
       badge: '阶段〇 · 数据结构算法',
       badgeClass: 'rose',
-      title: '数据结构与校招高频算法母题：LRU 缓存、快排、堆 Top K 与 Hot 15 模板',
-      desc: '栈/单调栈/队列/堆/BST/Trie/并查集选型；快排归并堆排稳定性与手写随机 Pivot 快排；手写 O(1) LRU Cache 源码；校招面经最高频 12 类手撕题套路。',
-      projectTag: '对应简历“数据结构与算法 + 蓝桥杯” + 手撕编码',
-      keywords: '数据结构 算法 leetcode lru 快排 归并 堆 topk 链表 二分 滑动窗口 动态规划 单调栈'
+      title: '数据结构与校招高频算法全模板：排序、LRU、并查集与 Hot 12 代码',
+      desc: '堆/单调栈/Trie/路径压缩并查集代码；随机快排/归并/堆排全手写；纯手工 O(1) LRU Cache；校招最高频 12 道母题完整可运行 Java 解题模板！',
+      projectTag: '对应简历“数据结构与算法 + 蓝桥杯” + 手撕代码全模板',
+      keywords: '数据结构 算法 leetcode lru lfu 快排 归并 堆排序 topk 并查集 trie 前缀树 链表 二分 滑动窗口 动态规划 单调栈 回溯 布隆'
     },
 
     // 阶段一：Java 核心
@@ -52,37 +64,37 @@
       id: '00a-java-base',
       stage: 's1',
       file: '00a-java-oop-core.html',
-      num: '04',
+      num: '05',
       badge: '阶段一 · Java 核心',
       badgeClass: 'green',
-      title: 'Java 基础与现代语法全解：缓存池、反射、动态代理、BigDecimal 与 SPI',
-      desc: 'Integer -128~127 缓存、String 不可变与常量池、BigDecimal equals vs compareTo 坑、try-finally 返回陷阱、反射、JDK vs CGLIB 动态代理、自定义注解与 Stream。',
-      projectTag: '双项目通用：Response<T> / BaseDiscountStrategy / 反射代理底座',
-      keywords: 'java 基础 integer string bigdecimal 值传递 深拷贝 浅拷贝 finally 反射 动态代理 jdk cglib 注解 spi stream'
+      title: 'Java 核心与现代语法全解：缓存池、IO/日期、反射代理与 Java 21',
+      desc: 'Integer 缓存、位运算、String byte[] 与常量池图、BigDecimal 铁律、IO 装饰流、LocalDateTime 替代、JDK vs CGLIB 动态代理代码、泛型 PECS 与 SPI。',
+      projectTag: '双项目底座：BigDecimal/Record/JDK·CGLIB 代理与 SPI',
+      keywords: 'java 基础 integer 位运算 string bigdecimal io 流 simpledateformat localdatetime finally 反射 动态代理 jdk cglib 泛型 pecs spi stream record'
     },
     {
       id: '00b-collections',
       stage: 's1',
       file: '00b-java-collections-jvm.html',
-      num: '05',
+      num: '06',
       badge: '阶段一 · 集合源码',
       badgeClass: 'green',
-      title: 'Java 集合框架底层源码全解：HashMap 1.7/1.8 扩容红黑树与并发集合',
-      desc: 'ArrayList 1.5 倍扩容、HashMap JDK 1.7 头插死循环 vs JDK 1.8 尾插高低位拆链扩容、0.75 负载因子、ConcurrentHashMap 桶锁、Fail-Fast 与阻塞队列。',
-      projectTag: '一面高频：HashMap / LinkedHashMap LRU / BlockingQueue',
-      keywords: '集合 arraylist hashmap 1.7 1.8 红黑树 扩容 头插法 死循环 concurrenthashmap blockingqueue fail-fast'
+      title: 'Java 集合框架底层源码全解：HashMap 1.7/1.8 拆链红黑树与并发集合',
+      desc: 'ArrayList 1.5 倍扩容、Fail-Fast 安全删法代码、HashMap 1.7 头插死循环 vs 1.8 高低位无 rehash 扩容、ConcurrentHashMap 桶锁与阻塞队列 4 源码。',
+      projectTag: '一面高频王者：HashMap / LinkedHashMap LRU / BlockingQueue',
+      keywords: '集合 arraylist arrays.aslist hashmap 1.7 1.8 红黑树 扩容 泊松分布 concurrenthashmap copyonwrite blockingqueue fail-fast'
     },
     {
       id: '04-java',
       stage: 's1',
       file: '04-java-concurrent-jvm.html',
-      num: '06',
+      num: '07',
       badge: '阶段一 · 并发与 JVM',
       badgeClass: 'green',
-      title: 'Java 21 并发编程与 JVM 虚拟机深度全解：CAS/AQS/GC 三色标记与压测',
-      desc: '线程 6 状态、JMM 与 volatile、CAS 三大缺陷与 ABA、AQS 队列源码、ThreadLocal 弱引用泄漏、虚拟线程 Pinning；类加载双亲委派何时打破、G1/ZGC 与参数调优。',
-      projectTag: '双项目并发与内存底座：CountDownLatch 压测 / G1GC',
-      keywords: '并发 jvm volatile synchronized cas aba aqs reentrantlock threadlocal 虚拟线程 双亲委派 gc 三色标记 g1 zgc'
+      title: 'Java 21 并发编程与 JVM 深度全解：锁升级、AQS、虚拟线程与 GC 调优',
+      desc: '创建线程 4 写法、JMM 与对象头锁升级 SVG、CAS/LongAdder/AQS 原理、ThreadLocal 泄漏图、线程池与 CompletableFuture；运行时内存区、三色标记、G1/ZGC 调优。',
+      projectTag: '双项目并发与内存底座：CountDownLatch 压测 / G1GC 启动参数',
+      keywords: '并发 jvm 线程创建 volatile synchronized 锁升级 cas aba aqs reentrantlock threadlocal 虚拟线程 线程池 双亲委派 逃逸分析 三色标记 satb g1 zgc oom'
     },
 
     // 阶段二：Java 后端、Spring 与设计模式
@@ -90,161 +102,173 @@
       id: '00c-web-http',
       stage: 's2',
       file: '00c-web-http-mvc.html',
-      num: '07',
+      num: '08',
       badge: '阶段二 · Web 与安全',
       badgeClass: '',
-      title: 'Java Web、Spring MVC 9 步链路与前后端安全攻防（XSS/CSRF/JWT）',
-      desc: 'DispatcherServlet 完整调度链路、Filter vs Interceptor vs AOP 嵌套顺序、Cookie/Session/JWT 安全演进、XSS/CSRF/重放攻击防线与 Long 主键 JS 精度丢失治理。',
-      projectTag: '双项目接口安全：RestController / RestControllerAdvice / CORS',
-      keywords: 'web spring mvc dispatcherservlet filter interceptor aop cookie session jwt xss csrf 跨域 long精度'
+      title: 'Java Web、Spring MVC 全流程与安全攻防：RestController 到 XSS/CSRF',
+      desc: '可跑 RestController + 全局异常代码、DispatcherServlet 9 步链路、Filter/Interceptor/AOP 顺序、CORS 预检与配置、Cookie/Session/JWT、XSS/CSRF/Long 丢精度。',
+      projectTag: '双项目接口基石：RestController / CORS / StaffStatusGuard',
+      keywords: 'web spring mvc dispatcherservlet filter interceptor aop cors options cookie httponly samesite session jwt xss csrf 越权 long精度'
     },
     {
       id: '00d-mybatis',
       stage: 's2',
       file: '00d-mybatis-data-access.html',
-      num: '08',
+      num: '09',
       badge: '阶段二 · 持久层机制',
       badgeClass: '',
-      title: '从 JDBC 连接池到 MyBatis-Plus 底层架构：#{}防注入、缓存坑与分页插件',
-      desc: 'HikariCP 连接池调优、MyBatis MapperProxy 动态代理与四大执行对象、#{} vs ${}、N+1 联查优化、一二级缓存脏读陷阱、MyBatis-Plus 插件与 PO/Entity/DTO。',
-      projectTag: '持久层实战：TradeOrderPO / LambdaQueryWrapper / 原生XML',
-      keywords: 'jdbc hikaricp mybatis mapperproxy #{} ${} 动态sql n+1 一级缓存 二级缓存 插件 mybatis-plus dto'
+      title: '从 JDBC、HikariCP 到 MyBatis-Plus 底层：动态 SQL 与一二级缓存坑',
+      desc: '原生 JDBC 痛点与 HikariCP ConcurrentBag、完整 Mapper+XML 解决 N+1 实战代码、MapperProxy 与 4 大执行对象、#{} vs ${}、一二级缓存为什么禁用与 PO/Entity/DTO。',
+      projectTag: '持久层实战：TradeOrderDao / ResultMap / 原生 XML 并发 CAS',
+      keywords: 'jdbc preparedstatement hikaricp mybatis mapperproxy executor #{} ${} 动态sql n+1 一级缓存 二级缓存 拦截器 分页插件 mybatis-plus po dto'
     },
     {
       id: '05-spring',
       stage: 's2',
       file: '05-spring-security-ddd.html',
-      num: '09',
+      num: '10',
       badge: '阶段二 · Spring 全家桶',
       badgeClass: '',
-      title: 'Spring Boot 3 自动装配、三级缓存、事务 7 传播/7 失效与 Security JWT',
-      desc: 'Starter 自动装配与 @Conditional、Bean 9 步生命周期、三级缓存为什么不能两级解决 AOP 循环依赖、@Transactional 传播级别与失效坑、Security 链与 DDD ArchUnit。',
-      projectTag: '双项目骨架：AutoConfiguration / 事务边界 / JwtAuthFilter / ArchUnit',
-      keywords: 'spring boot 自动装配 starter bean生命周期 三级缓存 循环依赖 事务 传播 requires_new nested 失效 security jwt ddd archunit'
+      title: 'Spring Boot 3 自动装配、Bean 生命周期、三级缓存与事务 7 失效复现',
+      desc: '手写自定义 Starter、Bean 9 步生命周期 SVG、为什么两级缓存不能解决 AOP 循环依赖、@Transactional 7 失效代码对照与 Security JWT + 7 模块 DDD ArchUnit。',
+      projectTag: '双项目骨架：AutoConfiguration / TransactionTemplate / ArchUnit',
+      keywords: 'spring boot 自动装配 starter bean生命周期 三级缓存 循环依赖 事务 传播 requires_new nested 失效 大事务 security jwt ddd archunit'
     },
     {
       id: '05b-patterns',
       stage: 's2',
       file: '05b-design-patterns.html',
-      num: '10',
+      num: '11',
       badge: '阶段二 · 设计模式',
       badgeClass: '',
-      title: '设计模式与 SOLID 原则：用真实项目案例学透单例 DCL、策略、责任链与状态机',
-      desc: '开闭与依赖倒置原则、手写双重检查锁 DCL 单例、工厂/建造者/代理/适配器，以及项目里真正落地的策略+工厂、责任链、状态机与事件驱动模式。',
-      projectTag: '对应简历“策略模式、责任链、状态机”真实代码',
-      keywords: '设计模式 solid 单例 dcl 工厂 建造者 代理 适配器 策略模式 责任链 状态机 模板方法 观察者'
+      title: '设计模式与 SOLID 原则：DCL/枚举单例、策略工厂、责任链与状态机源码',
+      desc: 'SOLID 六原则、手写 DCL 与防反射 Enum 单例、Builder、装饰器 vs 代理 vs 适配器，以及双项目真落地的策略+模板+Map工厂、责任链、状态机、观察者全源码。',
+      projectTag: '对应简历“策略模式、责任链、状态机”真实代码落地',
+      keywords: '设计模式 solid 单例 dcl 枚举 工厂 建造者 代理 装饰器 适配器 策略模式 责任链 状态机 模板方法 观察者'
     },
 
-    // 阶段三：核心中间件全家桶
+    // 阶段三：数据库与核心中间件
     {
       id: '01-redis',
       stage: 's3',
       file: '01-redis-mastery.html',
-      num: '11',
+      num: '12',
       badge: '阶段三 · 重磅 Redis',
       badgeClass: 'rose',
-      title: 'Redis 全面通关指南：底层结构、持久化、高可用集群、Redisson 与 Lua 库存',
-      desc: '可替代网课的 30KB 完整指南：5+3 结构与编码、IO 多路复用、Bitmap 人群标签、Lua 扣减与 M8 真实 Bug、穿透击穿雪崩、双写一致性、看门狗、RDB/AOF 与 Cluster。',
-      projectTag: '拼团项目：StockGateImpl / ActivityRepositoryImpl / 人群 Bitmap',
-      keywords: 'redis bitmap lua redisson rlock 分布式锁 看门狗 持久化 rdb aof 穿透 击穿 雪崩 一致性 哨兵 集群'
+      title: 'Redis 全面通关指南：结构、CLI/Pipeline/事务、Lua 库存与高可用集群',
+      desc: '可替代网课的 35KB 全能版：5+3+Stream+布隆、IO 多路复用、CLI/SCAN/Pipeline/MULTI、Bitmap 与 Lua M8 Bug、穿透击穿雪崩、Cache-Aside、Redisson 与 Cluster。',
+      projectTag: '拼团项目：StockGateImpl / ActivityRepositoryImpl / Bitmap',
+      keywords: 'redis cli scan pipeline multi watch 布隆过滤器 stream bitmap lua redisson rlock 看门狗 持久化 rdb aof 穿透 击穿 雪崩 一致性 哨兵 集群'
+    },
+    {
+      id: '02a-mysql-sql',
+      stage: 's3',
+      file: '02a-mysql-sql-foundations.html',
+      num: '13',
+      badge: '阶段三 · 数据库与 SQL (上)',
+      badgeClass: 'amber',
+      title: '数据库原理与 MySQL 8 零基础全能手册：范式设计、数据类型与完整 SQL',
+      desc: 'DB/RDBMS/E-R模型、1NF~3NF 与反范式快照、禁物理外键原因、Server 层与存储引擎、数据类型与 utf8mb4、完整可运行 DDL/DML/DQL、SQL 逻辑顺序、JOIN 与窗口函数！',
+      projectTag: '补齐最全数据库基石：表设计规范 / 复杂聚合 / ROW_NUMBER TopN',
+      keywords: '数据库 范式 1nf 2nf 3nf 反范式 外键 存储引擎 innodb myisam decimal utf8mb4 datetime timestamp ddl dml dql drop truncate join having 窗口函数 row_number'
     },
     {
       id: '02-mysql',
       stage: 's3',
       file: '02-mysql-innodb-tx.html',
-      num: '12',
-      badge: '阶段三 · MySQL & 分库',
+      num: '14',
+      badge: '阶段三 · MySQL 内核 (下)',
       badgeClass: 'amber',
-      title: 'MySQL 8 & InnoDB 深度精讲：日志两阶段提交、MVCC 幻读、锁优化与分库分表',
-      desc: 'Buffer Pool + Redo/Undo/Binlog 2PC 一致性、B+ 树聚簇与 ICP 索引下推、EXPLAIN 全字段、RR 幻读解法、行锁间隙锁临键锁死锁排查、游标分页与分库分表不停机扩容。',
-      projectTag: '双项目核心库：trade_order / 异构索引 / Flyway / PostgreSQL 对比',
-      keywords: 'mysql innodb buffer pool redo undo binlog 2pc b+树 explain mvcc 幻读 间隙锁 临键锁 死锁 分库分表'
+      title: 'MySQL 8 & InnoDB 内核精讲：日志 2PC、B+ 树、MVCC、锁、主从与分表',
+      desc: 'Buffer Pool LRU/ChangeBuffer/Doublewrite、Redo/Undo/Binlog 2PC、B+ 树 2000万行推导、EXPLAIN、ReadView 4字段与幻读、锁矩阵、主从延迟 5 解法与分库分表双写。',
+      projectTag: '双项目核心库：CAS 条件行锁 / 主键游标 / 主从读写与分表规划',
+      keywords: 'mysql innodb buffer pool doublewrite redo undo binlog 2pc b+树 explain key_len 延迟关联 mvcc readview 幻读 间隙锁 临键锁 mdl 主从复制 主从延迟 分库分表'
     },
     {
       id: '03-rabbitmq',
       stage: 's3',
       file: '03-rabbitmq-outbox.html',
-      num: '13',
-      badge: '阶段三 · 消息队列',
+      num: '15',
+      badge: '阶段三 · 消息队列与事务',
       badgeClass: 'amber',
-      title: 'RabbitMQ、分布式事务与三大 MQ 选型对比全解（Outbox + Inbox + DLX）',
-      desc: '4 种交换机路由、RabbitMQ vs RocketMQ vs Kafka 深度选型对比、Confirm+Return 回调、DLX 死信、Outbox 租约状态机+指数退避与消息丢失/重复/乱序/积压全解。',
+      title: 'RabbitMQ、三大 MQ 选型、Outbox 可靠消息架构与分布式事务全解',
+      desc: 'AMQP Channel、Spring AMQP Confirm+Return+DLX 实战代码、RabbitMQ vs RocketMQ vs Kafka 底层与零拷贝、Outbox+Inbox 防丢防重防乱序积压，以及 2PC/TCC/Saga/Outbox。',
       projectTag: '拼团项目：OutboxDispatcher / RabbitConfig / IssueCouponPackCmdExe',
-      keywords: 'rabbitmq kafka rocketmq 选型 amqp confirm return dlx 死信 outbox inbox 乱序 积压 分布式事务 2pc tcc saga'
+      keywords: 'rabbitmq kafka rocketmq channel exchange dlx 延迟队列 选型 confirm return outbox inbox 乱序 积压 分布式事务 2pc tcc 空回滚 防悬挂 saga'
     },
     {
       id: '06-cloud',
       stage: 's3',
       file: '06-cloud-sentinel-xxljob.html',
-      num: '14',
+      num: '16',
       badge: '阶段三 · 微服务与分布基础',
       badgeClass: 'amber',
-      title: '微服务治理、CAP 理论、Nacos AP/CP、Sentinel/XXL-JOB 与雪花分布式 ID',
-      desc: 'CAP 与 BASE 最终一致、Nacos AP Distro vs CP Raft 与配置长轮询、OpenFeign 超时重试幂等坑、Sentinel 算法与熔断、XXL-JOB 分片广播与 Snowflake 64 位防时钟回拨。',
-      projectTag: '微服务基建：Nacos / Sentinel / TradeJobHandler / BizMetrics',
-      keywords: '微服务 cap base nacos ap cp distro raft openfeign sentinel xxl-job 分片 snowflake 雪花算法 时钟回拨 prometheus'
+      title: '微服务治理、CAP、Nacos AP/CP、Sentinel/XXL-JOB 与手写雪花 ID',
+      desc: 'CAP/BASE 理论、Nacos AP Distro vs CP Raft 与长轮询/gRPC、OpenFeign 重试坑、Sentinel 4 限流算法与注解、XXL-JOB 分片对账与手写雪花算法防时钟回拨源码。',
+      projectTag: '微服务基建：Nacos / Sentinel / TradeReconcileJobHandler / Snowflake',
+      keywords: '微服务 cap base nacos ap cp distro raft openfeign sentinel 滑动窗口 令牌桶 漏桶 熔断 xxl-job 分片 snowflake 雪花算法 时钟回拨 prometheus p99'
     },
     {
       id: '10-middleware',
       stage: 's3',
       file: '10-middleware-nginx-pgvector-aviator.html',
-      num: '15',
+      num: '17',
       badge: '阶段三 · 网关与扩展中间件',
       badgeClass: 'amber',
-      title: '中间件补全：Nginx 反向代理与负载均衡、PgVector 向量库与 Aviator 引擎',
-      desc: 'Nginx 正反向代理、动静分离、4 大负载均衡与关闭 SSE 代理缓冲实战、PostgreSQL pgvector HNSW 向量索引原理，以及 Aviator 字节码热规则与沙箱防 RCE 注入。',
-      projectTag: '双项目扩展：Nginx 云端部署 / PgVectorStore / AviatorExprEvaluator',
-      keywords: 'nginx 反向代理 负载均衡 sse proxy_buffering pgvector 向量 aviator 规则引擎 沙箱'
+      title: '中间件补全：Nginx 高并发架构、PostgreSQL PgVector 与 Aviator 引擎',
+      desc: 'Nginx Master-Worker/惊群、HTTPS/Gzip/限流/SSE 完整配置、PostgreSQL MVCC/Autovacuum vs MySQL、PgVector HNSW+RRF 混合 SQL 以及 Aviator 沙箱与防 OOM 实战。',
+      projectTag: '双项目扩展：nginx.conf / PgVectorStore / AviatorSafeSandbox',
+      keywords: 'nginx master worker epoll 反向代理 负载均衡 惊群 sse proxy_buffering postgresql vacuum pgvector hnsw rrf aviator 规则引擎 沙箱'
     },
 
-    // 阶段四：AI、商业架构与系统设计实战
+    // 阶段四：AI、商业架构、工程基建与系统设计
     {
       id: '07-ai',
       stage: 's4',
       file: '07-ai-agent-springai-rag.html',
-      num: '16',
+      num: '18',
       badge: '阶段四 · AI 应用全栈',
       badgeClass: 'rose',
-      title: 'AI 应用开发全栈实战：PipeScope 架构、MCP、企业级 RAG 与 Agent 护栏',
-      desc: '全面对齐 PipeScope 简历每行要点：Spring AI Alibaba、MCP 协议、混合检索 RAG + Rerank + 上下文裁剪、ReAct StateGraph、ToolPolicy + HITL 版本锁、租约恢复与 Ollama。',
+      title: 'AI 应用全栈实战：Spring AI ChatClient、MCP、混合 RAG 与 Agent 护栏',
+      desc: 'Spring AI ChatClient/@Tool/MCP Server 实操代码、StateGraph 状态图、企业 RAG 切分/混合检索 RRF/Rerank/上下文裁剪、ToolPolicy+HITL 版本锁、Postgres 租约自愈与 Ollama。',
       projectTag: 'PipeScope 项目：Spring AI 1.1.8 / MCP / PgVector / ToolPolicy / HITL',
-      keywords: 'spring ai alibaba mcp agent rag pgvector hybrid rerank react stategraph toolpolicy hitl 租约恢复 ollama'
+      keywords: 'spring ai chatclient structured output tool mcp agent rag pgvector hybrid rrf rerank react stategraph toolpolicy hitl 租约恢复 ollama 幻觉 prompt注入'
     },
     {
       id: '08-business',
       stage: 's4',
       file: '08-commerce-ledger-business.html',
-      num: '17',
+      num: '19',
       badge: '阶段四 · 真实商业架构',
       badgeClass: 'rose',
-      title: '商业交易精讲：券包部分退款尾差、限时反核销与不可变清结算对账系统',
-      desc: '直接对标美团/抖音（goodlife/v1）与支付宝账务中台，带 5 张高清工程蓝图，手把手吃透末行尾差、四道锁反核销、红字冲正不可变账本与三方资金守恒对账。',
+      title: '商业交易精讲：券包部分退款尾差、反核销四锁与不可变对账实战',
+      desc: '带 5 张工程蓝图与分摊/冲正/对账核心代码 SQL：整形分末行尾差算法、uk_coupon_id+CAS 并发互斥、60m 冷静期四门防线反核销、红字冲正账本与三方资金守恒日结。',
       projectTag: '拼团项目 v2.0 核心业务闭环（附 5 张高清工程蓝图）',
-      keywords: '部分退款 尾差 反核销 冷静期 不可变账本 红字冲正 日结 对账 长款 短款 资金守恒'
-    },
-    {
-      id: '11-sysdesign',
-      stage: 's4',
-      file: '11-system-design-qa.html',
-      num: '18',
-      badge: '阶段四 · 系统设计与面经',
-      badgeClass: 'rose',
-      title: '大厂系统设计场景题 & 两大核心项目 30 分钟高分面试实战讲稿',
-      desc: '高并发秒杀系统五层防线、订单 15 分钟自动关闭 4 方案对比、接口幂等 6 大手段、短链接 62 进制与 302 原因，以及双项目连环追问完整口述模板！',
-      projectTag: '校招二三面决胜：场景设计 + 双项目深度口述讲稿',
-      keywords: '系统设计 秒杀 延迟关单 幂等 短链接 301 302 面试 讲稿 自我介绍 项目难点'
+      keywords: '部分退款 尾差 整数分摊 反核销 冷静期 不可变账本 红字冲正 voided reversal 日结 对账 长款 短款 资金守恒'
     },
     {
       id: '09-eng',
       stage: 's4',
       file: '09-engineering-docker-vue.html',
-      num: '19',
-      badge: '阶段四 · 全栈工程排障',
+      num: '20',
+      badge: '阶段四 · Git 与全栈工程',
       badgeClass: '',
-      title: '全栈工程基建与排障手册：Maven、Docker Compose、Testcontainers 与 Vue 3',
-      desc: 'Maven 多模块构建、Docker 容器网络与健康检查、Testcontainers / Embedded Postgres 真实容器集成测试、Vue 3 + React/Three.js + Python Worker 协同与本地排错。',
-      projectTag: '双项目工程化：docker-compose / ConcurrencyIT / Vue 3 / React+Three.js',
-      keywords: 'maven docker compose testcontainers vue3 pinia axios react threejs python worker 排障'
+      title: '全栈工程基建手册：Git 团队流、Maven 冲突、Docker 多阶段与测试联调',
+      desc: '全面补齐简历 Git 工作流与 merge/rebase/cherry-pick/reset vs revert、Maven dependency:tree 排错、多阶段 Dockerfile、Testcontainers 为什么禁 H2、Vue/Three.js 与 Python 协同。',
+      projectTag: '对应简历“Git/Maven/Docker” + ConcurrencyIT / Vue3 / React+Three.js',
+      keywords: 'git stash merge rebase cherry-pick reset revert bisect maven dependency tree 冲突 docker dockerfile 多阶段 compose testcontainers vue3 threejs python worker'
+    },
+    {
+      id: '11-sysdesign',
+      stage: 's4',
+      file: '11-system-design-qa.html',
+      num: '21',
+      badge: '阶段四 · 系统设计与面经',
+      badgeClass: 'rose',
+      title: '大厂系统设计场景题 & 两大核心项目 30 分钟高分面试实战讲稿',
+      desc: '4 步系统设计模板、高并发秒杀 5 层架构、15m 关单 4 方案对比、Base62 短链接完整代码与幂等 6 防线，以及可直接对镜口述的双项目 STAR 讲稿与 6 轮反问攻防脚本！',
+      projectTag: '校招二三面决胜：场景设计 + 双项目深度口述讲稿',
+      keywords: '系统设计 秒杀 热点拆分 延迟关单 时间轮 短链接 base62 301 302 幂等 面试 讲稿 star 压测'
     }
   ];
 

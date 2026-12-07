@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>00b · Java 集合框架底层源码深度全解 | 个人全栈学习博客</title>
+  <title>00b · Java 集合框架底层源码全解 | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,102 +17,227 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill green">阶段一 · 集合底层（源码级精讲）</span>
-          <span class="pill">HashMap 1.7 vs 1.8 / 扩容细节</span>
-          <span class="pill amber">ConcurrentHashMap / BlockingQueue / Fail-Fast</span>
+          <span class="pill green">阶段一 · 集合框架底层源码级全解</span>
+          <span class="pill">ArrayList / CopyOnWrite / LinkedHashMap</span>
+          <span class="pill amber">HashMap 1.7·1.8 / ConcurrentHashMap / 阻塞队列</span>
         </div>
-        <h1>00b · Java 集合框架底层源码级全解：面试官最爱连环追问的 15 个细节</h1>
+        <h1>00b · Java 集合框架底层源码全解：一面必深挖的扩容、红黑树与并发容器细节</h1>
         <p class="lead">
-          背过“HashMap 是数组加链表加红黑树”只能拿 60 分；想要在字节、美团、华为一面稳稳拿 95 分，必须答得出<strong>为什么负载因子是 0.75、JDK 1.7 头插法为什么死循环、JDK 1.8 扩容时 <code>e.hash &amp; oldCap == 0</code> 怎么免重算哈希、<code>BlockingQueue</code> 四大堵塞队列怎么支撑线程池</strong>。这一章带你吃透。
+          Java 一面面试官 90% 的概率从集合框架开胃。这一章不仅教你日常怎么安全增删遍历（别再犯 <code>ConcurrentModificationException</code> 错！），更手把手拆完 <strong><code>ArrayList</code> 1.5 倍扩容</strong>、<strong><code>HashMap</code> 1.7 头插成环 vs 1.8 尾插红黑树及高低位无缝拆链扩容</strong>、<strong><code>ConcurrentHashMap</code> CAS+synchronized 桶锁</strong>、<strong><code>CopyOnWriteArrayList</code></strong> 与线程池 4 款 <strong><code>BlockingQueue</code></strong>。
         </p>
       </div>
 
-      <h2>一、集合全景架构与选型对照表</h2>
+      <h2>一、集合全景架构与日常上手选型指南</h2>
+      <p>Java 集合分两大门派（绝不要说成继承同一个类！）：<strong><code>Collection</code> 单列集合</strong>（<code>List / Set / Queue</code>）和 <strong><code>Map</code> 双列键值对集合</strong>（注意 <code>Map</code> 和 <code>Collection</code> 完全平行没血缘关系！）。</p>
+
       <div class="table-wrap">
         <table>
-          <thead><tr><th>接口派系</th><th>常用类</th><th>底层数据结构</th><th>核心特性与工程避坑</th></tr></thead>
+          <thead><tr><th>家族/类名</th><th>真实底层数据结构</th><th>核心特性 &amp; 线程安全</th><th>实战与项目真实选型</th></tr></thead>
           <tbody>
-            <tr><td><strong>List</strong></td><td><code>ArrayList</code></td><td>动态数组（默认初容 10，<strong>1.5 倍</strong>扩容）</td><td>实现 <code>RandomAccess</code> 随机下标读取 O(1)；中间插删挪元素 O(n)；线程不安全</td></tr>
-            <tr><td><strong>List</strong></td><td><code>LinkedList</code></td><td>双向链表</td><td>头尾增删 O(1)，按索引查 <code>get(i)</code> 慢（双向二分遍历找位置）O(n)</td></tr>
-            <tr><td><strong>List</strong></td><td><code>CopyOnWriteArrayList</code></td><td><strong>写时复制数组</strong></td><td>读不加锁；写入时加锁拷贝一份新数组再改指向——适合白名单/配置监听（读极多写极少），内存翻倍</td></tr>
-            <tr><td><strong>Set</strong></td><td><code>HashSet</code> / <code>LinkedHashSet</code> / <code>TreeSet</code></td><td>分别包了 <code>HashMap</code> / <code>LinkedHashMap</code> / <code>TreeMap</code>（值放固定静态占位对象 <code>PRESENT</code>）</td><td><code>HashSet</code> 无序 O(1) 去重；<code>LinkedHashSet</code> 按插入有序；<code>TreeSet</code> 红黑树可排序</td></tr>
-            <tr><td><strong>Map</strong></td><td><code>HashMap</code> / <code>LinkedHashMap</code> / <code>TreeMap</code></td><td>数组+链表+红黑树 / +双向链表 / 红黑树</td><td><code>LinkedHashMap</code> 开 <code>accessOrder=true</code> + 重写 <code>removeEldestEntry</code> 5 行代码实现 LRU 缓存！</td></tr>
-            <tr><td><strong>并发 Map</strong></td><td><code>ConcurrentHashMap</code></td><td>CAS + <code>synchronized</code> 锁单桶头节点</td><td><strong>严禁 key 或 value 为 <code>null</code>！</strong>（二义性：多线程下分不清是 key 不存在还是存了 null）</td></tr>
+            <tr><td><strong><code>ArrayList</code></strong></td><td>连续动态 <code>Object[]</code> 数组</td><td>随机按索引 O(1)，尾插 O(1)，头/中插 O(n)；✗ 非线程安全</td><td><strong>日常 95% 查询列表首选</strong>（如核销券批量查、DTO 返回列表）</td></tr>
+            <tr><td><strong><code>LinkedList</code></strong></td><td>双向链表（兼任 <code>Deque</code>）</td><td>按位置随机访 O(n)，头尾增删 O(1)，<strong>每 Node 多 24B 指针极占内存</strong></td><td>现代很少纯当 List 用；真要做栈/双端队列用 **<code>ArrayDeque</code>** 更快！</td></tr>
+            <tr><td><strong><code>CopyOnWriteArrayList</code></strong></td><td>数组写时复制</td><td><strong>✓ 线程安全</strong>：写加 ReentrantLock 拷新数组，读零锁！</td><td>只适合<strong>极多读、极少写</strong>的监听器/路由规则白名单缓存</td></tr>
+            <tr><td><strong><code>HashSet / TreeSet / LinkedHashSet</code></strong></td><td>全是对应 **Map 的马甲**（Key 存元素，Value 全统一塞固定空对象 <code>PRESENT</code>！）</td><td>HashSet 无序 O(1)；LinkedHashSet 保插入顺序；TreeSet 红黑树有序 O(log n)</td><td>商户黑名单去重 (<code>HashSet</code>)、要求排好序输出选 <code>TreeSet</code></td></tr>
+            <tr><td><strong><code>HashMap / LinkedHashMap / TreeMap</code></strong></td><td>1.8 数组+链表+红黑树 / +双向链表 / 纯红黑树</td><td>HashMap 允许 1 个 <code>null</code> Key；TreeMap 不许 <code>null</code> Key；✗ 非线程安全</td><td>缓存、手写 LRU (<code>LinkedHashMap</code>)、按序聚合 (<code>TreeMap</code>)</td></tr>
+            <tr><td><strong><code>ConcurrentHashMap</code></strong></td><td>1.7 分段锁；<strong>1.8 CAS + synchronized 锁单桶头节点</strong></td><td><strong>✓ 并发神器</strong>；<strong>严格禁止 Key 或 Value 为 null！</strong></td><td>本地规则表达式编译缓存（<code>AviatorExprEvaluator</code> 缓存槽）</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2>二、面试绝对王者：<code>HashMap</code> JDK 1.7 vs 1.8 源码级全剖析</h2>
+      <div class="code-wrap">
+        <div class="code-head"><span>日常集合必会实操代码：Fail-Fast 安全删元素、数组互转坑 &amp; 正确遍历 Map</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>import java.util.*;
+
+public class CollectionPracticeTraps {
+    public static void main(String[] args) {
+        // 1. ⚠️ Arrays.asList() 巨大坑：返回的不是 ArrayList，而是一个长度写死的内部类视图！
+        List&lt;String&gt; fixed = Arrays.asList("A", "B");
+        // fixed.add("C");  // ❌ 直接炸 UnsupportedOperationException！
+        List&lt;String&gt; mutable = new ArrayList&lt;&gt;(Arrays.asList("A", "B")); // ✓ 必须包一层构造器！
+
+        // 2. ⚠️ Fail-Fast 经典崩溃复现：绝不能在增强 for-each 循环里直接调 list.remove()！
+        // for (String s : mutable) { if ("A".equals(s)) mutable.remove(s); } // ❌ 炸 ConcurrentModificationException！
+        // 原因：for-each 本质用的是迭代器，触发结构改写导致 modCount != expectedModCount 快速失败报错！
+        // ✓ 正解 A（Java 8 最简洁）：removeIf 底层安全迭代
+        mutable.removeIf(s -&gt; "A".equals(s));
+        // ✓ 正解 B：显式拿 Iterator 调用 it.remove()（每次同步刷新 expectedModCount）
+        Iterator&lt;String&gt; it = mutable.iterator();
+        while (it.hasNext()) {
+            if ("B".equals(it.next())) it.remove();
+        }
+
+        // 3. 阿里开发手册规范遍历 Map（别再用 keySet() 再次二次 get(k) 查找！）
+        Map&lt;String, Integer&gt; stockMap = new HashMap&lt;&gt;(16); // ✓ 指定初始容量 = (预计数 / 0.75) + 1 防频繁扩容!
+        stockMap.put("SKU_01", 10);
+        stockMap.forEach((k, v) -&gt; System.out.println(k + " -&gt; " + v));
+    }
+}</pre>
+      </div>
+
+      <h2>二、<code>ArrayList</code> 源码扩容逻辑与 <code>RandomAccess</code></h2>
+      <ul>
+        <li><strong>懒加载机制</strong>：使用无参构造 <code>new ArrayList&lt;&gt;()</code> 时，初始底层 <code>elementData</code> 其实是一个**长度为 0 的空数组**（直到第一次调用 <code>add()</code> 时才真正扩容开辟默认容量 **10**！极大省内存）。</li>
+        <li><strong>1.5 倍扩容源码公式</strong>：放不下第 11 个元素触发 <code>grow()</code>，新容量等于 <strong><code>int newCapacity = oldCapacity + (oldCapacity &gt;&gt; 1);</code></strong>（10 → 15 → 22 → 33），再调 <code>Arrays.copyOf</code> 完成新老数组迁移。知道数据规模时直接传 <code>new ArrayList&lt;&gt;(1000)</code> 能完全免去中途反复复制数组！</li>
+        <li><strong><code>RandomAccess</code> 标记接口</strong>：<code>ArrayList</code> 实现了空的 <code>RandomAccess</code> 接口，告诉 <code>Collections.binarySearch</code> 等工具“我支持数组下标 <code>O(1)</code> 闪现访问，用普通 <code>for(int i=0...)</code>”；而 <code>LinkedList</code> 没实现它，必须走迭代器（否则每写一次 <code>list.get(i)</code> 都从头挪 <code>i</code> 步，总耗时飙到 <code>O(n²)</code> 卡爆！）。</li>
+      </ul>
+
+      <h2>三、面试绝对王者：<code>HashMap</code> JDK 1.7 vs 1.8 源码级深度剖析</h2>
+      <p>被问烂了也必须每个字说进面试官心坎里，下面用源码级逻辑 + 原创图解拆干净 6 个必考问题：</p>
 
       <div class="figure-box">
-        <svg viewBox="0 0 820 210" style="max-width:780px;width:100%;height:auto;">
-          <rect x="8" y="8" width="804" height="194" rx="12" fill="#fff" stroke="#cbd5e1"/>
-          <text x="24" y="34" font-size="13" font-weight="700" fill="#0f172a">HashMap (JDK 8) 核心结构与四大精妙数学设计</text>
-          <g font-family="Consolas,monospace" font-size="12" text-anchor="middle">
-            <rect x="26" y="54" width="52" height="30" fill="#eff6ff" stroke="#3b82f6"/><text x="52" y="74" fill="#1d4ed8">0</text>
-            <rect x="26" y="84" width="52" height="30" fill="#f1f5f9" stroke="#cbd5e1"/><text x="52" y="104" fill="#64748b">1</text>
-            <rect x="26" y="114" width="52" height="30" fill="#ecfdf5" stroke="#10b981"/><text x="52" y="134" fill="#059669">2</text>
-            <rect x="26" y="144" width="52" height="30" fill="#f1f5f9" stroke="#cbd5e1"/><text x="52" y="164" fill="#64748b">...</text>
-          </g>
-          <line x1="78" y1="69" x2="112" y2="69" stroke="#2563eb" stroke-width="2"/>
-          <rect x="112" y="54" width="115" height="30" rx="6" fill="#eff6ff" stroke="#2563eb"/>
-          <text x="169" y="74" text-anchor="middle" font-size="11.5" fill="#1e40af" font-weight="700">Node K1:V1</text>
-          <line x1="227" y1="69" x2="262" y2="69" stroke="#2563eb" stroke-width="2"/>
-          <rect x="262" y="54" width="128" height="30" rx="6" fill="#eff6ff" stroke="#2563eb"/>
-          <text x="326" y="74" text-anchor="middle" font-size="11.5" fill="#1e40af" font-weight="700">Node K2:V2(尾插)</text>
+        <svg viewBox="0 0 820 230" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="218" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">HashMap JDK 1.8 底层布局 &amp; 2 倍扩容神技（e.hash &amp; oldCap == 0 无感高低位拆链）</text>
 
-          <line x1="78" y1="129" x2="112" y2="129" stroke="#059669" stroke-width="2"/>
-          <rect x="112" y="106" width="278" height="68" rx="8" fill="#ecfdf5" stroke="#10b981"/>
-          <text x="251" y="128" text-anchor="middle" font-size="12" fill="#065f46" font-weight="700">链表转红黑树 vs 退化阈值</text>
-          <text x="251" y="147" text-anchor="middle" font-size="11.5" fill="#047857">• 链长 &gt; 8 且 数组容量 &ge; 64 → 树化 O(logN)</text>
-          <text x="251" y="164" text-anchor="middle" font-size="11.5" fill="#047857">• 扩容拆树后节点 &le; 6 → 退回链表(防震荡)</text>
+          <!-- Buckets -->
+          <rect x="24" y="48" width="48" height="156" rx="6" fill="#f1f5f9" stroke="#64748b"/>
+          <text x="48" y="70" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">[0]</text>
+          <text x="48" y="104" font-size="11" font-weight="700" fill="#2563eb" text-anchor="middle">[5]</text>
+          <text x="48" y="146" font-size="11" font-weight="700" fill="#059669" text-anchor="middle">[9]</text>
+          <text x="48" y="186" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">[15]</text>
 
-          <rect x="415" y="52" width="380" height="132" rx="10" fill="#fffbeb" stroke="#fcd34d"/>
-          <text x="430" y="75" font-size="12.5" font-weight="700" fill="#92400e">必背的 4 个高频源码原理</text>
-          <text x="430" y="96" font-size="11.5" fill="#475569">1. 扰动哈希：h ^ (h &gt;&gt;&gt; 16) 让高16位也参与定桶，降碰撞</text>
-          <text x="430" y="116" font-size="11.5" fill="#475569">2. 容量必为 2 的幂：(n - 1) &amp; hash 替代取模且散列均匀</text>
-          <text x="430" y="136" font-size="11.5" fill="#475569">3. 负载因子 0.75：时间与空间的数学权衡（泊松分布算出来）</text>
-          <text x="430" y="156" font-size="11.5" fill="#b45309" font-weight="700">4. JDK8 扩容黑科技：e.hash &amp; oldCap == 0 留原位，否则 +oldCap</text>
-          <text x="430" y="174" font-size="11" fill="#64748b">   → 免去 rehash，直接将链表平劈成“低位链 + 高位链”！</text>
+          <!-- Bucket 5 LinkedList -> RedBlack Tree -->
+          <rect x="92" y="88" width="90" height="30" rx="6" fill="#eff6ff" stroke="#3b82f6"/>
+          <text x="137" y="107" font-size="10.5" font-weight="700" fill="#1e40af" text-anchor="middle">Node (尾插)</text>
+          <rect x="200" y="88" width="90" height="30" rx="6" fill="#eff6ff" stroke="#3b82f6"/>
+          <text x="245" y="107" font-size="10.5" font-weight="700" fill="#1e40af" text-anchor="middle">Node ··· ≥8</text>
+          <rect x="312" y="84" width="135" height="38" rx="7" fill="#fff1f2" stroke="#e11d48"/>
+          <text x="379" y="101" font-size="10.5" font-weight="700" fill="#9f1239" text-anchor="middle">TreeNode 红黑树</text>
+          <text x="379" y="115" font-size="9.5" fill="#be123c" text-anchor="middle">树长≥8 且 数组≥64</text>
+          <path d="M72 103 L90 103 M182 103 L198 103 M290 103 L310 103" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#hm-arr)"/>
+
+          <!-- Resize splitting -->
+          <rect x="468" y="48" width="328" height="156" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+          <text x="482" y="69" font-size="12" font-weight="700" fill="#065f46">1.8 扩容 (16→32) 免重算 hash 黑科技：</text>
+          <text x="482" y="92" font-size="11" fill="#334155">只需要看新冒出来的那第 5 位 (即 <code>e.hash &amp; oldCap</code>)：</text>
+          <rect x="482" y="106" width="300" height="36" rx="6" fill="#ffffff" stroke="#10b981"/>
+          <text x="632" y="128" font-size="11" font-weight="700" fill="#047857" text-anchor="middle">结果为 0 → 低位链 loHead：死守原下标 [5] 不动！</text>
+          <rect x="482" y="150" width="300" height="36" rx="6" fill="#fef3c7" stroke="#d97706"/>
+          <text x="632" y="172" font-size="11" font-weight="700" fill="#92400e" text-anchor="middle">结果为 1 → 高位链 hiHead：精准移到 [5 + 16 = 21]！</text>
+          <defs><marker id="hm-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#3b82f6"/></marker></defs>
         </svg>
-        <div class="figure-cap">图：JDK 8 HashMap 底层结构、高低位链拆解扩容与红黑树转化规则</div>
+        <div class="figure-cap">图：HashMap 1.8 树化双条件与零 rehash 位运算拆链扩容机制（彻底杜绝 1.7 头插成环死循环）</div>
       </div>
 
-      <h3>2.1 追问 1：为什么 JDK 1.7 多线程扩容会死循环（CPU 100%）？JDK 1.8 修好了吗？</h3>
+      <ol>
+        <li><strong>为什么 HashMap 数组长度永远必须是 <code>2 的幂次方</code>（16, 32, 64...）？</strong>
+          两大绝妙数学原因：① 计算下标时可用极快的位运算 <strong><code>(n - 1) &amp; hash</code> 等价替代耗时的求余运算 <code>hash % n</code></strong>（前提正是 n 为 2^k 时，n-1 二进制全是连续的 <code>1111</code> 掩码！）；② 如上图所示，扩容 2 倍时无需再重新调用 <code>hashCode()</code>，只需判断新增的高 1 比特位是 0 还是 1，元素要么留在原位，要么挪去 <code>原下标 + oldCap</code>！</li>
+        <li><strong>扰动函数 <code>(h = key.hashCode()) ^ (h &gt;&gt;&gt; 16)</code> 是干嘛的？</strong>
+          一个 int 哈希有 32 位，但在桶数组只有 16 时 <code>(16 - 1) &amp; hash</code> 只会截取最低 4 位用，高 28 位完全浪费！把高 16 位无符号右移下来与低 16 位做异或，相当于让<strong>高 16 位和低 16 位的信息混合共同决定下标</strong>，用最低计算成本大幅减少哈希碰撞！</li>
+        <li><strong>为什么负载因子默认是 <code>0.75</code>？什么时候树化，什么时候又退化成链表？</strong>
+          <code>0.75</code> 是时间与空间的泊松分布黄金平衡（设成 1.0 省空间但碰撞狂飙退化成链表慢；设成 0.5 碰撞少但浪费一半内存和频繁扩容）。<br>
+          <strong>树化两大必须同时满足的条件</strong>：<strong>链表长度 <code>&gt;= 8</code> 且 整个数组容量 <code>&gt;= 64</code></strong>（如果数组只有 16 或 32，先优先 2 倍扩容直接把链表摊散，杀鸡不用红黑树牛刀！）；<br>
+          <strong>为什么阈值偏偏选 8 和 6？</strong> 根据泊松分布概率公式计算，在随机均匀哈希且负载因子 0.75 下，单个桶长到 8 的概率已经跌破 <strong>千万分之六 (0.00000006)</strong>，真长到 8 几乎必定是遇到恶意哈希攻击或极差 <code>hashCode</code>，该上红黑树把查询从 O(n) 救回 O(log n)；而退化回链表选 <code>6</code> 是为了防止刚好处于 7↔8 临界值反复插删触发“树/链表频繁震荡转换”！</li>
+        <li><strong>JDK 1.7 死循环（CPU 100%）怎么发生在多线程并发下的？1.8 就线程安全了吗？</strong>
+          JDK 1.7 扩容采用<strong>链表头插法</strong>（新节点插在链表头导致原有顺序彻底反转）：线程 A 刚把 <code>e-&gt;next</code> 指针记到一半挂起，线程 B 顺手完成整张表迁移反转成了 <code>B -&gt; A</code>；线程 A 醒来继续按老记忆把 <code>A</code> 接回 <code>B</code> 后面——形成闭环 <code>A &lt;-&gt; B</code>！之后只要有人调用 <code>get()</code> 踩进这个死环链表，CPU 当场 100% 转死！<br>
+          ⚠️ <strong>1.8 改用尾插法确实彻底消除了死循环闭环，但仍然【非线程安全】！</strong> 因为 <code>put</code> 无锁，多线程并发写入同一桶时依然会出现后写把先写直接**覆盖丢失（数据覆盖）**或 <code>++size</code> 计数错误！高并发必选 **<code>ConcurrentHashMap</code>**！</li>
+      </ol>
+
+      <h2>四、<code>ConcurrentHashMap</code>、<code>LinkedHashMap</code> 与并发阻塞队列</h2>
+
+      <div class="compare-grid">
+        <div class="compare-box bad">
+          <h4>JDK 1.7 ConcurrentHashMap：Segment 分段锁</h4>
+          <p style="font-size:13.5px;margin:0;">把大数组切成默认 16 个固定 <code>Segment</code> 小房间（每个 Segment 继承 <code>ReentrantLock</code> 管一小撮桶）。最多支持 16 个线程同时写；锁粒度偏大且二次哈希定位繁琐。</p>
+        </div>
+        <div class="compare-box good">
+          <h4>JDK 1.8 ConcurrentHashMap：CAS + synchronized 锁单桶头节点</h4>
+          <p style="font-size:13.5px;margin:0;">彻底抛弃 Segment，结构对齐 HashMap 1.8（数组+链表+红黑树）：<strong>① 空桶首次插入直接用无锁 <code>CAS</code> 放进头节点</strong>；<strong>② 桶已被占用则只对这一个桶的头节点加 <code>synchronized</code> 锁</strong>（数组越大，锁并发度线性提升至几千上万！读方法 <code>get()</code> 全程用 <code>volatile</code> 读零加锁）；<strong>③ 统计总元素个数 <code>size()</code> 借鉴 <code>LongAdder</code> 分段数组 <code>CounterCell</code> + baseCount 抗争用；扩容时支持多线程协同一起搬桶（<code>ForwardingNode</code>）！</strong></p>
+        </div>
+      </div>
+
       <ul>
-        <li><strong>JDK 1.7 的锅</strong>：采用<strong>头插法</strong>迁移链表节点！假设老桶里有 <code>A → B</code>，两个线程同时扩容，线程 1 刚拿到 <code>e=A, next=B</code> 就被挂起；线程 2 跑完扩容用头插法把新桶链条反转成了 <code>B → A</code>；线程 1 醒来继续按旧引用头插，直接把指针连成 <strong><code>A ↔ B</code> 闭环死循环</strong>！下次谁一 <code>get</code> 这条链，CPU 直接 100% 死转。</li>
-        <li><strong>JDK 1.8 的改进</strong>：改成了<strong>尾插法（保持节点原有前后顺序）</strong>，并且拆分成低位链表（留在原下标 <code>i</code>）和高位链表（搬去 <code>i + oldCap</code>），<strong>彻底消灭了扩容成环死循环</strong>。但注意：多线程同时 <code>put</code> 依然会发生<strong>数据覆盖丢失</strong>，并发场景必须用 <code>ConcurrentHashMap</code>！</li>
+        <li><strong>为什么 <code>ConcurrentHashMap</code> 绝对禁止 <code>key == null</code> 或 <code>value == null</code>（而普通 HashMap 允许）？</strong>
+          为了消灭多线程下的<strong>“二义性陷阱”</strong>！单线程 <code>HashMap.get(k)</code> 返回 <code>null</code> 时，你可以立刻补一句 <code>map.containsKey(k)</code> 确认究竟是“压根没有这个 key”还是“value 故意存了个 null”；但在多线程并发环境下，你刚拿 <code>get(k)</code> 得到 <code>null</code>，下一微秒还没调到 <code>containsKey(k)</code>，别的线程刚好把 k 删掉或插进来了——永远无法分辨！所以并发大佬 Doug Lea 直接源头禁 null！</li>
+        <li><strong><code>CopyOnWriteArrayList</code> 原理 &amp; 缺陷</strong>：写（<code>add/set/remove</code>）时内部先加 <code>ReentrantLock</code>，把老数组完整 <code>Arrays.copyOf</code> 复制一份长度 +1/-1 的新数组，在新数组改完再将底层 <code>volatile</code> 数组引用指针切过去，期间所有读线程毫无阻塞继续读老数组。<strong>两大缺陷</strong>：① 占双倍堆内存（大数组写多触发频繁 Full GC）；② 数据强一致性延迟（刚写完另一线程可能读到旧快照）。</li>
       </ul>
 
-      <h3>2.2 追问 2：如果我写 <code>new HashMap&lt;&gt;(10)</code>，底层实际开辟多大？</h3>
-      <p>底层会调用 <code>tableSizeFor(10)</code> 向上取最近的 2 的幂：<strong><code>16</code></strong>！（因为 16 × 0.75 = 12 &gt; 10，刚好能装下 10 个元素而不触发中途扩容！如果已知要装 1000 个元素，按 <code>1000 / 0.75 + 1 = 1334</code> 设初容，底层开 2048，零扩容一次到位）。</p>
+      <div class="code-wrap">
+        <div class="code-head"><span>10 行基于 LinkedHashMap 手写面试可用 LRU + Java 线程池核心 BlockingQueue 对比</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>import java.util.*;
 
-      <h2>三、迭代器陷阱：Fail-Fast（快速失败）vs Fail-Safe（安全失败）</h2>
-      <ul>
-        <li><strong>为什么用 <code>for (String s : list)</code> 一边遍历一边 <code>list.remove(s)</code> 会直接报 <code>ConcurrentModificationException</code>？</strong>
-          <br>这叫 <strong>Fail-Fast 机制</strong>。<code>ArrayList / HashMap</code> 内部记了一个修改次数计数器 <code>modCount</code>；创建迭代器时记录期望值 <code>expectedModCount = modCount</code>。一旦你直接调集合的 <code>remove/add</code> 改变了结构却没通知迭代器，下一轮遍历校验发现不等，立刻抛异常报警！
-          <br><strong>正确删法</strong>：① 用迭代器的 <code>it.remove()</code>；② 或直接用 Java 8 一行搞定：<strong><code>list.removeIf(item -&gt; 条件)</code></strong>！</li>
-        <li><strong>Fail-Safe</strong>：如 <code>ConcurrentHashMap / CopyOnWriteArrayList</code> 允许遍历时并发修改，不会抛异常，但可能看到弱一致视图。</li>
-      </ul>
+// 利用 LinkedHashMap 自带访问顺序模式(accessOrder=true)，10 行写出支持并发保护外层加锁即用的 LRU！
+class SimpleLRU&lt;K, V&gt; extends LinkedHashMap&lt;K, V&gt; {
+    private final int cap;
+    public SimpleLRU(int cap) {
+        // 第3个参数 true = 开启访问顺序(每次 get/put 自动把该节点挪到双向链表尾部)
+        super(cap, 0.75f, true);
+        this.cap = cap;
+    }
+    @Override
+    protected boolean removeEldestEntry(Map.Entry&lt;K, V&gt; eldest) {
+        return size() &gt; cap; // 当大小超过上限，自动踢掉链头最老没用的那个！
+    }
+}</pre>
+      </div>
 
-      <h2>四、并发队列：线程池底座靠哪几款 <code>BlockingQueue</code>？</h2>
+      <h3>线程池靠哪四大 <code>BlockingQueue</code> 撑腰？</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>阻塞队列</th><th>底层结构</th><th>是否有界 &amp; 锁机制</th><th>典型应用场景</th></tr></thead>
+          <thead><tr><th>阻塞队列</th><th>底层结构 &amp; 有界/无界</th><th>锁实现原理 &amp; 踩坑预警</th></tr></thead>
           <tbody>
-            <tr><td><strong><code>ArrayBlockingQueue</code></strong></td><td>定长数组</td><td><strong>强制有界</strong>；出入队共用同一把 <code>ReentrantLock</code></td><td>严格防 OOM 的生产线程池任务队列</td></tr>
-            <tr><td><strong><code>LinkedBlockingQueue</code></strong></td><td>单向链表</td><td>默认无界 <code>Integer.MAX_VALUE</code>（可手传容量）；<strong>读写双锁分离</strong>（吞吐更高）</td><td>吞吐优先但记得<strong>必传有界容量</strong></td></tr>
-            <tr><td><strong><code>SynchronousQueue</code></strong></td><td><strong>根本不存元素！</strong></td><td>容量为 0，放一个必须等另一个线程接走</td><td><code>Executors.newCachedThreadPool</code> 底座（来任务立即交付或开新线程）</td></tr>
-            <tr><td><strong><code>DelayQueue</code></strong></td><td>基于 <code>PriorityQueue</code> 小顶堆</td><td>无界；按过期时间排序，只有到期元素才能被 <code>take()</code> 取出</td><td>单机轻量级延迟任务（注意：集群部署还是要用 <strong>XXL-JOB 或 MQ</strong>）</td></tr>
+            <tr><td><strong><code>ArrayBlockingQueue</code></strong></td><td>定长循环数组 · <strong>必须显式指定有界容量</strong></td><td><strong>1 把重入锁 <code>ReentrantLock</code> 管全部读写</strong>（入队出队互相争夺同一把锁）</td></tr>
+            <tr><td><strong><code>LinkedBlockingQueue</code></strong></td><td>单向链表 · 默认容量 <code>Integer.MAX_VALUE (21亿! 变相无界)</code></td><td><strong>两把锁读写分离！（<code>putLock</code> 和 <code>takeLock</code> 各管各的，并发吞吐远高于 ArrayBlockingQueue！）</strong><br>⚠️ 警告：做线程池务必手动传界限，否则任务积压直接堆 OOM！</td></tr>
+            <tr><td><strong><code>PriorityBlockingQueue</code></strong></td><td>二叉小顶堆数组 · 无界</td><td>支持按优先级出队（如 VIP 高优先级通知任务插队先跑）</td></tr>
+            <tr><td><strong><code>SynchronousQueue</code></strong></td><td><strong>容量为 0！不存任何元素</strong></td><td>来一个生产者线程必须现场阻塞等一个消费者线程手递手接走（<code>CachedThreadPool</code> 默认用它直接猛拉新线程）</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2>五、一面高频追问自测</h2>
+      <h2>五、Java 集合源码高频连环追问自测（7 道）</h2>
+
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：<code>ConcurrentHashMap</code> 在 JDK 1.7 和 1.8 有哪些核心进化？为什么不锁读操作？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：<code>ArrayList</code> 每次扩容都是 1.5 倍吗？为什么默认不一开始就初始化成 10？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          ① 结构由 JDK 1.7 的“<code>Segment</code> 分段锁 + 数组 + 链表”，进化为 JDK 1.8 的“<code>Node</code> 数组 + 链表 + 红黑树”；② 锁粒度从“锁一大段”缩小到只“用 <code>CAS</code> 填空白桶 + 用 <code>synchronized</code> 锁住发生碰撞的<strong>单个桶头节点</strong>”，并发度直接提升到与数组长度同步；③ 节点的值 <code>val</code> 和后继指针 <code>next</code> 都用 <strong><code>volatile</code></strong> 修饰，保证写完立刻对主内存可见，所以读操作 <code>get()</code> 全程无锁飞快；④ <code>size()</code> 统计借鉴 <code>LongAdder</code> 分段累加思想 <code>baseCount + CounterCell[]</code> 消除单热点计数竞争！
+          ① JDK 8 无参构造时延迟分配空数组（长度 0），第一次 add 时才设为 10（因为海量场景里代码 <code>new ArrayList&lt;&gt;()</code> 了之后压根一个元素没放就返回了，延迟分配能省下海量无意义的 10 槽数组内存）；<br>
+          ② 绝大多数情况每次按 <code>old + (old &gt;&gt; 1)</code> 扩 1.5 倍，但<strong>特殊情况</strong>：如果调用 <code>addAll</code> 一次性倒进来 100 个元素，1.5 倍（15）依然装不下，此时会直接跳过 1.5 倍，直接扩到刚好够装的所需最小容量 <code>minCapacity</code>！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：向一个不带泛型、已存了 1 万条数据的 <code>HashMap</code> 传入自定义对象当 Key，怎么保证万无一失不丢数据？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          必须满足三条铁律：① 这个 Key 类必须正确同时重写 <code>equals()</code> 与 <code>hashCode()</code>（逻辑相等的对象保证算出相同 hashCode）；② <strong>强烈建议把参与计算 <code>hashCode()</code> 的关键字段设计成 <code>final</code> 不可变！</strong> 如果先把对象放进 HashMap 当 Key，接着在外部调 <code>key.setId(999)</code> 改了字段值导致哈希值变了，之后既 <code>get</code> 不到也 <code>remove</code> 不掉，那个 Entry 永远幽灵般泄漏死在表里！；③ 如果知道要放 10000 条，创建时直接 <code>new HashMap&lt;&gt;((int)(10000 / 0.75) + 1)</code> 免去中途多次 resize！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：在 JDK 1.8 下，<code>HashMap</code> 往链表转红黑树以后，一直删元素节点数降到 7 会立刻退回链表吗？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>不会立刻在 7 退回！</strong> JDK 1.8 在 <code>remove()</code> 节点及扩容拆分 <code>split()</code> 时设定的退化（<code>UNTREEIFY_THRESHOLD</code>）阈值是 <strong><code>&lt;= 6</code></strong>！中间故意留出 <code>7</code> 这道缓冲滞回区，专门避免调用方恰好在长度 7 和 8 之间反复插入删除引发链表和红黑树来回“仰卧起坐”重构消耗性能。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：JDK 1.8 的 <code>ConcurrentHashMap</code> 为什么把 1.7 的 <code>ReentrantLock</code> 换回 <code>synchronized</code> 了？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          三大原因：① 经过 JDK 6+ 的<strong>锁消除、锁粗化、偏向锁/轻量级锁自旋升级</strong>优化后，无重度竞争时 <code>synchronized</code> 性能已经彻底追平 <code>ReentrantLock</code>；② <strong>大幅省内存</strong>：JDK 1.7 每个 Segment 都要继承 ReentrantLock 自带一堆节点对象头占内存，而 JDK 1.8 直接锁住每个桶现成的头节点 <code>Node</code>，配合 JVM 自带 <code>synchronized</code> 锁升级标记在 Node 原有 Mark Word 里完成，<strong>零额外对象内存开销！</strong> ③ 锁粒度从几百个桶共享 1 把 Segment 锁细化到了**单个桶头节点**，并发度提高几十倍！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：<code>Collections.synchronizedMap()</code>、<code>Hashtable</code> 和 <code>ConcurrentHashMap</code> 的本质区别？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <code>Hashtable</code>（老古董已淘汰）与 <code>Collections.synchronizedMap</code> 本质都是<strong>整张大表一把大锁（把所有 <code>get/put/size</code> 全部堵死成全表串行排队）</strong>，哪怕只读一个不冲突的桶也得等别人写完释放全表锁，且 <code>Hashtable</code> 在复合操作如“先查再删”时依然不是原子安全；而 <code>ConcurrentHashMap</code> 读操作无锁 + 写只锁单桶头节点，还自带原子的 <code>computeIfAbsent / putIfAbsent</code>！<br>
+          ⚠️ 特别注意：<code>ConcurrentHashMap.computeIfAbsent(k, mappingFunc)</code> 如果你在回调 <code>mappingFunc</code> 里又试图写同一个或落到同个桶的另一把 Key，在 Java 8 中会引发递归原地等待死锁！（Java 9+ 会直接抛 <code>IllegalStateException: Recursive update</code>）。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q6：Fail-Fast 和 Fail-Safe 具体代表容器各有哪些？各自在原理上怎么做到的？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <ul>
+            <li><strong>Fail-Fast（快速失败）</strong>：代表 <code>ArrayList / HashMap / HashSet</code>。在集合里维护一个整型修改计数器 <code>modCount</code>；拿到迭代器瞬间记录 <code>expectedModCount = modCount</code>。每次遍历 <code>next()</code> 前先检查两者一不一致，不相等（比如循环时被别人或自己直接调 <code>list.remove</code> 偷改过结构）立刻爆炸抛 <code>ConcurrentModificationException</code> 防止后续继续读错！</li>
+            <li><strong>Fail-Safe（安全失败）</strong>：代表 <code>CopyOnWriteArrayList / ConcurrentHashMap</code>（在 <code>java.util.concurrent</code> 包下）。迭代器拿到的是创建瞬间的快照视图或并发弱一致性视图，迭代期间原容器怎么增删都不会抛异常，但可能看不到迭代开始后刚新插的数据。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q7：在你们项目中，“人群规则表达式编译缓存在本地” 和 “商家白名单校验” 各应该怎么选集合？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          ① <strong>Aviator 表达式本地缓存</strong>（<code>AviatorExprEvaluator</code>）：高并发请求高频 <code>get(expr)</code> 读取，遇到新表达式偶尔写入编译好的 <code>Expression</code>——标准使用 <strong><code>ConcurrentHashMap</code></strong> 配合原子加载缓存，读完全无锁；<br>
+          ② <strong>商家多店白名单集合判存在</strong>：读出某活动的允许核销门店列表 <code>allowedStoreIds</code> 时，不要放在 <code>List</code> 里做每次 <code>O(n)</code> 遍历 <code>contains</code>，放进 **<code>HashSet&lt;String&gt;</code>**（按 <code>O(1)</code> 秒判核销权限）；如果是在全局系统监听器/热加载黑白名单列表（1天改1次、每秒读1万次），选 **<code>CopyOnWriteArrayList</code>**。
         </div>
       </div>
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>05b · 设计模式与面向对象原则实战 | 个人全栈学习博客</title>
+  <title>05b · 设计模式与 SOLID 原则：双项目真源码级全解 | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,71 +17,226 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill">阶段二 · 简历技能：设计模式实战</span>
-          <span class="pill green">单例 / 策略 / 责任链 / 状态机</span>
-          <span class="pill amber">模板 / 代理 / 适配器 / SOLID 原则</span>
+          <span class="pill">阶段二 · 设计模式与架构思维（全代码版）</span>
+          <span class="pill">SOLID 6 原 则 · DCL / Enum 单例</span>
+          <span class="pill green">策略+工厂 / 责任链 / 模板方法 / 状态机 / 观察者</span>
         </div>
-        <h1>05b · 设计模式与 SOLID 原则：告别面条式 <code>if-else</code>，用真实项目案例学透 10 大核心模式</h1>
+        <h1>05b · 设计模式与 SOLID 原则：告别面条式 <code>if-else</code>，用双项目代码吃透 11 大核心模式</h1>
         <p class="lead">
-          你简历里明确写着“能运用策略模式、责任链、状态机组织业务代码”。面试官最怕你只会死背 GOF 23 种模式名字——这一章紧扣你的团购平台与 PipeScope，把大厂最高频考到的 <strong>10 大设计模式 + 6 大设计原则</strong> 结合代码落点彻底讲透。
+          背设计模式最怕死背“饿汉/懒汉”却说不出项目里写在哪里。本篇直接从你简历强调的 <strong>「策略模式、责任链、状态机」</strong> 以及双项目底层真实架构切入：用完整可运行的 Java 代码逐一还原 <strong>DCL 双重检查锁 + 枚举单例</strong>、<strong>Builder / 装饰器 / 适配器 / 代理</strong>，重点深讲 <strong>Spring <code>Map&lt;String, Strategy&gt;</code> 自动装配策略+工厂</strong>、<strong>责任链规则引擎</strong>、<strong>模板方法清结算骨架</strong> 与 <strong>状态机流转枚举</strong>！
         </p>
       </div>
 
-      <h2>一、先懂思想：面向对象六大设计原则（SOLID）</h2>
-      <ul>
-        <li><strong>单一职责原则（SRP）</strong>：一个类只管一件事（比如 <code>CouponAllocator</code> 只算尾差，不连库不发 MQ）。</li>
-        <li><strong>开闭原则（OCP — 最核心！）</strong>：<strong>对扩展开放，对修改关闭</strong>。新增一个优惠玩法（如“第 2 件半价”），只新增一个策略实现类，绝不改原来已经稳定跑着的试算主流程！</li>
-        <li><strong>依赖倒置原则（DIP）</strong>：高层模块（<code>domain/application</code>）不应依赖底层实现（<code>MyBatis/Redis/SpringAI</code>），两者都应依赖抽象端口接口（例如 <code>IStockGate</code>）——这正是 7 模块 DDD + ArchUnit 的核心！</li>
-        <li><strong>接口隔离 / 里氏替换 / 迪米特法则（最少知道原则）</strong>：接口拆分细粒度（读写隔离）、子类能安全顶替父类不破坏约定、减少跨层乱调。</li>
-      </ul>
+      <h2>一、先立架构三观：面向对象六大设计原则（SOLID + 迪米特）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>原则名称</th><th>大白话本质</th><th>双项目真实落地写法</th></tr></thead>
+          <tbody>
+            <tr><td><strong>SRP 单一职责</strong></td><td>一个类只干一件事、只有一个导致它修改的原因</td><td><code>StockGateImpl</code> 只管 Lua 预占库存；<code>OutboxDispatcher</code> 只管可靠发消息</td></tr>
+            <tr><td><strong>OCP 开闭原则（最重要！）</strong></td><td><strong>对扩展开放，对修改关闭</strong>——新增功能靠加新类，不改老代码！</td><td>新增“VIP 折上折”只需新增一个 <code>VipDiscountStrategy</code> Bean，不动试算总入口代码</td></tr>
+            <tr><td><strong>LSP 里氏替换</strong></td><td>子类必须能毫无违和感顶替父类出场，不破坏父类契约</td><td>所有折扣实现继承 <code>AbstractDiscountCalculateService</code> 严格遵守 <code>实付 &gt; 0.01</code> 约定</td></tr>
+            <tr><td><strong>ISP 接口隔离</strong></td><td>别把 30 个方法塞进一个巨无霸胖接口里强迫子类空实现</td><td>把“领域仓储查数据”与“门店核销/部分退款命令”拆成细粒度专属端口接口</td></tr>
+            <tr><td><strong>DIP 依赖倒置（DDD 心脏）</strong></td><td>高层不直接依赖底层细节（MySQL/Redis），双方统一依赖抽象接口</td><td><code>Domain</code> 定义 <code>IStockGate</code> 接口；<code>Infrastructure</code> 实现 <code>StockGateImpl</code> 注入进来</td></tr>
+            <tr><td><strong>LoD 迪米特法则（最少知道）</strong></td><td>只跟直接朋友说话，别写 <code>a.getB().getC().getD().doX()</code> 火车链</td><td>上下文全收敛进 <code>ContextAssembler</code> / Aggregate 内部方法暴露简洁意图</td></tr>
+          </tbody>
+        </table>
+      </div>
 
-      <h2>二、创建型必考 3 大模式</h2>
-      <h3>2.1 单例模式（重点：手写 DCL 双重检查锁 + 为什么加 <code>volatile</code>？）</h3>
+      <h2>二、创建型 4 大高频模式：DCL 单例、枚举、工厂与链式建造者</h2>
       <div class="code-wrap">
-        <div class="code-head"><span>面试手写频率最高：双重检查锁（DCL）线程安全单例</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>public class Singleton {
-    // 必须加 volatile！防止 new Singleton() 指令重排把未初始化完毕的半成品对象暴露出去
-    private static volatile Singleton instance;
-    private Singleton() {}
+        <div class="code-head"><span>必考手写代码：DCL 双重检查锁单例（含 volatile 原因）+ 最安全的枚举单例 + Builder</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. 手写线程安全 DCL（Double-Checked Locking）懒汉单例
+public final class ConfigSingleton {
+    // ⚠️ 必须加 volatile！防止 `instance = new ConfigSingleton()` 指令重排导致其它线程拿到未初始化半成品对象！
+    private static volatile ConfigSingleton instance;
+    private ConfigSingleton() {} // 构造器私有化
 
-    public static Singleton getInstance() {
-        if (instance == null) {               // 第1次判空：大部分情况不为空直接无锁返回，性能极高
-            synchronized (Singleton.class) {
-                if (instance == null) {       // 第2次判空：防止两个线程同时通过第1次检查后重复创建
-                    instance = new Singleton();
+    public static ConfigSingleton getInstance() {
+        if (instance == null) {                  // 第 1 层检查：绝大多数已建好直接无锁快返回!
+            synchronized (ConfigSingleton.class) {
+                if (instance == null) {          // 第 2 层检查：防两个线程先后抢进锁重复 new!
+                    instance = new ConfigSingleton();
                 }
             }
         }
         return instance;
     }
 }
-// 补充更优雅写法：静态内部类（利用 JVM 类加载线程安全且懒加载）或 枚举单例（Effective Java 推荐，天然防反射和反序列化破坏！）</pre>
+
+// 2. 《Effective Java》最推崇的无懈可击单例：枚举单例（天然免疫反射强拆 + 天然免疫反序列化造第二个实例！）
+public enum GlobalSequenceEnum {
+    INSTANCE;
+    public long nextId() { return System.nanoTime(); }
+}
+
+// 3. Builder 建造者模式（当对象有七八个可选属性时彻底告别重叠 8 参数构造器！）
+public class VoucherDraft {
+    private final String couponId;
+    private final long allocFen;
+    private final String ruleDesc;
+    private VoucherDraft(Builder b) { this.couponId = b.couponId; this.allocFen = b.allocFen; this.ruleDesc = b.ruleDesc; }
+    public static Builder builder() { return new Builder(); }
+    public static class Builder {
+        private String couponId; private long allocFen; private String ruleDesc = "";
+        public Builder couponId(String v) { this.couponId = v; return this; }
+        public Builder allocFen(long v)   { this.allocFen = v; return this; }
+        public Builder ruleDesc(String v) { this.ruleDesc = v; return this; }
+        public VoucherDraft build() { return new VoucherDraft(this); }
+    }
+}</pre>
       </div>
       <ul>
-        <li><strong>工厂模式 &amp; 建造者（Builder）模式</strong>：工厂根据优惠类型 <code>MJ / ZK / ZJ</code> 路由出对应策略（或 Spring 直接注入 <code>Map&lt;String, DiscountStrategy&gt;</code> 自动装配）；Builder 模式解决构造参数太多乱序传错（如 <code>OpenAiEmbeddingOptions.builder().model(...).dimensions(...).build()</code>）。</li>
+        <li><strong>简单工厂 vs 工厂方法 vs 抽象工厂（一句话秒区分）</strong>：<br>
+          <strong>简单工厂</strong>是一个静态方法里面包了一堆 <code>switch/Map</code> 创建产品；<strong>工厂方法</strong>给每种产品单独配一个对应工厂子类（新增产品加个工厂即可，符合开闭原则）；<strong>抽象工厂</strong>用来一次性生产“一整套配套家族组件”（例如同时切换为 MySQL 套件或 PostgreSQL 套件的所有 DAO）。</li>
       </ul>
 
-      <h2>三、结构型与行为型必考 7 大模式（全部在你项目里有真代码！）</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>设计模式</th><th>它解决什么坏味道？</th><th>你两个项目里的真实落点</th></tr></thead>
-          <tbody>
-            <tr><td><strong>策略模式<br>(Strategy)</strong></td><td>消灭几十行 <code>if (type=="MJ") ... else if (type=="ZK") ...</code> 膨胀</td><td><code>DiscountStrategy</code> 体系：<code>FullReductionStrategy / DiscountRateStrategy / DirectReduceStrategy / FixedPriceStrategy</code>，新增玩法零侵入！</td></tr>
-            <tr><td><strong>模板方法<br>(Template Method)</strong></td><td>各子类有共同固定骨架，只有其中某几步细微差异</td><td><code>BaseDiscountStrategy</code> 固定封装了 <code>evalToPrice(...)</code> Aviator 求值与价格保护底线，子类只需关注各自规则差异</td></tr>
-            <tr><td><strong>责任链模式<br>(Chain of Responsibility)</strong></td><td>请求需要经过一连串前置关卡校验且未来可能增删顺序</td><td>① 活动试算链（时间窗校验 → 人群标签校验 → 限购次数 → 优惠计价）；② <strong>Spring Security 过滤器链</strong>（JWT 认证 → 角色鉴权）</td></tr>
-            <tr><td><strong>状态机模式<br>(State Machine)</strong></td><td>订单/券有几十种状态，防止乱跳状态导致逻辑错乱</td><td><code>OrderStatus</code>（<code>CREATED→PAID→COMPLETED→REDEEMED</code>）与 <code>CouponStatus</code>（<code>ISSUED↔REDEEMED / REFUNDING→REVOKED</code>），配合条件更新 CAS 守死合法流转路径！</td></tr>
-            <tr><td><strong>适配器模式<br>(Adapter)</strong></td><td>把外部接口（如第三方支付/大模型/Redis）包装成自家领域统一语言</td><td><code>IStockGate → StockGateImpl</code>、<code>SpringAI ChatClient → Domain Port</code>，屏蔽外部 SDK 版本变更对核心业务的影响</td></tr>
-            <tr><td><strong>代理模式<br>(Proxy)</strong></td><td>不改核心代码给方法增强日志、权限、事务或限流</td><td>Spring AOP（<code>@Transactional</code> 事务代理、<code>@SentinelResource</code> 限流代理）</td></tr>
-            <tr><td><strong>观察者 / 事件驱动<br>(Observer / Pub-Sub)</strong></td><td>主动作干完后要通知一堆下游，不能硬耦合在一起</td><td>成团或核销后发事件到 RabbitMQ，下游独立消费发券或异步记账，新增通知渠道主链路不用动！</td></tr>
-          </tbody>
-        </table>
+      <h2>三、行为型与结构型必考 7 大模式（全量对接拼团与 PipeScope 源码）</h2>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 185" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="173" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">拼团下单主链路中的 4 大设计模式协作流图（简历讲透这幅图，面试官直接给过！）</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="20" y="50" width="180" height="72" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="110" y="72" fill="#1e40af">1. 责任链模式 (规则树)</text>
+            <text x="110" y="92" font-size="10" fill="#475569" font-weight="500">活动有效性 → 限购次数 →</text>
+            <text x="110" y="108" font-size="10" fill="#475569" font-weight="500">Redis 人群 Bitmap 标签放行</text>
+
+            <rect x="225" y="50" width="185" height="72" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="317" y="72" fill="#92400e">2. 策略 + 模板方法模式</text>
+            <text x="317" y="92" font-size="10" fill="#78350f" font-weight="500">模板统一兜底 &ge;0.01 元;</text>
+            <text x="317" y="108" font-size="10" fill="#b45309" font-weight="500">按券类型 Map 路由 ZJ/MJ/ZK</text>
+
+            <rect x="435" y="50" width="175" height="72" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="522" y="72" fill="#065f46">3. 状态机驱动 (State Enum)</text>
+            <text x="522" y="92" font-size="10" fill="#047857" font-weight="500">ISSUED → REDEEMED 互锁</text>
+            <text x="522" y="108" font-size="10" fill="#047857" font-weight="500">COOLING 60m 内才可 REVERSE</text>
+
+            <rect x="635" y="50" width="162" height="72" rx="8" fill="#f5f3ff" stroke="#7c3aed"/>
+            <text x="716" y="72" fill="#5b21b6">4. 观察者 / Outbox 事件</text>
+            <text x="716" y="92" font-size="10" fill="#6d28d9" font-weight="500">成团/核销发领域事件</text>
+            <text x="716" y="108" font-size="10" fill="#6d28d9" font-weight="500">解耦发券、结算与推消息</text>
+          </g>
+          <path d="M200 86 L223 86 M410 86 L433 86 M610 86 L633 86" stroke="#334155" stroke-width="2" marker-end="url(#dp-arr)"/>
+          <text x="24" y="152" font-size="11.5" fill="#334155">🔌 此外 PipeScope 里使用了 <b>适配器模式</b>（统一适配 Ollama / 通义 / OpenAI 模型客户端）与 <b>装饰器模式</b>（ContextAssembler 逐层裁剪并包裹 RAG 证据块）。</text>
+          <defs><marker id="dp-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#334155"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：四大核心行为设计模式在电商交易全链路中的真实各司其职</div>
       </div>
 
-      <h2>四、自测思考</h2>
+      <div class="code-wrap">
+        <div class="code-head"><span>完整可运行代码：策略+工厂+模板方法算价 + 责任链核销校验 + 状态机强约束</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// ========== 1. 模板方法 + 策略模式 + Spring 自动注入工厂 Map 彻底消灭 if-else ==========
+public interface IDiscountCalculateService {
+    BigDecimal calculate(BigDecimal originalPrice, String expr);
+}
+
+// 模板方法父类：规定死“前置判空校验 + 最低实付兜底 0.01 元”的不变骨架，把可变算法留给子类钩子 doCalculate()
+public abstract class AbstractDiscountTemplate implements IDiscountCalculateService {
+    @Override
+    public final BigDecimal calculate(BigDecimal originalPrice, String expr) {
+        if (originalPrice == null || originalPrice.compareTo(BigDecimal.ZERO) &lt;= 0) return BigDecimal.ZERO;
+        BigDecimal discounted = doCalculate(originalPrice, expr);
+        BigDecimal floor = new BigDecimal("0.01"); // 电商防 0 元购羊毛绝对铁律！
+        return discounted.compareTo(floor) &lt; 0 ? floor : discounted;
+    }
+    protected abstract BigDecimal doCalculate(BigDecimal price, String expr);
+}
+
+@Service("ZJ") // Key 自动叫 "ZJ"（直减策略）
+public class ZjDiscountStrategy extends AbstractDiscountTemplate {
+    @Override protected BigDecimal doCalculate(BigDecimal price, String expr) {
+        return price.subtract(new BigDecimal(expr));
+    }
+}
+
+@Service("AVIATOR") // Key 自动叫 "AVIATOR"（动态表达式策略）
+public class AviatorDiscountStrategy extends AbstractDiscountTemplate {
+    @Override protected BigDecimal doCalculate(BigDecimal price, String expr) {
+        return AviatorExprEvaluator.evalDecimal(expr, price);
+    }
+}
+
+@Service
+public class DiscountRouterFactory {
+    // 🌟 Spring 启动会自动把容器里全部 IDiscountCalculateService 实现类按 BeanName 收进这个 Map！
+    private final Map&lt;String, IDiscountCalculateService&gt; strategyMap;
+    public DiscountRouterFactory(Map&lt;String, IDiscountCalculateService&gt; strategyMap) {
+        this.strategyMap = strategyMap;
+    }
+    public BigDecimal apply(String type, BigDecimal origin, String expr) {
+        IDiscountCalculateService svc = Optional.ofNullable(strategyMap.get(type))
+                .orElseThrow(() -&gt; new AppException("不支持的优惠类型:" + type));
+        return svc.calculate(origin, expr);
+    }
+}
+
+// ========== 2. 责任链模式（把几十行嵌套校验拆成可插拔独立节点，随时调序增删！） ==========
+public interface RuleNode { void check(RedeemCtx ctx); } // 校验通过继续下一个节点，不通过直接抛异常熔断短路！
+
+@Service
+public class RedeemCheckChain {
+    private final List&lt;RuleNode&gt; orderedNodes; // 按 @Order(1), @Order(2) 排好：券状态校验 → 门店白名单 → 店员实时停权检查
+    public RedeemCheckChain(List&lt;RuleNode&gt; orderedNodes) { this.orderedNodes = orderedNodes; }
+    public void verifyAll(RedeemCtx ctx) {
+        for (RuleNode node : orderedNodes) node.check(ctx);
+    }
+}
+
+// ========== 3. 状态机枚举（把合法状态跃迁路径写死进枚举，禁止随意跨状态乱改！） ==========
+public enum CouponStatus {
+    ISSUED { @Override public boolean canTransitTo(CouponStatus next) { return next == REDEEMED || next == REFUNDED; } },
+    REDEEMED { @Override public boolean canTransitTo(CouponStatus next) { return next == ISSUED; } }, // 仅60分冷静期内可反核销回退!
+    REFUNDED { @Override public boolean canTransitTo(CouponStatus next) { return false; } };          // 终态彻底锁死!
+    public abstract boolean canTransitTo(CouponStatus next);
+}</pre>
+      </div>
+      <ul>
+        <li><strong>结构型三兄弟一句话防混淆（装饰器 vs 代理 vs 适配器）</strong>：
+          <ul>
+            <li><strong>装饰器（Decorator）</strong>：给对象动态层层套“外衣增强功能”（如 Java <code>new BufferedReader(new InputStreamReader(...))</code>），<strong>调用者自己知道要主动套谁</strong>，两者实现相同接口；</li>
+            <li><strong>代理（Proxy）</strong>：给对象找“保镖”控制访问权（如 Spring AOP <code>@Transactional</code> / <code>MapperProxy</code>），<strong>重点是控制、拦截、加事务或远程 RPC 调用</strong>；</li>
+            <li><strong>适配器（Adapter）</strong>：当两边接口格式不兼容时在中间翻译（如电源转接头、SLF4J 统一各家日志框架、PipeScope 把底层各家模型接口统转成 Spring AI 标准 <code>ChatModel</code>）。</li>
+          </ul>
+        </li>
+      </ul>
+
+      <h2>四、设计模式高频连环追问自测（5 道）</h2>
+
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：在 Spring Boot 项目里，怎么用策略模式 + Spring 容器彻底干掉大串 <code>if-else</code> 甚至不需要手写工厂 <code>switch</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：怎么保证手写的单例模式绝对不会被“反射”或“序列化”破坏产生第二个对象？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          每个策略实现类都标成 <code>@Component("MJ")</code>、<code>@Component("ZK")</code>，或者实现接口方法 <code>supportType()</code>；在使用方类里直接通过构造器让 Spring 注入 <strong><code>Map&lt;String, DiscountStrategy&gt; strategyMap</code></strong>（或 <code>List&lt;DiscountStrategy&gt;</code> 启动时转成 Map）！以后新增“阶梯满减”策略只需新建一个类标好 Bean 名，调用处 <code>strategyMap.get(type).calculate(...)</code> 一行代码都不用改，完美符合开闭原则！
+          普通的 DCL 单例挡不住外部恶意调用 <code>constructor.setAccessible(true); constructor.newInstance();</code> 或网络反序列化重新捏造新实例（需额外手写 <code>readResolve()</code> 方法防反序列化并在私构造器内判 <code>if (instance != null) throw</code> 防反射）。<br>
+          <strong>真正从 JVM 语法根源彻底免疫反射和反序列化破坏的终极写法只有一个：用 <code>enum</code> 枚举实现单例！</strong> Java 规范底层源码直接禁止通过反射 <code>Constructor.newInstance</code> 实例化枚举类（会抛 <code>Cannot reflectively create enum objects</code>），序列化也只传枚举常量名回来直接查找同个枚举实例！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：谈谈你们拼团项目为什么选“策略 + 模板 + 工厂 Map”算价，而不是直接写几个 <code>if-else</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          优惠券计算逻辑复杂且变化最频繁（满减 MJ、直减 ZJ、折扣 ZK、N 元购 N、新引入动态 Aviator 规则）。如果全塞在一个 500 行的 <code>if-else</code> 方法里，改打折不小心把满减写崩，违反单一职责和开闭原则。<br>
+          采用<strong>模板方法父类</strong>统管兜底 <code>0.01</code> 元边界和异常保护；每种优惠写成独立子类，贴上 Spring Bean 名注册进注入的 <code>Map&lt;String, IDiscountCalculateService&gt;</code> 路由工厂。今后运营再新加“周末阶梯立减”，只要新写 1 个类完全不用动已有稳态交易主代码，零回归风险！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：责任链模式与过滤器模式的区别？在你们规则树与核销检验中怎么落地的？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          传统 <code>Servlet Filter / Netty Pipeline</code> 属于<strong>双向环绕责任链</strong>（走完一条去、回程还要再倒序走一遍返回做清理，参考 MVC 图解）；而业务风控校验（如活动规则树 <code>Root → Switch → Market → Stock</code> 以及核销 4 道守门）多用<strong>单向熔断拦截链</strong>：按 <code>@Order</code> 排好顺序串联节点，前面的节点只要检查出库存不足、人群标签不匹配或超出 60 分钟冷静期，直接 <code>return / throw</code> 快速短路拦截保护下游数据库和昂贵算力不被穿透！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：装饰器模式和动态代理模式写法上很像（都实现同一接口并持有一个目标引用），面试怎么清晰区分？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          看<strong>“动机目的与透明度”</strong>：① <strong>装饰器重在“能力累加叠加”</strong>，像穿衣一样一件套一件，且通常由**调用方手动明确组装包几层**（例如 <code>BufferedOutputStream</code> 套 <code>FileOutputStream</code>）；② <strong>代理模式重在“拦截管控”</strong>，代理通常在内部自动获取目标对象并决定放行、记录审计、开启事务还是直接拒绝（例如调用方注入 <code>TradeOrderService</code> 时完全不知道也不关心外面正包着 Spring 事务代理！）。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：项目里用了枚举状态机控制流转，为什么还要结合数据库的 CAS SQL 一起锁，不直接靠 Java <code>if</code> 判断？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          Java 内存里的状态机 <code>voucher.getStatus().canTransitTo(REFUNDED)</code> 只解决<strong>业务合法性规范与单机代码语义清晰</strong>问题，但挡不住高并发瞬间两台微服务同时从库里读出 <code>ISSUED</code>！因此必须和数据库 <strong>乐观行锁 CAS <code>WHERE status = 'ISSUED'</code></strong> 上下双打合壁：领域对象状态机决定“逻辑允许不允许从 A 到 B”，持久化层原子 UPDATE 保证“并发时刻只有一个胜出线程能把 A 真正扭转成 B”！
         </div>
       </div>
 

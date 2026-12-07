@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>02a · 数据库原理与 MySQL 8 零基础全能手册 | Java 全栈学习百科</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="02a-mysql-sql">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill amber">阶段三 · 数据库与 SQL 零基础全能篇（上篇）</span>
+          <span class="pill">ER 模型与三范式 / 存储引擎</span>
+          <span class="pill green">DDL·DML·DQL·JOIN·窗口函数全语法</span>
+        </div>
+        <h1>02a · 数据库原理与 MySQL 8 零基础全能手册：从表设计、数据类型到复杂 SQL 与窗口函数</h1>
+        <p class="lead">
+          在学 InnoDB B+ 树和 MVCC 之前，必须先把「数据库本身」彻底学通。本篇从零基础出发：解释为什么不能用文件存数据、<strong>E-R 模型与三范式 + 电商反范式设计</strong>、<strong>MySQL Server 层与存储引擎对比</strong>、<strong>精确数据类型与 <code>utf8mb4</code> 字符集</strong>、全套可运行 <strong>SQL（DDL / DML / DQL / 逻辑执行顺序 / 7 种 JOIN / 子查询与 CTE / MySQL 8 窗口函数）</strong>、视图存储过程与阿里建表规范，足以完全替代零碎的数据库网课。
+        </p>
+      </div>
+
+      <h2>一、为什么需要数据库？从 TXT/Excel 到 RDBMS 关系模型</h2>
+      <p>
+        假设你在做一个餐饮团购小程序，刚开始只有 10 个订单，用记事本或 Excel 表格就能记账。但一旦变成每天 10 万个用户同时抢券，Excel 会瞬间崩溃，原因有 4 个：① <strong>并发读写踩踏</strong>（两个线程同时改第 5 行把数据盖丢）；② <strong>检索慢到爆炸</strong>（从 100 万行里找某位用户的 1 笔订单只能从头扫到尾）；③ <strong>缺乏原子性保护</strong>（钱扣了一半服务器断电，账全乱套）；④ <strong>数据冗余与更新异常</strong>（每次改门店电话，要在 10 万条订单里全改一遍）。
+      </p>
+      <p>
+        <strong>DBMS（Database Management System，数据库管理系统）</strong>就是帮你把文件读写、索引定位、并发加锁、事务回滚打包封装起来的超级管家；而 <strong>RDBMS（关系型数据库，如 MySQL、PostgreSQL）</strong>采用严谨的二维表格（行 Record + 列 Column）组织数据，并通过表与表之间的公共键关联表达复杂商业世界。
+      </p>
+
+      <h3>1.1 关系模型必须背会的 5 个核心概念</h3>
+      <ul>
+        <li><strong>主键（Primary Key，PK）</strong>：表里<strong>唯一且绝对非空（NOT NULL）</strong>标识一行记录的列（例如 <code>order_id</code>）。一张表只能有一个主键。</li>
+        <li><strong>超键与候选键（Super Key / Candidate Key）</strong>：能唯一区分一行的列组合叫超键；去掉多余列后“最小能唯一确定一行”的键叫候选键（如订单表里 <code>order_id</code> 和 <code>out_trade_no</code> 都能唯一确定订单，二者都是候选键，我们挑最合适的当主键）。</li>
+        <li><strong>外键（Foreign Key，FK）</strong>：某张表里引用另一张表主键的列（如 <code>coupon_voucher.order_id</code> 引用 <code>trade_order.order_id</code>）。</li>
+        <li><strong>唯一键（Unique Key，UK）</strong>：要求列值全表不重复，但允许为 <code>NULL</code>（多个 <code>NULL</code> 不算重复，是高频考点！）。用于防重复下单、防重复核销。</li>
+        <li><strong>E-R 模型（Entity-Relationship，实体-联系模型）</strong>：设计表之前的草图工具。实体画矩形（用户、订单、券、门店），属性画椭圆，关系分三类：<strong>1:1</strong>（订单-核销详情）、<strong>1:N</strong>（一笔订单包含多张子券，最常见）、<strong>M:N</strong>（一个活动支持多个门店核销，一个门店也能参与多个活动 → <strong>落地时必须拆成一张中间关联表</strong>，如 <code>activity_store_scope</code>！）。</li>
+      </ul>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 220" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="208" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="32" font-size="13" font-weight="700" fill="#0f172a">真实团购项目 E-R 核心表关系模型（1:N 与 M:N 拆中间表最佳实践）</text>
+          <g font-size="12" text-anchor="middle">
+            <rect x="28" y="60" width="150" height="86" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+            <text x="103" y="84" font-weight="700" fill="#1e40af">group_activity</text>
+            <text x="103" y="106" fill="#334155">PK: activity_id</text>
+            <text x="103" y="126" font-size="11" fill="#64748b">活动名 / 原价 / 规则</text>
+
+            <rect x="250" y="60" width="170" height="86" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+            <text x="335" y="84" font-weight="700" fill="#92400e">activity_store_scope</text>
+            <text x="335" y="106" fill="#334155">M:N 拆解中间表</text>
+            <text x="335" y="126" font-size="11" fill="#64748b">uk(activity_id, store_id)</text>
+
+            <rect x="492" y="60" width="130" height="86" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+            <text x="557" y="84" font-weight="700" fill="#065f46">store 门店</text>
+            <text x="557" y="106" fill="#334155">PK: store_id</text>
+            <text x="557" y="126" font-size="11" fill="#64748b">店名 / 状态 / 分账账户</text>
+
+            <rect x="652" y="60" width="142" height="86" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+            <text x="723" y="84" font-weight="700" fill="#5b21b6">coupon_voucher</text>
+            <text x="723" y="106" fill="#334155">PK: coupon_id</text>
+            <text x="723" y="126" font-size="11" fill="#64748b">order_id / redeem_store</text>
+          </g>
+          <line x1="178" y1="103" x2="250" y2="103" stroke="#2563eb" stroke-width="2"/>
+          <text x="214" y="96" font-size="11" font-weight="700" fill="#2563eb" text-anchor="middle">1 : N</text>
+          <line x1="420" y1="103" x2="492" y2="103" stroke="#059669" stroke-width="2"/>
+          <text x="456" y="96" font-size="11" font-weight="700" fill="#059669" text-anchor="middle">N : 1</text>
+          <line x1="622" y1="103" x2="652" y2="103" stroke="#7c3aed" stroke-width="2"/>
+          <text x="637" y="96" font-size="11" font-weight="700" fill="#7c3aed" text-anchor="middle">1:N</text>
+          <text x="24" y="186" font-size="12" fill="#475569">💡 口诀：多对多（M:N）绝对无法直接互存，必须抽出中间关系表化为两个 1:N；外键逻辑归业务代码 + 唯一索引保障。</text>
+        </svg>
+        <div class="figure-cap">图：关系模型 1:N 与 M:N 中间表拆解示意图（对应 group-buy-platform 多店通兑模型）</div>
+      </div>
+
+      <h2>二、数据库设计三范式（1NF~3NF）vs 电商“反范式快照”实战</h2>
+      <p>面试必问：“什么是数据库三大范式？实际开发是不是必须严格遵守第三范式？”——先看清每层范式解决的痛点，再记住大厂怎么灵活用：</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>范式层级</th>
+              <th>严格定义（大白话翻译）</th>
+              <th>反面教材（违反会怎样？）</th>
+              <th>怎么整改合格？</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1NF（第一范式）</strong></td>
+              <td><strong>列不可再分（原子性）</strong>。每个格子只能存一个值，不能把数组或逗号分隔的多条东西塞进一列！</td>
+              <td>把 <code>coupon_codes</code> 写成 <code>"C001,C002,C003"</code> 塞在一个格子</td>
+              <td>拆成多行记录放进 <code>coupon_voucher</code> 子表，一券一行</td>
+            </tr>
+            <tr>
+              <td><strong>2NF（第二范式）</strong></td>
+              <td>满足 1NF，且<strong>非主属性必须完全依赖于整个主键</strong>（消除“部分依赖”，主要针对联合主键表）。</td>
+              <td>联合主键是 <code>(order_id, goods_id)</code>，表里却放了只跟 <code>goods_id</code> 有关的 <code>goods_desc</code></td>
+              <td>把只依赖部分主键的商品描述剥回商品表</td>
+            </tr>
+            <tr>
+              <td><strong>3NF（第三范式）</strong></td>
+              <td>满足 2NF，且<strong>任何非主属性不能传递依赖于主键</strong>（A→B→C 不行，消除冗余字段）。</td>
+              <td>订单表里有 <code>user_id</code>，又冗余了 <code>user_phone</code>、<code>user_register_city</code></td>
+              <td>把用户个人信息留在 <code>user</code> 表，订单只保留 <code>user_id</code></td>
+            </tr>
+            <tr>
+              <td><strong>BCNF（巴斯-科德范式）</strong></td>
+              <td>3NF 加强版：消除主属性之间对候选键的部分/传递依赖（了解即可）。</td>
+              <td>（仓库号, 零件号）联合唯一时内部互相推导</td>
+              <td>进一步拆分消除复合键内部冗余</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <div class="callout-title">🔥 高频大厂追问 1：为什么电商/金融项目反而要“故意违反 3NF（反范式冗余设计）”？</div>
+        <ul>
+          <li><strong>原因一：历史交易快照不可变（业务强刚需！）</strong>：用户今天下单时券单价 <code>33.33</code> 元、门店叫“张亮麻辣烫(中关村店)”。如果为了遵守 3NF 不在订单/核销券表里存单价和门店名，而是每次查详情去 <code>JOIN</code> 活动表和门店表——下个月商家把活动改价成 <code>49.9</code> 或改了店名，用户的历史订单价格全变了！所以订单、核销券表<strong>必须故意冗余存储下单瞬间的价格快照（<code>pay_amount</code>、<code>alloc_amount</code>）和标题快照</strong>。</li>
+          <li><strong>原因二：以空间换时间，减少高频 JOIN</strong>：千万级大表下多表 <code>JOIN</code> 极其耗费 CPU 与磁盘 I/O，在查询极频的表适度冗余 1~2 个高频展示列（如订单表冗余 <code>merchant_name</code>），能让单条主键查表一次搞定。</li>
+        </ul>
+      </div>
+
+      <div class="callout danger">
+        <div class="callout-title">🚫 高频大厂追问 2：为什么《阿里巴巴 Java 开发手册》强制规定：禁止在数据库表建物理外键（FOREIGN KEY）？</div>
+        <ol>
+          <li><strong>并发性能与锁冲突灾难</strong>：每插/删一条子表记录，InnoDB 都要自动去检查父表并给父表行加上共享锁（甚至触发级联锁表），高并发抢券下极易引发莫名死锁与吞吐暴跌；</li>
+          <li><strong>阻断分库分表演进</strong>：一旦单表过千万需要拆到不同物理 MySQL 实例上，物理外键跨机器直接彻底报废；</li>
+          <li><strong>运维与测数痛苦</strong>：导入测试数据、清理垃圾数据、改表结构全被外键约束死死卡住。<strong>正确做法：一切外键引用完整性全部交由应用层 Service 代码检查 + 数据库普通/唯一索引兜底！</strong></li>
+        </ol>
+      </div>
+
+      <h2>三、MySQL 8 逻辑架构与三大存储引擎深度对比</h2>
+      <p>很多新手以为“MySQL 就是 InnoDB”，其实大错特错！MySQL 采用极其巧妙的<strong>“两层插件式架构”</strong>：上层 <strong>Server 层</strong>管连接认证、SQL 解析和制定执行计划；下层 <strong>存储引擎层</strong>只负责真正把数据读写到硬盘上，就像插 U 盘一样可以每张表自由切换引擎。</p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 265" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="253" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">MySQL 8.0 分层执行架构：一条 SELECT / UPDATE 是怎么跑通的？</text>
+          <rect x="28" y="45" width="764" height="125" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+          <text x="42" y="66" font-size="12" font-weight="700" fill="#1d4ed8">Server 层（所有存储引擎共用 · Binlog 归这层管）</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="44" y="80" width="110" height="44" rx="8" fill="#ffffff" stroke="#3b82f6"/>
+            <text x="99" y="100" fill="#1e40af">1. 连接器</text>
+            <text x="99" y="116" font-size="10" fill="#64748b" font-weight="500">鉴权/连接池复用</text>
+
+            <rect x="174" y="80" width="120" height="44" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-dasharray="4,2"/>
+            <text x="234" y="100" fill="#9f1239">× 查询缓存</text>
+            <text x="234" y="116" font-size="10" fill="#be123c" font-weight="500">MySQL 8.0 已彻底删除</text>
+
+            <rect x="314" y="80" width="120" height="44" rx="8" fill="#ffffff" stroke="#3b82f6"/>
+            <text x="374" y="100" fill="#1e40af">2. 词法/语法分析器</text>
+            <text x="374" y="116" font-size="10" fill="#64748b" font-weight="500">生成抽象语法树 AST</text>
+
+            <rect x="454" y="80" width="150" height="44" rx="8" fill="#ffffff" stroke="#3b82f6"/>
+            <text x="529" y="100" fill="#1e40af">3. 预处理器 + 优化器</text>
+            <text x="529" y="116" font-size="10" fill="#64748b" font-weight="500">CBO 成本算挑哪个索引</text>
+
+            <rect x="624" y="80" width="150" height="44" rx="8" fill="#ffffff" stroke="#3b82f6"/>
+            <text x="699" y="100" fill="#1e40af">4. 执行器</text>
+            <text x="699" y="116" font-size="10" fill="#64748b" font-weight="500">调引擎 API 取行/过滤</text>
+          </g>
+          <text x="44" y="152" font-size="11.5" fill="#475569">⚠️ 为什么 MySQL 8.0 彻底删掉自带查询缓存？因为只要该表发生任意 1 次 INSERT/UPDATE，整张表缓存全失效！业务高频写环境下命中率极低反而拖慢锁冲突，缓存应该交给 Redis。</text>
+
+          <rect x="28" y="182" width="764" height="64" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.6"/>
+          <text x="42" y="202" font-size="12" font-weight="700" fill="#065f46">可插拔存储引擎层（真实存磁盘与索引的打工人）</text>
+          <g font-size="12" text-anchor="middle" font-weight="700">
+            <rect x="44" y="210" width="240" height="28" rx="6" fill="#059669"/><text x="164" y="228" fill="#ffffff">InnoDB（5.5+ 默认唯一主力）</text>
+            <rect x="304" y="210" width="220" height="28" rx="6" fill="#ffffff" stroke="#94a3b8"/><text x="414" y="228" fill="#334155">MyISAM（无事务表锁·已淘汰）</text>
+            <rect x="544" y="210" width="230" height="28" rx="6" fill="#ffffff" stroke="#94a3b8"/><text x="659" y="228" fill="#334155">Memory（纯内存哈希·重启丢失）</text>
+          </g>
+        </svg>
+        <div class="figure-cap">图：MySQL 8.0 Server 层与插件式存储引擎架构（注：查询缓存已在 8.0 废弃移除）</div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>对比维度</th>
+              <th>InnoDB（必选主力）</th>
+              <th>MyISAM（历史遗产）</th>
+              <th>Memory（极少用临时表）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>事务与 ACID</strong></td>
+              <td><strong>✓ 完整支持</strong>（提交/回滚/崩溃恢复）</td>
+              <td>✗ 不支持事务</td>
+              <td>✗ 不支持</td>
+            </tr>
+            <tr>
+              <td><strong>锁粒度</strong></td>
+              <td><strong>行级锁</strong>（支持高并发写，还有间隙锁）</td>
+              <td>仅支持<strong>表级锁</strong>（改 1 行锁整张表！）</td>
+              <td>表级锁</td>
+            </tr>
+            <tr>
+              <td><strong>MVCC 快照读</strong></td>
+              <td><strong>✓ 支持</strong>（读写互不阻塞）</td>
+              <td>✗ 不支持</td>
+              <td>✗ 不支持</td>
+            </tr>
+            <tr>
+              <td><strong>聚簇索引结构</strong></td>
+              <td>主键索引叶子节点直接存<strong>整行数据</strong></td>
+              <td>非聚簇（索引和数据分家，叶子只存行磁盘地址）</td>
+              <td>默认 Hash 索引（不支持范围查询）</td>
+            </tr>
+            <tr>
+              <td><strong>崩溃安全 &amp; COUNT(*)</strong></td>
+              <td>Redo Log 保证断电不丢；<code>COUNT(*)</code> 需实时统计（无固定总行数缓存）</td>
+              <td>断电表易损坏；表头缓存了总行数，无 WHERE 时 <code>COUNT(*)</code> O(1)</td>
+              <td>断电重启数据清零</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>四、数据类型精准选型与字符集避坑（别再乱用 INT 和 VARCHAR）</h2>
+      <ul>
+        <li><strong>整数家族与 <code>INT(11)</code> 经典误区</strong>：
+          <code>TINYINT</code>(1字节, -128~127 适合状态码)、<code>INT</code>(4字节, 有符号上限约 21 亿)、<code>BIGINT</code>(8字节, 雪花分布式 ID 必选)。<br>
+          ⚠️ <strong>面试必问：<code>INT(1)</code> 和 <code>INT(11)</code> 存储范围有区别吗？</strong> <strong>没有任何区别！都占 4 字节，最大值都是 2147483647！</strong> 括号里的数字只是早期配合 <code>ZEROFILL</code> 时左边补 0 的显示宽度，MySQL 8.0.17 起已经直接警告废弃显示宽度！</li>
+        <li><strong>为什么电商金额严禁使用 <code>FLOAT / DOUBLE</code>？</strong>
+          <code>FLOAT/DOUBLE</code> 按二进制科学计数法存储，十进制小数如 <code>0.1</code> 会无限循环被截断，算账会出现 <code>19.9999999999998</code> 元！<br>
+          <strong>黄金法则</strong>：要么在 DB 用定点数 <strong><code>DECIMAL(12, 2)</code></strong>（字符串精准存储 10 进制不失真），要么像大型账务核心一样<strong>统一折算成“整型分”用 <code>BIGINT</code> 存（100 元存为 <code>10000</code>）</strong>，无任何精度问题且计算极快！</li>
+        <li><strong><code>CHAR(n)</code> vs <code>VARCHAR(n)</code>（n 是字符数还是字节数？）</strong>：
+          MySQL 5.0+ 后括号里的 <code>n</code> 是<strong>字符数</strong>（如 <code>VARCHAR(20)</code> 能存 20 个英文或 20 个汉字）。
+          <code>CHAR(n)</code> 定长且会去除末尾空格，适合固定长度如 MD5(32)、手机号或国家代码；<code>VARCHAR(n)</code> 变长（额外花 1~2 字节记录实际长度），单行所有列总长度受限 <strong>65,535 字节</strong>（注意：<code>utf8mb4</code> 下每个字符最多占 4 字节，如果单张表只有一个字段，最多建到 <code>VARCHAR(16383)</code> 左右；超过大文本改用 <code>TEXT</code>）。</li>
+        <li><strong><code>DATETIME</code> vs <code>TIMESTAMP</code>（2038 年危机与时区坑）</strong>：
+          <code>DATETIME</code> 占 5~8 字节，范围 <code>1000~9999 年</code>，<strong>原样存取不跟时区变</strong>（推荐主力使用，配合 Java <code>LocalDateTime</code> 完美匹配！）；<code>TIMESTAMP</code> 只占 4 字节（存 1970 年起的秒数），<strong>2038 年 1 月 19 日会溢出报错</strong>，且受服务器时区影响自动换算（仅在跨国系统强制要求随用户时区自动转换时才选用，通常用业务 UTC+8 <code>DATETIME</code> 更稳妥）。</li>
+        <li><strong>字符集铁律：永远选 <code>utf8mb4</code>，绝对禁用旧版 <code>utf8</code>！</strong>
+          MySQL 历史遗留把 <code>utf8</code> 阉割成最多只占 <strong>3 个字节</strong>（叫 <code>utf8mb3</code>），只要用户在商品评价、昵称里打一个手机 Emoji 表情（🍔 占 4 字节）或生僻汉字，直接报错 <code>Incorrect string value</code> 失败！<strong>必须全库全表统一设为 <code>CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci</code></strong>（MySQL 8 默认排序规则；若需要严格区分大小写比较如激活码/券码，对应列显式指定 <code>utf8mb4_bin</code>）。</li>
+      </ul>
+
+      <h2>五、零基础完整可运行 SQL 四大家族实战手册</h2>
+      <p>光背底层不懂写 SQL，机试和工作第一步就卡死。下面以我们拼团核心的两张实战表为基础，手把手写一遍从建表、插入更新到多维度复杂查询的全部标准语法！</p>
+
+      <h3>5.1 DDL（数据定义语言）与阿里规范标准建表</h3>
+      <div class="code-wrap">
+        <div class="code-head"><span>MySQL 8 可运行 DDL：规范建库、建表与加改索引（含 DDL 三兄弟对比）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 1. 创建数据库并强制指定 utf8mb4
+CREATE DATABASE IF NOT EXISTS `groupbuy_study`
+  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+USE `groupbuy_study`;
+
+-- 2. 按阿里开发手册规范创建“核销券表”与“门店表”
+CREATE TABLE `store` (
+  `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '物理主键(禁止外露)',
+  `store_id`    VARCHAR(32)  NOT NULL COMMENT '业务唯一门店号',
+  `store_name`  VARCHAR(100) NOT NULL COMMENT '门店名称',
+  `city`        VARCHAR(32)  NOT NULL COMMENT '所在城市',
+  `status`      TINYINT      NOT NULL DEFAULT 1 COMMENT '状态 1-营业 0-停用',
+  `create_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_store_id` (`store_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='门店基础表';
+
+CREATE TABLE `coupon_voucher` (
+  `id`              BIGINT        NOT NULL AUTO_INCREMENT,
+  `coupon_id`       VARCHAR(32)   NOT NULL COMMENT '雪花/业务券编号',
+  `order_id`        VARCHAR(32)   NOT NULL COMMENT '关联主订单号(逻辑外键,不建物理FK)',
+  `user_id`         VARCHAR(32)   NOT NULL COMMENT '持券用户ID',
+  `store_id`        VARCHAR(32)   DEFAULT NULL COMMENT '实际核销门店ID',
+  `alloc_amount`    DECIMAL(10,2) NOT NULL COMMENT '精确分摊金额(含尾差)',
+  `status`          VARCHAR(16)   NOT NULL COMMENT 'ISSUED/REDEEMED/REFUNDED',
+  `redeem_time`     DATETIME      DEFAULT NULL COMMENT '核销时间',
+  `is_deleted`      TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除标识 0-正常 1-已删',
+  `create_time`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_coupon_id` (`coupon_id`),
+  KEY `idx_user_status` (`user_id`, `status`),
+  KEY `idx_order_id` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='履约核销券表';
+
+-- 3. 常见修改表结构 DDL（MySQL 8 大表加字段支持 ALGORITHM=INSTANT 秒级完成）
+ALTER TABLE `coupon_voucher` ADD COLUMN `remark` VARCHAR(128) NOT NULL DEFAULT '' COMMENT '备注' AFTER `status`;
+ALTER TABLE `coupon_voucher` ADD INDEX `idx_redeem_time` (`redeem_time`);
+
+-- 4. ⚠️ DROP vs TRUNCATE vs DELETE 面试神级对比：
+-- DELETE FROM coupon_voucher WHERE id = 1;  -- DML：逐行删，写 Undo/Redo，可回滚(ROLLBACK)，不重置自增ID，不释放表空间
+-- TRUNCATE TABLE coupon_voucher;           -- DDL：整表瞬间截断重建，不可回滚，重置自增ID从1开始，速度极快
+-- DROP TABLE coupon_voucher;               -- DDL：连表结构+索引+数据一起彻底销毁，不可回滚！</pre>
+      </div>
+
+      <h3>5.2 DML（数据操纵语言）增删改 &amp; 幂等写法</h3>
+      <div class="code-wrap">
+        <div class="code-head"><span>MySQL 8 DML：批量插入、唯一冲突更新与 CAS 防重更新</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 1. 批量插入（比循环单条插快 10~30 倍，极大减少网络 RTT 和日志刷盘次数）
+INSERT INTO `store` (`store_id`, `store_name`, `city`, `status`) VALUES
+('S101', '蜀大侠火锅(五道口店)', '北京', 1),
+('S102', '霸王茶姬(西单店)',     '北京', 1),
+('S103', '茶颜悦色(五一广场店)', '长沙', 1);
+
+INSERT INTO `coupon_voucher` (`coupon_id`, `order_id`, `user_id`, `store_id`, `alloc_amount`, `status`, `redeem_time`) VALUES
+('C001', 'ORD_9001', 'U01', 'S101', 33.33, 'REDEEMED', '2026-12-01 12:10:00'),
+('C002', 'ORD_9001', 'U01', 'S101', 33.33, 'REDEEMED', '2026-12-01 18:30:00'),
+('C003', 'ORD_9001', 'U01', NULL,   33.34, 'ISSUED',   NULL),
+('C004', 'ORD_9002', 'U02', 'S102', 19.90, 'REDEEMED', '2026-12-02 15:00:00'),
+('C005', 'ORD_9003', 'U03', NULL,   50.00, 'REFUNDED', NULL);
+
+-- 2. 幂等 Upsert：主键/唯一键不存在就插入，存在就自动执行后面的 UPDATE
+INSERT INTO `store` (`store_id`, `store_name`, `city`, `status`)
+VALUES ('S101', '蜀大侠火锅(五道口旗舰店)', '北京', 1)
+ON DUPLICATE KEY UPDATE `store_name` = VALUES(`store_name`);
+
+-- 3. 生产黄金 CAS 更新写法（永远带业务前置状态条件，别只写 WHERE id = ?）
+UPDATE `coupon_voucher`
+SET `status` = 'REDEEMED', `store_id` = 'S101', `redeem_time` = NOW()
+WHERE `coupon_id` = 'C003' AND `status` = 'ISSUED';
+-- 检查返回受影响行数 affected_rows == 1 才算核销成功，等于 0 直接报并发冲突！</pre>
+      </div>
+
+      <h3>5.3 DQL（数据查询语言）与 SQL 逻辑执行顺序（90% 初学者容易写错！）</h3>
+      <p>写 SQL 时的顺序永远是 <code>SELECT ... FROM ... WHERE ... GROUP BY ... HAVING ... ORDER BY ... LIMIT</code>，但<strong>MySQL 引擎真正执行的逻辑顺序完全不是这样！</strong> 先背死下面张顺序图，否则 <code>WHERE</code> 和 <code>HAVING</code> 永远分不清：</p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 140" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="128" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">SQL 真实逻辑执行顺序（第 1 步先跑 FROM，第 5 步才跑 SELECT 取别名！）</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="20" y="48" width="90" height="40" rx="6" fill="#eff6ff" stroke="#2563eb"/><text x="65" y="72" fill="#1e40af">① FROM/JOIN</text>
+            <rect x="128" y="48" width="86" height="40" rx="6" fill="#fff1f2" stroke="#e11d48"/><text x="171" y="72" fill="#9f1239">② WHERE</text>
+            <rect x="232" y="48" width="102" height="40" rx="6" fill="#fef3c7" stroke="#d97706"/><text x="283" y="72" fill="#92400e">③ GROUP BY</text>
+            <rect x="352" y="48" width="90" height="40" rx="6" fill="#ecfdf5" stroke="#059669"/><text x="397" y="72" fill="#065f46">④ HAVING</text>
+            <rect x="460" y="48" width="104" height="40" rx="6" fill="#f5f3ff" stroke="#7c3aed"/><text x="512" y="72" fill="#5b21b6">⑤ SELECT/别名</text>
+            <rect x="582" y="48" width="102" height="40" rx="6" fill="#f1f5f9" stroke="#475569"/><text x="633" y="72" fill="#0f172a">⑥ ORDER BY</text>
+            <rect x="702" y="48" width="98" height="40" rx="6" fill="#e2e8f0" stroke="#334155"/><text x="751" y="72" fill="#0f172a">⑦ LIMIT</text>
+          </g>
+          <text x="24" y="114" font-size="11.5" fill="#b91c1c">⚡ 顿悟时刻：② WHERE 执行时 ⑤ SELECT 还没跑，所以 WHERE 里绝不能引用 SELECT 起的别名，也不能写 SUM/COUNT 聚合！只有 ④ HAVING 与 ⑥ ORDER BY 能看到分组和聚合结果。</text>
+        </svg>
+        <div class="figure-cap">图：SQL 真实逻辑执行顺序与 WHERE/HAVING 核心差异</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>MySQL 8 DQL：条件过滤、NULL 三值逻辑陷阱、分组聚合、HAVING 与 CASE WHEN</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 1. 条件、排序与分页（LIMIT offset, size，深分页有陷阱，下篇讲游标分页）
+SELECT `coupon_id`, `user_id`, `alloc_amount`,
+       CASE `status`
+         WHEN 'ISSUED'   THEN '待核销'
+         WHEN 'REDEEMED' THEN '已核销'
+         ELSE '已退回/其他'
+       END AS `status_desc`
+FROM `coupon_voucher`
+WHERE `is_deleted` = 0
+  AND `alloc_amount` BETWEEN 20.00 AND 100.00
+ORDER BY `alloc_amount` DESC, `id` ASC
+LIMIT 0, 10;
+
+-- 2. ⚠️ 经典 NULL 坑：千万不要写 WHERE store_id = NULL 或 != NULL！
+-- 在 SQL 三值逻辑（TRUE / FALSE / UNKNOWN）中，任何东西和 NULL 比都是 UNKNOWN！
+SELECT * FROM `coupon_voucher` WHERE `store_id` IS NULL;     -- ✓ 正确找未核销门店空券
+SELECT COUNT(*), COUNT(`store_id`) FROM `coupon_voucher`;    -- COUNT(*) 算全部行；COUNT(列) 会自动跳过 NULL 行！
+
+-- 3. GROUP BY + WHERE(分组前筛单行) + HAVING(分组后筛整个组)
+-- 题目：统计所有【非退款券】中，每家门店核销总金额，且只显示总金额超过 30 元的门店
+SELECT `store_id`,
+       COUNT(*) AS `voucher_cnt`,
+       SUM(`alloc_amount`) AS `total_amt`,
+       ROUND(AVG(`alloc_amount`), 2) AS `avg_amt`
+FROM `coupon_voucher`
+WHERE `status` = 'REDEEMED' AND `store_id` IS NOT NULL
+GROUP BY `store_id`
+HAVING `total_amt` &gt; 30.00
+ORDER BY `total_amt` DESC;</pre>
+      </div>
+
+      <h2>六、多表关联（7 种 JOIN）、CTE 与 MySQL 8 窗口函数实战</h2>
+      <p>单表满足不了商业查询，必须会用多表 <code>JOIN</code> 与集合合并，还要会用大厂笔试常考的 <strong>MySQL 8.0 窗口函数</strong>实现“分组排名 Top N”！</p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 175" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="163" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">SQL 4 大高频 JOIN 集合图解（A = store，B = coupon_voucher）</text>
+          <!-- INNER JOIN -->
+          <g transform="translate(26,48)">
+            <circle cx="52" cy="46" r="34" fill="#f1f5f9" stroke="#64748b"/>
+            <circle cx="88" cy="46" r="34" fill="#f1f5f9" stroke="#64748b"/>
+            <path d="M70,17 A34,34 0 0,1 70,75 A34,34 0 0,1 70,17" fill="#3b82f6" fill-opacity="0.72"/>
+            <text x="70" y="102" font-size="11.5" font-weight="700" fill="#1e40af" text-anchor="middle">INNER JOIN (只要交集)</text>
+          </g>
+          <!-- LEFT JOIN -->
+          <g transform="translate(222,48)">
+            <circle cx="52" cy="46" r="34" fill="#10b981" fill-opacity="0.55" stroke="#059669" stroke-width="1.8"/>
+            <circle cx="88" cy="46" r="34" fill="#f1f5f9" fill-opacity="0.3" stroke="#64748b"/>
+            <path d="M70,17 A34,34 0 0,1 70,75 A34,34 0 0,1 70,17" fill="#10b981" fill-opacity="0.7"/>
+            <text x="70" y="102" font-size="11.5" font-weight="700" fill="#065f46" text-anchor="middle">LEFT JOIN (保A全部,B无则NULL)</text>
+          </g>
+          <!-- LEFT EXCLUDING -->
+          <g transform="translate(428,48)">
+            <circle cx="52" cy="46" r="34" fill="#f59e0b" fill-opacity="0.6" stroke="#d97706" stroke-width="1.8"/>
+            <circle cx="88" cy="46" r="34" fill="#ffffff" stroke="#64748b"/>
+            <text x="70" y="102" font-size="11.5" font-weight="700" fill="#92400e" text-anchor="middle">LEFT + B.id IS NULL (查零核销店)</text>
+          </g>
+          <!-- FULL OUTER -->
+          <g transform="translate(632,48)">
+            <circle cx="52" cy="46" r="34" fill="#8b5cf6" fill-opacity="0.48" stroke="#7c3aed"/>
+            <circle cx="88" cy="46" r="34" fill="#8b5cf6" fill-opacity="0.48" stroke="#7c3aed"/>
+            <text x="70" y="102" font-size="11.5" font-weight="700" fill="#5b21b6" text-anchor="middle">FULL JOIN (MySQL用UNION合并)</text>
+          </g>
+        </svg>
+        <div class="figure-cap">图：高频 SQL JOIN 集合视角（找“未核销过的冷门门店”必须用 LEFT JOIN + WHERE 右表关联列 IS NULL）</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>多表 JOIN、ON vs WHERE 陷阱、UNION ALL 与 MySQL 8 窗口函数</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 1. LEFT JOIN 的经典天坑：筛选右表条件写进 WHERE vs 写进 ON 完全不同！
+-- 需求：列出所有门店及它们【已核销】的券数，哪怕这家店今天 0 核销也必须保留显示 0！
+SELECT s.`store_id`, s.`store_name`, COUNT(v.`coupon_id`) AS `redeem_cnt`
+FROM `store` s
+LEFT JOIN `coupon_voucher` v
+  ON s.`store_id` = v.`store_id` AND v.`status` = 'REDEEMED'  -- ✓ 条件放在 ON 里！先过滤右表再跟左表拼，S103 保留显示 0
+GROUP BY s.`store_id`, s.`store_name`;
+
+-- ❌ 错误写法：如果把 AND v.status = 'REDEEMED' 写进下面的 WHERE 里：
+-- S103 左连接时右表列全为 NULL，结果被 WHERE 直接踢光！LEFT JOIN 瞬间退化成 INNER JOIN！
+
+-- 2. UNION vs UNION ALL
+-- UNION 会自动给合并结果去重 + 排序（开销大）；业务确定不会重复或需要保留全部流水时，务必用 UNION ALL！
+SELECT `coupon_id`, '正单消费' AS `tag` FROM `coupon_voucher` WHERE `status` = 'REDEEMED'
+UNION ALL
+SELECT `coupon_id`, '全额退款' AS `tag` FROM `coupon_voucher` WHERE `status` = 'REFUNDED';
+
+-- 3. MySQL 8.0 王炸：CTE 公用表表达式 + 窗口函数（每家门店按分摊额取前 2 高核销券）
+WITH ranked_vouchers AS (
+  SELECT `store_id`, `coupon_id`, `alloc_amount`,
+         ROW_NUMBER() OVER (PARTITION BY `store_id` ORDER BY `alloc_amount` DESC, `id` ASC) AS `rn`,
+         SUM(`alloc_amount`) OVER (PARTITION BY `store_id`) AS `store_total_amt`
+  FROM `coupon_voucher`
+  WHERE `status` = 'REDEEMED'
+)
+SELECT * FROM ranked_vouchers WHERE `rn` &lt;= 2;
+
+-- 💡 三个排序窗口函数区别（必考！若金额为 50, 50, 30）：
+-- ROW_NUMBER(): 1, 2, 3（死排名，哪怕同分绝不并列）
+-- RANK():       1, 1, 3（跳跃并列：并列第1后跳过第2）
+-- DENSE_RANK(): 1, 1, 2（连续并列：不跳号）</pre>
+      </div>
+
+      <h2>七、视图、触发器、存储过程：懂概念但知道线上为什么禁用！</h2>
+      <ul>
+        <li><strong>视图（View）</strong>：本质是一条起好名字存起来的“虚拟表 SQL 查询”。优点是屏蔽复杂 JOIN 和敏感字段给报表看板用；缺点是加过多层嵌套视图后无法利用下层索引优化且排错晦涩。</li>
+        <li><strong>触发器（Trigger）与存储过程（Stored Procedure）</strong>：把业务逻辑（如 <code>IF/LOOP</code>、自动插流水）直接写进数据库里随事件或调用触发。</li>
+        <li><strong>为什么互联网 Java 后端严禁线上业务用存储过程与触发器？</strong> ① <strong>算力瓶颈</strong>：数据库是整个系统的最稀缺状态瓶口（CPU/磁盘贵且难水平扩展），计算逻辑必须留在无状态可以随时加机器的 Java 服务层；② <strong>隐蔽黑盒地狱</strong>：代码搜不到触发器改了哪张表，上线、回滚和 Git 版本管理几乎失控；③ <strong>无法适应分库分表与跨库迁移</strong>。</li>
+      </ul>
+
+      <h2>八、阿里《Java 开发手册》MySQL 建表 7 条军规 &amp; 高频自测 Q&A</h2>
+      <ol>
+        <li>表名、字段名全小写加下划线，禁用复数（用 <code>trade_order</code> 不用 <code>trade_orders</code>）及 MySQL 保留字；</li>
+        <li>每张表必备三大字段：<code>id</code>（<code>BIGINT UNSIGNED</code> 主键）、<code>create_time</code>、<code>update_time</code>（<code>DATETIME</code>）；</li>
+        <li>表达“是/否”的字段一律用 <code>is_xxx</code> 命名，类型为 <code>UNSIGNED TINYINT</code>（1 是 0 否，别用 char）；</li>
+        <li>小数用 <code>DECIMAL</code>（或整型分），绝对禁止用 <code>FLOAT/DOUBLE</code>；</li>
+        <li>尽量把可预测字段设成 <code>NOT NULL DEFAULT ...</code>（因为带 <code>NULL</code> 的索引列会多占额外空值位图且查询判断复杂）；</li>
+        <li>单表行数超过 500 万或容量超 2GB 提前规划分库分表或冷热归档；</li>
+        <li>禁止在库中建立物理外键和级联触发器。</li>
+      </ol>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：<code>DROP</code>、<code>TRUNCATE</code> 和 <code>DELETE</code> 有什么区别？线上误删数据哪个能救回来？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <ul>
+            <li><strong>性质与速度</strong>：<code>DELETE</code> 属于 DML，逐条删除并在 Undo Log/Redo Log/Binlog 里记录老值，大表极慢但能靠 <code>ROLLBACK</code> 救回；<code>TRUNCATE</code> 和 <code>DROP</code> 属于 DDL，自动隐式提交事务无法 <code>ROLLBACK</code>（<code>TRUNCATE</code> 清空数据但保留表壳，并把自增计数器归 1；<code>DROP</code> 连表定义一起彻底删光）。</li>
+            <li><strong>误执行 TRUNCATE/DROP 怎么办？</strong> 只能靠运维的 <strong>全量物理备份（Xtrabackup）+ Binlog（ROW 模式按时间点恢复 PITR）</strong> 回档找回。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：写 SQL 时为什么经常报“Unknown column in 'where clause'”，明明在 SELECT 里起了别名？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          因为 SQL 逻辑执行顺序是 <code>FROM → ON → JOIN → WHERE → GROUP BY → HAVING → SELECT → ORDER BY → LIMIT</code>。引擎跑 <code>WHERE</code> 时 <code>SELECT</code> 子句还没有执行，别名此时压根不存在！解决方案：要么在 <code>WHERE</code> 里把原表达式再写一遍，要么包一层 CTE / 子查询，把别名放在外层 <code>WHERE</code> 使用；而 <code>ORDER BY</code> 是在 <code>SELECT</code> 之后跑的，所以直接写别名没问题（MySQL 扩展下 <code>HAVING</code> 也能认别名，但标准写法还是建议写聚合函数本身）。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：<code>IN</code> 和 <code>EXISTS</code> 有什么区别？什么时候用谁更好？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          本质区别在于<strong>谁作为驱动表（小表驱动大表铁律）</strong>：<code>IN</code> 先把括号内子查询全算出来缓存再驱动外层大表（适合<strong>外表大、内表小</strong>，例如 <code>order WHERE status IN (...)</code>）；<code>EXISTS</code> 是先扫一遍外表，拿外表每一行去内表撞有没有匹配（内表走索引），适合<strong>外表小、内表大</strong>！还要注意：若使用 <code>NOT IN</code> 时子查询结果里只要含有一个 <code>NULL</code>，整个 <code>NOT IN</code> 会永远返回空集！用 <code>NOT EXISTS</code> 或先过滤 <code>IS NOT NULL</code> 更安全。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：用一条 SQL 查出“累计核销金额最高的前 3 家门店”，如果有金额相同怎么并列处理？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          如果直接 <code>GROUP BY store_id ORDER BY SUM(alloc_amount) DESC LIMIT 3</code> 会直接截断并列第 3 名！正确高频解法是用 MySQL 8 窗口函数：先按门店 <code>GROUP BY</code> 算出总金额放进 CTE，再在外层使用 <code>DENSE_RANK() OVER (ORDER BY total_amt DESC) AS rnk</code>，最后筛选 <code>WHERE rnk <= 3</code>！这能精准处理并列排名不漏店。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：<code>CHAR(10)</code> 和 <code>VARCHAR(10)</code> 存 3 个汉字“北京烤”有什么具体存储差异？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          假设使用 <code>utf8mb4</code>（常用汉字占 3 字节）：<code>CHAR(10)</code> 是固定保留 10 个字符槽位（若不够后面补空格，读取时再剔除尾部空格）；<code>VARCHAR(10)</code> 只按实际 3 个汉字占 9 字节，外加 <strong>1 字节的长度前缀</strong>（共 10 字节，节省空间；若声明长度超过 255 字节则长度前缀需占 2 字节）。频繁变动长短的文本选 <code>VARCHAR</code>，长度恒定的字段（如固定 32 位哈希、手机号、订单状态定长码）选 <code>CHAR</code>，不会造成存储页碎片反复分裂。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q6：说说你的团购项目数据库设计里，有哪些符合或特意调整“三范式”的地方？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <ul>
+            <li><strong>严格遵循 1NF/2NF</strong>：一个订单含 3 张核销次卡时绝不用逗号拼在一个字段，而是拆成 <code>trade_order</code>（1）与 <code>coupon_voucher</code>（N），每券一行独立维护状态与尾差分摊额 <code>alloc_amount</code>；多门店通兑（M:N）拆出 <code>activity_store_scope</code> 中间表；</li>
+            <li><strong>主动反范式快照</strong>：<code>trade_order</code> 冗余保留下单瞬间的应付/实付快照，<code>coupon_voucher</code> 直接冗余 <code>alloc_amount</code>，<code>settlement_ledger</code> 账本也冗余 <code>store_id</code>、<code>order_id</code> 和金额，确保活动改价或门店更名后历史清结算分账永不变色，同时也省去高频对账时的多表 JOIN 拖慢。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

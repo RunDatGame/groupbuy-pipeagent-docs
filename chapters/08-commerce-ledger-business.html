@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>08 · 商业交易精讲：部分退款、反核销与不可变清结算 | 个人全栈学习博客</title>
+  <title>08 · 商业交易与清结算课：券包部分退款、反核销与不可变对账 | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,64 +17,147 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill green">真实商业架构 · 附 5 张工程蓝图</span>
+          <span class="pill green">真实商业交易架构 · 附 5 张高分工程蓝图</span>
           <span class="pill">对标抖音 goodlife/v1 &amp; 美团到店</span>
-          <span class="pill amber">尾差分摊 / 红字冲正 / 资金守恒对账</span>
+          <span class="pill amber">尾差分摊代码 / 限时反核销四锁 / 红字冲正 / 三方守恒对账</span>
         </div>
-        <h1>08 · 真实商业交易与清结算课：券包部分退款、限时反核销与不可变账本对账</h1>
+        <h1>08 · 真实商业交易与清结算课：部分退款、限时反核销与不可变对账实战</h1>
         <p class="lead">
-          把前面学到的 <strong>Redis、MySQL CAS、RabbitMQ Outbox/Inbox、Java 并发、XXL-JOB</strong> 全部拧成一股绳，看懂真实商业软件里怎么处理最值钱、最怕资损的 4 条核心业务闭环。（注：本篇所述 v2.0 升级能力将按设计说明书分 Phase 1~4 落地）
+          真正让面试官眼前一亮的项目亮点不是简单的增删改查，而是<strong>懂钱、懂资损防治、懂金融级账本思想</strong>。这一章结合你拼团项目 v2.0 已评审定案的 <strong>5 张高质量工程图纸</strong> 与核心伪代码/SQL，手把手吃透次卡尾差分摊、并发碰撞互斥部分退款、60 分钟冷静期四道锁反核销、不可变红字冲正账本与每日资金守恒对账闭环。（注：本篇所述 v2.0 升级能力将严格按设计文档 Phase 1~4 分阶段落地实施）
         </p>
       </div>
 
-      <h2>一、系统全景图：v2.0 业务怎么放进 7 模块 DDD 架构？</h2>
-      <p>任何扩展功能都不能把老代码搞成一锅粥。下面这张总架构图展示了我们在不动坏现有 <code>V1~V8</code> 交易骨架的情况下，如何优雅接入券包部分退款、反核销与清结算域：</p>
+      <h2>一、系统全景图：v2.0 商业清结算域怎么放进 7 模块 DDD 架构？</h2>
+      <p>任何扩展新业务最怕把原有稳定主交易链路改乱。如下图展示：我们在保留现有 <code>V1~V8</code> 骨架不变、严守 <code>Domain</code> 零技术框架依赖原则下，沿着既有交易域、履约域扩展券包拆分与部分退款，并横向新增独立的 <strong>清结算与对账域（Settlement &amp; Reconcile）</strong>，通过领域事件 + <code>Outbox</code> 实现跨限界上下文最终一致解耦。</p>
       <div class="figure-box">
         <img src="../assets/diagrams/fig-01-system-architecture.png" alt="系统分层架构与DDD边界图" />
-        <div class="figure-cap">图 1 · 7 模块分层与 DDD 依赖方向（严格通过 ArchUnit 守护）</div>
+        <div class="figure-cap">图 1 · 7 模块 DDD 分层与清结算新域边界（严格通过 ArchUnit 架构单元测试守护方向）</div>
       </div>
 
-      <h2>二、业务一：100 元买 3 张次卡，吃掉 1 张后怎么退剩 2 张？</h2>
-      <p>对标<strong>抖音生活服务 / 美团到店次卡与多张券包规则</strong>：未核销子券必须支持发起多次部分退款，且已核销与未核销部分严格剥离计算。</p>
+      <h2>二、业务一：100 元买 3 张次卡，吃掉 1 张后怎么精确退剩 2 张？</h2>
+      <p>对标<strong>抖音生活服务（goodlife）与美团到店多券包次卡真实商业规范</strong>：一笔团购订单可同时包含多张独立可核销/可退的次卡券，已消费部分照常结算给商家，未消费部分支持用户分多次按券发起部分退款，且多退加总绝对不能超实付一分钱！</p>
       <div class="figure-box">
         <img src="../assets/diagrams/fig-02-fund-conservation-refund.png" alt="尾差分摊与部分退款并发互斥图" />
-        <div class="figure-cap">图 2 · 整型分末行尾差兜底 + 行级 CAS 互斥 + 全链路资金守恒</div>
+        <div class="figure-cap">图 2 · 正向整型分末行尾差兜底 + 一券仅退一次 uk_coupon_id + 行级 CAS 防并发冲突</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>核心商业代码：正向分摊末行尾差算法 + 部分退款 CAS 与并发撞车整事务回滚 SQL</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. 正向发券时刻算死每张子券精确分摊金额（单位：分，彻底避开浮点毛刺，且逆向退款永不重算优惠规则！）
+public static long[] allocateOrderVouchersFen(long payAmountFen, int count) {
+    long[] allocs = new long[count];
+    long base = payAmountFen / count; // 10000 / 3 = 3333 分
+    long sumPrev = 0L;
+    for (int i = 0; i &lt; count - 1; i++) {
+        allocs[i] = base;
+        sumPrev += base;
+    }
+    allocs[count - 1] = payAmountFen - sumPrev; // 最后 1 张兜底吃掉尾差: 10000 - 6666 = 3334 分！(恒等守恒!)
+    return allocs;
+}
+
+-- 2. 部分退款原子防撞车事务逻辑（同一瞬间商家扫券核销 vs 用户狂点退款）：
+-- Step A: 向 refund_item(refund_no, order_id, coupon_id, amount) 写入本次退券明细
+--         依托 UNIQUE KEY `uk_coupon_id` (`coupon_id`) 物理兜底【一券永世最多退 1 次】！
+-- Step B: 执行行级 CAS 条件抢占目标券列表：
+UPDATE coupon_voucher
+SET status = 'REFUNDED', refund_no = #{refundNo}
+WHERE order_id = #{orderId}
+  AND status = 'ISSUED'
+  AND coupon_id IN ('C002', 'C003');
+-- 🚨 致命防线：如果请求退 2 张券，结果返回 affectedRows &lt; 2（说明 C002 在同一毫秒刚被收银台抢先核销成 REDEEMED！），
+-- Java 端立刻抛出并发冲突异常，整笔部分退款本地事务连同 refund_item 彻底 ROLLBACK 回滚！绝不发生“既吃了券又退了钱”！</pre>
       </div>
       <ul>
-        <li><strong>核心设计 1（正向算死尾差）</strong>：发券时就把 <code>100.00</code> 元按“分”摊死到每张券的 <code>alloc_amount</code>（<code>33.33 / 33.33 / 33.34</code>），逆向退款绝不重算促销规则。</li>
-        <li><strong>核心设计 2（一券仅退一次铁锁）</strong>：取消 <code>refund_order</code> 的单订单唯一限制，新增子表 <code>refund_item</code> 并建 <code>UNIQUE KEY uk_coupon_id</code>。同一单可退 2 次，但同一张券绝对退不出第 2 笔钱。</li>
-        <li><strong>核心设计 3（毫秒级碰撞回滚）</strong>：门店扫码与用户部分退款同抢 <code>status = 'ISSUED'</code>；只要退款抢占的影响行数 <code>&lt; targetCoupons.size()</code>，整事务立刻回滚！部分退后只要还有未退/已核销券，主订单继续保持 <code>COMPLETED</code>。</li>
+        <li><strong>主订单状态精细兼容</strong>：以前只有整单全退才变 <code>REFUNDED</code>。现在只要用户部分退完 2 张但手里还有未消费或已核销的券，主订单 <code>trade_order</code> 状态继续维持稳态 <code>COMPLETED</code>（仅通过累加已退字段与退单子表表达累积退款进度），只有全包全部退光才会把大订单扭转关闭。</li>
       </ul>
 
-      <h2>三、业务二与三：60 分钟限时反核销 + 多门店通兑跨店分账</h2>
-      <p>为什么抖音开放平台撤销验券 API（<code>goodlife/v1/fulfilment/certificate/cancel/</code>）和美团 <code>reverseconsume</code> 都卡死短短时间窗口？因为核销后的前 <strong>60 分钟是分账冷静期（COOLING）</strong>！冷静期内钱还没进正式可结账单，所以允许纠错回退；过了 60 分钟进入待结算（<code>SETTLEABLE</code>）就永久锁死。</p>
+      <h2>三、业务二与三：60 分钟限时反核销 + 多门店通兑 + 不可变红字冲正账本</h2>
+      <p>在真实商家收银现场，店员经常扫码点快误核销错客人券、或客人临时换餐取消！为什么抖音开放平台撤核 API（<code>goodlife/v1/fulfilment/certificate/cancel/</code>）和美团 <code>reverseconsume</code> 都要严厉限定短时间窗口？<br>
+      因为**一旦过了 60 分钟分账冷静期，钱就已经进入 <code>SETTLEABLE</code> 待清算日结状态准备划账打给商户银行卡了**！如果冷静期之后还能随时撤销，平台垫资和商家对账瞬间穿仓！</p>
 
       <div class="figure-box">
         <img src="../assets/diagrams/fig-03-state-machines.png" alt="双状态机协同与不可变账本流转图" />
-        <div class="figure-cap">图 3 · 券履约状态机与不可变分账账本的双向互锁关系</div>
+        <div class="figure-cap">图 3 · 券履约状态机（ISSUED/REDEEMED/REFUNDED）与结算账本（COOLING/SETTLEABLE/SETTLED）互锁图</div>
       </div>
 
       <div class="figure-box">
         <img src="../assets/diagrams/fig-04-redeem-reverse-sequence.png" alt="核销反核销与清结算时序图" />
-        <div class="figure-cap">图 4 · 多店通兑核销、四道锁限时反核销与异步红字冲正时序全链路</div>
+        <div class="figure-cap">图 4 · 多店通兑核销、四道守门反核销与 MQ 异步不可变红字冲正全时序</div>
       </div>
 
-      <ol>
-        <li><strong>核销记录真实门店 <code>redeem_store_id</code></strong>：校验活动多店白名单 <code>activity_store_scope</code>，成功后记下 <code>active_verify_id</code> 并写入 <code>Outbox(COUPON_REDEEMED)</code>，毫秒级返回收银台。</li>
-        <li><strong>反核销四道防线</strong>：① JWT 角色必须是本店店长 <code>MANAGER</code>；② 幂等键 <code>cancelToken</code> + <code>uk_cancel_token</code> 防重；③ 同时校验 <code>now &lt;= redeemTime + 60m</code> 与分账单处于 <code>COOLING</code>；④ <code>coupon</code> 回退 <code>ISSUED</code> 并<strong>追加写</strong> <code>REVERSE</code> 审计流水（不删老流水）。</li>
-        <li><strong>不可变红字冲正</strong>：<code>settlement_ledger</code> 绝不 DELETE 或修改老记录金额！反核销事件把原 <code>CREDIT(+33.33)</code> 置为 <code>VOIDED</code>，再追加一行 <code>REVERSAL(-33.33)</code>，正负归零且审计全程可溯。</li>
-      </ol>
+      <div class="code-wrap">
+        <div class="code-head"><span>核心设计：反核销四道防线校验 + 不可变复式账本红字冲正规范 SQL</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. 反核销必须串行通过四道铁门守卫：
+// Gate 1 [角色权限+实时状态]: 必须是持有本店 MANAGER 角色，且 StaffStatusGuard 实时核查未停用解雇；
+// Gate 2 [幂等防连点]: 携带 cancelToken 写日志/表，依靠 UNIQUE KEY `uk_cancel_token` 防重发；
+// Gate 3 [双时钟与冷静期互锁]: 校验 `now &lt;= coupon.redeemTime.plusMinutes(60)` 且对应 ledger 状态 == 'COOLING'；
+// Gate 4 [CAS 原子回退+审计追记]: WHERE status='REDEEMED' AND active_verify_id = ? → 改回 ISSUED，同时【追加写】REVERSE 核销流水！
 
-      <h2>四、业务四：门店日结与三方资金守恒对账（V9 表蓝图）</h2>
+-- 2. 🏦 金融级不可变账本（Append-Only Ledger）绝对严禁 `UPDATE amount` 或 `DELETE`！
+-- 原有正分录记录（核销成功 Outbox 事件写入，uk_verify_entry 幂等防重）：
+INSERT INTO settlement_ledger (entry_no, verify_id, coupon_id, store_id, entry_type, amount_fen, settle_status)
+VALUES ('LDG_101', 'V_8001', 'C001', 'S101', 'CREDIT', +3333, 'COOLING');
+
+-- 反核销事件到达后：仅把原正向记录作废状态改标 VOIDED，并在下面追记一条金额互为相反数的 RED REVERSAL 分录！
+UPDATE settlement_ledger SET settle_status = 'VOIDED' WHERE verify_id = 'V_8001' AND entry_type = 'CREDIT' AND settle_status = 'COOLING';
+INSERT INTO settlement_ledger (entry_no, verify_id, coupon_id, store_id, entry_type, amount_fen, settle_status)
+VALUES ('LDG_102', 'V_8001', 'C001', 'S101', 'REVERSAL', -3333, 'SETTLED');
+-- 👉 结果：SUM(amount_fen) = (+3333) + (-3333) = 0！每一分钱的来龙去脉全部永久保留可审计！</pre>
+      </div>
+
+      <h2>四、业务四：门店日结账单与三方资金守恒对账（V9 表结构全览）</h2>
       <ul>
-        <li><strong>冷静期推进与门店日结（XXL-JOB）</strong>：不用 DLX 延迟队列，由 <code>settlementConfirmJob</code> 每分钟扫到期 <code>COOLING</code> 推进为 <code>SETTLEABLE</code>；凌晨 <code>storeDailySettleJob</code> 按门店单事务出账，靠 <code>uk_store_bill_date</code> 防重出账单。</li>
-        <li><strong>三方资金守恒对账</strong>：主键游标分页扫已支付订单，逐单校验：
-          <code>订单实付 = 在途未用券总额 + 有效分账总额(正向减红字) + 已成功退款总额</code>。差 1 分钱立刻写 <code>reconcile_diff</code> 告警（<code>diff &gt; 0</code> 长款 <code>LONG_DIFF</code>，<code>diff &lt; 0</code> 短款 <code>SHORT_DIFF</code>）。</li>
+        <li><strong>冷静期推进 &amp; T+1 门店自动日结（XXL-JOB 分批处理）</strong>：不用消费端死等的延迟队列，而是由每分钟运行的 <code>settlementConfirmJob</code> 扫过 <code>settle_after &lt;= NOW()</code> 的冷静期账本推进为 <code>SETTLEABLE</code>；凌晨由 <code>storeDailySettleJob</code> 按 <code>redeem_store_id</code> 门店汇总所有待结算分录单事务打款出账，依靠 <code>uk_store_bill_date</code> 保证同一家店同一天绝对不会出重两份结算单。</li>
+        <li><strong>每日资金守恒黄金对账公式（一分钱对不上立刻告警！）</strong>：
+          借助主键游标分页全扫已支付订单，逐笔检查：
+          <div class="callout tip" style="margin:10px 0;">
+            <strong><code>订单实付总金额 == ∑(仍在途 ISSUED 未用未退券分摊额) + ∑(账本有效净分账 CREDIT - REVERSAL 额) + ∑(已成功退款总额)</code></strong><br>
+            差值 <code>diff = 实付 - 三项之和</code>：<code>diff &gt; 0</code> 记入 <strong>长款（LONG_DIFF，平台多收钱没发出权益）</strong>；<code>diff &lt; 0</code> 记入 <strong>短款（SHORT_DIFF，极度高危！可能多退或超分账资损！）</strong>，立刻生成 <code>reconcile_diff</code> 工单阻断自动打款并报警人工核查！
+          </div>
+        </li>
       </ul>
 
       <div class="figure-box">
         <img src="../assets/diagrams/fig-05-v9-erd.png" alt="Flyway V9 ER Blueprint" />
-        <div class="figure-cap">图 5 · Flyway V9 存量兼容性升级字段与 6 张新增核心表关系图</div>
+        <div class="figure-cap">图 5 · Flyway V9 存量表零破坏兼容性扩展字段 + 6 张新增核销/退款/账本/对账核心表蓝图</div>
+      </div>
+
+      <h2>五、商业清结算与防资损面经连环追问自测（5 道）</h2>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：100 元 3 张券退了 1 张（按 33.33 元退），又退剩下 2 张时，会不会因为除不尽多退或少退 1 分钱？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>绝对不会！</strong> 核心诀窍在于<strong>“分摊发生在正向发券一刻，而非逆向退款一刻”</strong>！发券落库前就已经用整型分计算并把最后 1 分余数写死进最后一张券的 <code>alloc_amount = 3334</code>（前两张分别是 <code>3333</code> 和 <code>3333</code>）。以后无论用户把这 3 张券分 1 次退、分 3 次单张退，还是吃 1 张退 2 张，每张券永远严格只退它身上写死的那一串分摊整数，加在一起百分百严格等于最初实付 10000 分，不存在任何逆向浮点四舍五入误差！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：为什么你们宁愿多写几百行设计“不可变账本 + 红字冲正”，也不在反核销时直接把老结算分录行 <code>DELETE</code> 掉？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          这是金融财务记账最底线的原则：<strong>财务流水只增不删、只追加冲正不篡改原值</strong>。直接 <code>DELETE</code> 会出现三个致命隐患：① 核销发生过、反核销发生过——一旦物理删掉就彻底抹平了收银员误操作的审计痕迹，后续发生纠纷死无对证；② 如果前一笔正向记录恰好被昨日跑批快照或者 BI/外部对账系统取走，你今天偷偷物理删除会导致跨系统数据凭空对不齐；③ 若跨日出现纠错退款，原正向已在老账单冻结，唯有追记负数 <code>REVERSAL</code> 才能在本期账单自动冲抵扣回！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：用户买了一包券，在 A 门店核销 1 张，然后跑去同一品牌通兑的 B 门店核销第 2 张，日结的时候这笔钱该结给谁？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          按<strong>真实消费履约归属地原则</strong>逐券结给实际付出服务成本的那家具体门店！我们把 <code>redeem_store_id</code> 精确记在每张子券与 <code>settlement_ledger</code> 账本分录上（下单时券并不绑定某家店，只受活动白名单 <code>activity_store_scope</code> 约束可通兑范围）。A 店核销记一条给 A 店的 <code>+33.33</code> 分录，B 店核销记一条给 B 店的 <code>+33.33</code> 分录；凌晨日结任务 <code>GROUP BY redeem_store_id</code> 分别打款给 A、B 两家独立收款商户，账目清清楚楚！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：核销接口已经返回收银台成功了，异步发的 RabbitMQ 消息还没来得及写 <code>settlement_ledger</code> 账本，刚好收银员第 30 秒点反核销发了冲正消息怎么办？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          这里正是我们 03 章讲到的<strong>消费端业务防乱序自愈方案</strong>：首先反核销接口本身靠核销表 <code>coupon_voucher.redeem_time</code> 就能立即在本地事务判断 60 分钟窗口并更新券状态，并不强卡着等异步账本先建好；其次，当下游账本消费者收到 <code>COUPON_REDEEM_REVERSED</code> 准备把对应的正向 <code>CREDIT</code> 分录标记为 <code>VOIDED</code> 时，如果发现因 MQ 短暂乱序导致 <code>CREDIT</code> 记录此时还没入库，消费者直接抛出可重试异常 <code>RetryableMsgException</code> 拒绝消费并触发退避重试（几百毫秒后正向消息落库完毕，反核销再次进来就顺滑找到原分录成功冲正！）。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：反核销成功后，如果刚才那笔是微信支付且是 5 分钟前核销，钱会自动原路退给消费者银行卡吗？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>不会直接退钱！这是极易混淆的商业边界！</strong> “反核销（撤销核销）”的语义是<strong>撤销门店那一次误扫码消费动作</strong>——券本身恢复回消费者钱包里的 <code>ISSUED（待核销）</code> 状态，消费者过几天还能重新换时间再去吃！如果消费者真的想要钱，必须由消费者拿着恢复回 <code>ISSUED</code> 的那张券再去单独点击发起正常<strong>“退款”</strong>流程。两者状态责任划分极其清晰，不混乱跨界！
+        </div>
       </div>
 
       <div id="chapter-footer"></div>

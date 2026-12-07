@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>11 · 高频系统设计场景题 &amp; 双项目 30 分钟面试实战讲稿 | 个人全栈学习博客</title>
+  <title>11 · 高频系统设计场景题 &amp; 双项目 30 分钟面试实战讲稿 | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,71 +17,187 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill rose">阶段四 · 面试临门一脚（场景题 + 项目口述）</span>
-          <span class="pill green">秒杀系统 / 接口幂等矩阵 / 延迟关单</span>
-          <span class="pill">2 大项目 30 分钟连环追问标准答案</span>
+          <span class="pill rose">阶段四 · 二三面决胜篇（系统设计 + 项目实战口述）</span>
+          <span class="pill">秒杀 5 层架构 / 延迟关单 / 短链接源码</span>
+          <span class="pill green">接口幂等 6 手段 · 双项目 STAR 讲稿 &amp; 6 轮反问攻防</span>
         </div>
-        <h1>11 · 高频系统设计场景题 &amp; 两大核心项目 30 分钟面试实战讲稿</h1>
+        <h1>11 · 高频系统设计场景题 &amp; 两大核心项目 30 分钟高分面试实战讲稿</h1>
         <p class="lead">
-          二面三面面试官经常扔出一道开放系统设计题（“让你设计一个秒杀系统/短链系统/订单 15 分钟自动取消怎么实现？”），或者揪着你简历上的两个项目连问 25 分钟。这一章把 5 大必考场景设计标准架构 + 两大项目最稳妥的高分讲述话术模板全盘托出。
+          背好八股过一面，二三面就看“<strong>综合系统设计能力</strong>”和“<strong>讲透自己简历两个项目到底干了什么硬核设计</strong>”。本章给出通用系统设计四步法 + 估算套路，手把手写出 <strong>秒杀 5 层防线 SVG、15 分钟自动关单时间轮、62 进制短链接可运行源码、6 大幂等防重手段</strong>，并附带可直接对镜练习的 <strong><code>group-buy-platform</code> + <code>PipeScope</code> 黄金 3 分钟开场白 &amp; 面试官深挖攻防脚本</strong>。
         </p>
       </div>
 
-      <h2>一、高频场景设计题 1：如何设计一个防超卖高并发秒杀/抢购系统？（对标团购项目）</h2>
-      <p><strong>记住标准五层漏斗防线架构（从外到内层层拦住 99% 垃圾流量，保护脆弱的 MySQL）</strong>：</p>
+      <h2>一、拿到陌生系统设计题，如何 4 步有条不紊稳拿高分？</h2>
       <ol>
-        <li><strong>前端与 CDN 层（削掉无效点击）</strong>：活动开始前把页面静态资源推给 CDN；开始瞬间按钮点击后置灰禁用 3 秒防连点；用答题验证码防纯脚本机器秒杀；</li>
-        <li><strong>网关与限流层（Sentinel / Nginx）</strong>：对同一 IP / 用户限频，超过 QPS 阈值直接走 <code>blockHandler</code> 丢弃或排队（不放进业务层！）；</li>
-        <li><strong>读热数据保护（本地 Caffeine + Redis 缓存三防）</strong>：活动详情与剩余名额展示靠缓存扛住 99% 读，配合空值占位+单飞锁+随机 TTL 防止缓存击穿打爆库；</li>
-        <li><strong>核心预占库存（Redis Lua 原子脚本 + RabbitMQ 异步削峰）</strong>：下单先在 Redis 跑 <code>stock_preempt.lua</code> 原子扣名额，扣不过立刻返回售罄（毫秒拦截！）；扣成功了丢给 RabbitMQ/异步下单或写 DB 落单；</li>
-        <li><strong>数据库最终兜底铁闸（MySQL 无锁条件更新 CAS + 唯一幂等索引）</strong>：就算前面漏过来极少数并发，MySQL 依然执行 <code>UPDATE stock SET available = available - 1 WHERE sku_id = ? AND available &gt;= 1</code> + <code>uk_user_request_key</code> 幂等键兜底，做到 <strong>绝对不超卖、绝对不重下单</strong>！</li>
+        <li><strong>① 需求澄清 &amp; 量级估算（先别急着画库表！）</strong>：主动反问面试官 DAU、峰值 QPS、读多还是写多、容忍延迟与一致性要求（例如 100 万 DAU，二八定律算峰值 <code>QPS ≈ 总量*80% / (全天20%时间秒数)</code>，再留 3 倍冗余）；</li>
+        <li><strong>② 画出高层次核心链路主干</strong>：客户端 → Nginx 网关 → 应用服务无状态集群 → 缓存/队列/数据库存储；</li>
+        <li><strong>③ 切入三大瓶颈点逐个击破（面试官最爱听的部分！）</strong>：热点抗压怎么挡？超卖与数据一致怎么保？数据库慢了/MQ 挂了怎么兜底与降级？</li>
+        <li><strong>④ 补齐监控告警与演进扩展</strong>：限流熔断 + Prometheus 大盘 + 未来十倍增长后怎么平滑分库分表！</li>
       </ol>
 
-      <h2>二、高频场景设计题 2：订单超时 15 分钟未支付自动关闭（4 种方案怎么选？）</h2>
+      <h2>二、场景设计 1：如何设计一个高并发防超卖秒杀/拼团抢购系统？</h2>
+      <p>核心哲学就四个字：<strong>层层漏斗、逐级削减流量——99.9% 的无效请求绝不让它碰数据库哪怕一根毫毛！</strong></p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 175" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="163" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="29" font-size="13" font-weight="700" fill="#0f172a">高并发秒杀/拼团 5 层漏斗防御架构（10 万 QPS → 最终只放几百个胜者落 MySQL！）</text>
+          <g font-size="11" text-anchor="middle" font-weight="700">
+            <rect x="18" y="48" width="138" height="66" rx="8" fill="#f1f5f9" stroke="#64748b"/>
+            <text x="87" y="72" fill="#0f172a">L1 静态动静分离</text>
+            <text x="87" y="92" font-size="9.5" fill="#475569" font-weight="500">CDN 抗静态页 · 按钮置灰</text>
+            <text x="87" y="106" font-size="9.5" fill="#475569" font-weight="500">滑动验证码防黄牛脚本</text>
+
+            <rect x="174" y="48" width="138" height="66" rx="8" fill="#fff1f2" stroke="#e11d48"/>
+            <text x="243" y="72" fill="#9f1239">L2 网关/Sentinel</text>
+            <text x="243" y="92" font-size="9.5" fill="#be123c" font-weight="500">IP/UID 限流防刷</text>
+            <text x="243" y="106" font-size="9.5" fill="#be123c" font-weight="500">黑名单/布隆过滤拦无效</text>
+
+            <rect x="330" y="48" width="148" height="66" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="404" y="72" fill="#92400e">L3 JVM 本地缓存标记</text>
+            <text x="404" y="92" font-size="9.5" fill="#78350f" font-weight="500">售罄布尔标记 true 后</text>
+            <text x="404" y="106" font-size="9.5" fill="#b45309" font-weight="500">直接原地打回不碰Redis!</text>
+
+            <rect x="496" y="48" width="148" height="66" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="570" y="72" fill="#065f46">L4 Redis Lua 原子扣</text>
+            <text x="570" y="92" font-size="9.5" fill="#047857" font-weight="500">单线程判断+DECRBY</text>
+            <text x="570" y="106" font-size="9.5" fill="#047857" font-weight="500">超大热点拆分 N 个分段Key</text>
+
+            <rect x="662" y="48" width="140" height="66" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="732" y="72" fill="#1e40af">L5 MQ 异步削峰落库</text>
+            <text x="732" y="92" font-size="9.5" fill="#3b82f6" font-weight="500">DB 仅放开真正抢中名额</text>
+            <text x="732" y="106" font-size="9.5" fill="#1e40af" font-weight="500">CAS + 唯一约束终极兜底</text>
+          </g>
+          <path d="M156 81 L171 81 M312 81 L327 81 M478 81 L493 81 M644 81 L659 81" stroke="#334155" stroke-width="1.8" marker-end="url(#sd-arr)"/>
+          <text x="24" y="142" font-size="11.5" fill="#0f172a">⚡ <b>高分加分点</b>：若 10 万 QPS 只抢单个 Redis Key 还是可能打死单台分片网卡，可将 1000 个总库存拆进 <b>10 个子分片 Key</b>（<code>sku:1001:0~9</code> 各 100 件），随机落桶提升 10 倍并发！（某一小桶扣光时顺延再试一次邻近桶）。</text>
+          <defs><marker id="sd-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#334155"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：高并发抢购/秒杀系统五道漏斗架构与热点库存拆分技巧</div>
+      </div>
+
+      <h2>三、场景设计 2：订单超时 15 分钟未支付自动关闭（4 方案全比较）</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>实现方案</th><th>原理</th><th>优缺点与适用量级（必考对比！）</th></tr></thead>
+          <thead><tr><th>实现方案</th><th>精准度与性能</th><th>优缺点 &amp; 面试官期待的选型结论</th></tr></thead>
           <tbody>
-            <tr><td><strong>1. 分布式定时任务扫表（如 XXL-JOB · 本项目方案）</strong></td><td>每 30 秒扫描 <code>status='CREATED' AND deadline &lt;= NOW() LIMIT 500</code> 关单释放名额</td><td><strong>优点：极简稳妥、重启不丢、运维可控</strong>；缺点：几十秒精度误差（对于 15 分钟支付足够用！）、千万级大表要给 <code>(status, deadline)</code> 建联合索引分片扫</td></tr>
-            <tr><td><strong>2. RabbitMQ 死信队列（TTL + DLX）或延迟插件</strong></td><td>下单发一条 15 分钟后过期的消息不消费，过期进死信队列触发关单</td><td>优点：精度准到秒级、不用频繁扫库；缺点：如果不同订单过期时长不一样（15m vs 30m），普通队列 TTL 只检查队头会<strong>队头阻塞</strong>，必须用延迟插件或分级队列，运维略复杂</td></tr>
-            <tr><td><strong>3. 时间轮（Netty HashedWheelTimer）/ JDK DelayQueue</strong></td><td>纯内存计时结构</td><td><strong>致命缺点：只存内存，机器重启全部超时订单直接丢掉不会关！</strong> 仅做单机轻量缓存</td></tr>
-            <tr><td><strong>4. Redis 过期 Key 监听通知</strong></td><td>给订单写个 15 分钟过期的键，监听 <code>__keyevent@0__:expired</code></td><td><strong>不推荐做核心关单！</strong> Redis 惰性删除导致到期时间极不准，且 Pub/Sub 通知不保证到达会丢单，重启也漏通知</td></tr>
+            <tr><td><strong>1. XXL-JOB 定时扫表</strong><br>(<code>status='INIT' AND expire_time &lt;= NOW()</code>)</td><td>秒级/分钟级扫表（低精度延迟）</td><td>✓ 实现极其稳健不丢单；✗ 千万大表需加联合索引走主键游标分批扫。<strong>绝对推荐当“最终兜底补漏神盾”！</strong></td></tr>
+            <tr><td><strong>2. Redis Key 过期通知</strong><br>(<code>__keyevent@0__:expired</code>)</td><td>❌ 极不靠谱！生产慎用！</td><td>Redis 惰性删除导致过期根本不会准点发事件！且一旦消息发出去瞬间没消费成功直接永久丢死无任何重发机制！</td></tr>
+            <tr><td><strong>3. RabbitMQ DLX 死信 / RocketMQ 延迟队列（生产主流）</strong></td><td>秒级精度、完全异步、支持多机消费集群扩展</td><td>✓ 解耦极佳！注意 RabbitMQ 若用队列 TTL 必须统一固定 15m 避免队头阻塞（或上延迟插件 / RocketMQ）。</td></tr>
+            <tr><td><strong>4. Netty / JVM 时间轮（<code>HashedWheelTimer</code>）</strong></td><td>内存 O(1) 推进极其省 CPU</td><td>✓ 极低开销（Kafka/Redisson 底层内部大量用时间轮），✗ 纯放单机内存重启就丢，需结合数据库兜底。</td></tr>
           </tbody>
         </table>
       </div>
+      <div class="callout tip">
+        <div class="callout-title">🏆 最强双保险标准答案（直接背下来！）</div>
+        「主链路走 <strong>MQ 延迟消息</strong> 在 15 分钟准点触发快速关单、同时调 Lua 脚本安全回滚释放预占名额（记得用 <code>EXISTS</code> 兜底！）；再外加一层 <strong>XXL-JOB 每 5 分钟按游标兜底扫库</strong>，专治 MQ 极端延迟或消息丢漏——哪怕天塌下来 20 分钟内也必定干干净净关单并加 CAS 条件 <code>WHERE status = 'WAIT_PAY'</code> 防关单和支付回调撞车！」
+      </div>
 
-      <h2>三、高频场景设计题 3：接口幂等性 6 大通用手段 &amp; 短链接系统</h2>
-      <ul>
-        <li><strong>接口幂等通用方案</strong>：① <strong>数据库唯一索引（最稳！）</strong>（如 <code>uk_user_request_key</code>、<code>uk_coupon_id</code>）；② <strong>状态机 + CAS 条件更新</strong>（如只有 <code>ISSUED</code> 才能变成 <code>REDEEMED</code>，变过一次再进返回 0 行）；③ <strong>Token 令牌防重机制</strong>（进入下单页先领一个一次性的 UUID Token放 Redis，提交时 Lua 校验并 <code>DEL</code> 删掉）；④ <strong>分布式锁</strong>（防同一毫秒并行触发计算）；⑤ 下游消费表记录去重（Inbox 思想）。</li>
-        <li><strong>经典设计题：如何设计一个微博/抖音短链接系统（如 <code>t.cn/A7b9xZ</code>）？</strong>
-          <br>核心流程：① 发号器（如全局自增 ID 或号段发号器拿到一个 10 进制数字 <code>10000001</code>） → 转成 <strong>62 进制（<code>0-9a-zA-Z</code>）</strong> 变成 6~7 位短码（62^6 ≈ 568 亿个完全够用，比用 MD5 哈希更短且不用防碰撞！）；② 把 <code>短码 → 长链</code> 存进 MySQL 并用 Redis/布隆过滤器扛读；③ 用户访问短链时，服务端返回 <strong>HTTP <code>302</code> 临时重定向</strong>（Location 指向长链）。⚠️ <strong>为什么用 302 而不推荐 301？</strong> 因为 301 永久重定向会被浏览器死死缓存，以后用户点短链根本不经过你服务器，你就<strong>统计不到点击量数据分析</strong>了！</li>
-      </ul>
+      <h2>四、场景设计 3：短链接生成器（完整 62 进制源码）&amp; 全链路幂等 6 大手段</h2>
 
-      <h2>四、把简历上的两大项目讲到面试官频频点头（标准讲解框架）</h2>
+      <div class="code-wrap">
+        <div class="code-head"><span>可运行 Java 源码：百万级并发短链接生成（发号器/Hash + Base62 + 302 跳转 + 布隆防碰撞）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. 怎么把海量 64 位雪花ID / 32位 MurmurHash 压成 6~7 位超短网址（如 dwz.cn/aB3x9K）？
+// 使用 62 个字符（0-9 + a-z + A-Z）：62^6 ≈ 568 亿个不重复短码，日常完全够用到地球毁灭！
+public class Base62ShortUrl {
+    private static final char[] CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".toCharArray();
 
-      <h3>4.1 怎么讲「餐饮到店限时拼团与履约清结算平台」（15 分钟黄金路线）</h3>
+    public static String encode(long id) {
+        if (id == 0) return "0";
+        StringBuilder sb = new StringBuilder();
+        while (id &gt; 0) {
+            sb.append(CHARS[(int) (id % 62)]);
+            id /= 62;
+        }
+        return sb.reverse().toString();
+    }
+}
+// 💡 面试高频三连问：
+// Q1: 跳转响应码用 301（永久重定向）还是 302（临时重定向）？
+// A1: 【必选 302！】因为一旦返回 301，浏览器第一次跳完直接永久缓存死目标长地址，以后用户再点 100 次短链，浏览器直接直连长URL根本不经过短链服务器，导致完全统计不到真实点击 PV/UV/来源城市报表！
+// Q2: 用自增/雪花发号器还是直接拿长 URL 算 MurmurHash？
+// A2: MurmurHash(32位非加密极快) 计算直接映射短且固定，若碰撞先用布隆过滤器/DB唯一索引判断：碰了就给长URL尾部加固定盐 "[DUP]" 重算一次直到过！配合 Redis 缓存短码-&gt;长URL 抗几万 QPS 读取！</pre>
+      </div>
+
+      <h3>接口幂等性全栈 6 大通用手段（面试随时拿出来排列组合！）</h3>
       <ol>
-        <li><strong>第 1 分钟（一句话定调 + 架构轮廓）</strong>：不要说“我做了登录注册和拼团”，直接说：“这是一个按 **7 模块 DDD 架构**落地、并用 **ArchUnit** 守护边界的餐饮到店团购交易平台，跑通了试算 → 并发锁单限购 → 支付回调 → 异步成团发券 → 多店核销反核销与部分退款清结算闭环。”（顺便在白板/纸上画出 <code>Trigger → Application → Domain ← Infrastructure</code> 边界）。</li>
-        <li><strong>第 2~8 分钟（主动抛 3 个深水技术亮点，直接引导面试官顺着问你最熟的点！）</strong>：
-          <ul>
-            <li><strong>并发限购与防重</strong>：讲清楚为什么只靠先查 <code>COUNT</code> 再下单会在并发下超限购（TOCTOU），我们用 <code>userId + requestKey</code> 唯一索引防重放、Redis Lua 原子预占名额（顺带讲自己修过的 <strong>M8 键丢失后直接 INCRBY 变 1 的真实 Bug！</strong>），并在事务内用 <code>(activity, user) guard</code> 行锁复核限购名额。</li>
-            <li><strong>成团/核销异步可靠性</strong>：讲清楚为什么不用 2PC，而用 <code>MySQL Outbox + RabbitMQ Confirm（核验 ack && returned == null） + 指数退避补偿 + Inbox 去重 + 死信受控重放</code>。</li>
-            <li><strong>履约逆向互斥与账务（如果聊到升级设计）</strong>：讲清楚多张券包的<strong>整型分末行尾差</strong>（33.33+33.33+33.34）、核销与部分退款同抢 <code>ISSUED</code> 的<strong>无锁 CAS 互斥</strong>，以及对齐抖音/美团 <strong>60 分钟冷静期反核销与红字冲正不可变账本</strong>、主键游标分页资金对账。</li>
-          </ul>
-        </li>
+        <li><strong>全局防重 Token（<code>cancelToken / Idempotency-Key</code>）</strong>：进详情页先向后端领唯一票据写 Redis，提交处理校验后用 Lua 删除（一票一次）；</li>
+        <li><strong>数据库唯一索引（终极兜底铁壁！）</strong>：<code>uk_coupon_id / uk_cancel_token / uk_store_bill_date</code>；</li>
+        <li><strong>悲观行锁（<code>SELECT ... FOR UPDATE</code>）</strong>：严谨多表复合余额检验必带；</li>
+        <li><strong>乐观锁 / CAS 状态机更新</strong>：<code>UPDATE ... SET status='REDEEMED', version=version+1 WHERE id=? AND status='ISSUED' AND version=?</code>；</li>
+        <li><strong>分布式锁拦截（Redisson <code>RLock</code> 或 <code>SET NX EX</code>）</strong>：同一业务主键正在处理中直接拦截防连击并发渗透进库；</li>
+        <li><strong>下游去重消费表（Inbox 去重）</strong>：MQ 事件先入幂等表再执行真副作用。</li>
       </ol>
 
-      <h3>4.2 怎么讲「PipeScope 工程巡检 AI Agent 工作台」（10 分钟高分打法）</h3>
-      <ol>
-        <li><strong>定调突出“工程治理而非调包写 Prompt”</strong>：“这是一个面向排水管道三维视检场景的 Java AI Agent 工作台（Spring AI + Alibaba + MCP + PostgreSQL/pgvector），我主要负责后端如何把大模型变成<strong>受控、可追溯、可中断恢复的生产级工具调度系统</strong>。”</li>
-        <li><strong>主动抛 3 个差异化工程亮点</strong>：
-          <ul>
-            <li><strong>企业级 RAG 降幻觉与省 Token</strong>：用 <code>PDFBox + pgvector</code> 建管道标准条款库，采用结构元数据过滤 + 向量检索，并通过 <code>ContextAssembler</code> 对工具长日志按阶段裁剪摘要并绑定 <code>ToolSnapshotEvidence</code> 证据引用，结论必须溯源。</li>
-            <li><strong>安全防失控（ToolPolicy + HITL + 版本锁）</strong>：工具严格划分只读 / 预览 / 修改隔离；高风险编辑走 <code>preview</code> 绑定 <code>expectedRevision</code> 乐观锁版本号，强制人工确认后才能落库，天然免疫 Prompt 注入越权改数据。</li>
-            <li><strong>可观测与长任务韧性</strong>：PostgreSQL 持久化状态机 + 租约恢复解决长耗时重建中断续跑，<code>InvocationJournal</code> 记录全链路工具入参与耗时，并针对外部模型 429/超时做分级降级与回归验证。</li>
-          </ul>
-        </li>
-      </ol>
+      <h2>五、两大核心简历项目 30 分钟实战口述讲稿（STAR + 亮点连击模板）</h2>
+      <p>自我介绍之后，面试官十有八九第一句就是：<strong>“挑一个你最熟悉、最有含金量的项目详细介绍 3~5 分钟吧。”</strong> 切忌像念流水账说明书！必须按 **背景规模 → 架构亮点 → 核心攻坚难点与量化战果** 甩出钩子引导面试官往你最熟的地方深挖：</p>
+
+      <div class="compare-grid">
+        <div class="compare-box good">
+          <h4>🎯 项目一：《餐饮到店限时拼团与履约清结算平台》3 分钟黄金讲稿</h4>
+          <p style="font-size:13.5px;line-height:1.72;">
+            「面试官您好，我重点介绍我的高并发商业交易项目——对标美团/抖音到店的限时拼团与清结算平台。整个后端基于 <strong>Java 21 + Spring Boot 3.5 + MySQL 8 + Redis + RabbitMQ</strong>，采用 <strong>7 模块 DDD + ArchUnit 守护架构</strong>，严格划分领域实体与持久化隔离。<br>
+            核心解决两大挑战：<br>
+            <strong>第一是高并发拼团防超卖与规则试算</strong>：接入层用责任链串联人群 Redis Bitmap（挂掉自动降级回源 MySQL 防误拦），规则算价融合了模板策略+Aviator沙箱；扣库存用 Redis Lua 脚本预占，而且我在基于 Testcontainers 真实容器的 <code>ConcurrencyIT</code> 并发压测里主动发现并修复过“键值丢失后直接 <code>INCRBY</code> 把库存写回 1 导致误售罄”的 M8 隐患！锁单成团写业务与写 <code>Outbox</code> 表同处本地短事务，保证投递零丢零重。<br>
+            <strong>第二是最近刚完成设计的 v2.0 到店履约清结算闭环（含 5 张蓝图与 Flyway V9 规划）</strong>：支持次卡多券包按整型分末行尾差防精度部分退款（靠 <code>uk_coupon_id</code> 与行级 CAS 防核销退款碰撞）、对标抖音/美团 60 分钟冷静期四道防线反核销，以及采用 <strong>不可变红字冲正账本（<code>VOIDED + REVERSAL</code>）</strong> 和 XXL-JOB 每日三方资金守恒游标对账，确保全链路零资损。」
+          </p>
+        </div>
+        <div class="compare-box good">
+          <h4>🎯 项目二：《PipeScope 工程巡检 AI Agent 工作台》2 分钟亮点讲稿</h4>
+          <p style="font-size:13.5px;line-height:1.72;">
+            「第二个项目是我把传统 Java 高可用架构跟大模型工程落地的实战——PipeScope 市政管网工程巡检 Agent 平台，基于 <strong>Java 21 + Spring AI Alibaba + MCP + PostgreSQL pgvector + Ollama</strong>，并协同前端 React/Three.js 与 Python CUDA/Blender 算力 Worker。<br>
+            相比市面上常见的玩具对话套壳，我重点把重点放在解决 AI 落地的<strong>企业级幻觉与安全失控</strong>上：<br>
+            ① <strong>RAG 精度与上下文控制</strong>：将工程国标按条款结构切分写进 PgVector HNSW，采用 <code>向量 + 全文检索 RRF 混合召回</code> 提高规范代号精确命中；引入 <code>ContextAssembler</code> 裁剪超大工具返回避免上下文膨胀与中间遗忘。<br>
+            ② <strong>可控工作流与安全护栏</strong>：用 Spring AI Alibaba <code>StateGraph</code> 硬锁定 <code>scope校验 → 有限调查 → 证据回溯 verify</code>；全部工具采用服务端 <strong><code>ToolPolicy</code></strong> 强制分级，禁止大模型直改核心资产，修改类操作必须输出带乐观锁版本号 <code>expectedRevision</code> 的预览草案挂起等人类确认（<strong>HITL</strong>）才确定性落库；长耗时巡检通过 PostgreSQL 状态机持久化 + 租约自愈（<code>AgentWorkflowReconciler</code>）和 <code>InvocationJournal</code> 审计实现断机可续跑可追溯。」
+          </p>
+        </div>
+      </div>
+
+      <h2>六、二三面面试官最爱连环追问（6 题真实攻防演练）</h2>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>追问 1（压测与QPS指标）：你刚才提到防超卖压测，能讲讲本地或容器环境下到底测出了多少并发与效果？绝不能胡编！</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>【诚实且专业的加分答法】</strong>：「我们没有拿虚高的纯静态空接口去吹 10 万 QPS，而是借助 <strong>Testcontainers</strong> 拉起真实 MySQL 8 与 Redis 7 容器，在 <code>ConcurrencyIT</code> 里用 <code>CountDownLatch</code> 双门栓放开 30~50 个真实多线程同时打穿控制器+Lua预扣+本地事务入库+Outbox，验证在高强度并发争抢同一 10 件限时库存下，最终发出券严格等于 10 零超卖、退还异常不破零、且部分退款与核销同抢 <code>ISSUED</code> 状态时冲突一方 100% 干净回滚。如果是上百台分布式压测生产目标，我们规划前置接入 Sentinel QPS 限流和热点库拆分，能线性水平扩容无单点阻塞。」（面试官极反感随便编“我单台笔记本跑了 5 万并发”这种一听就假的回答！）
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>追问 2（架构反思）：如果现在让你重做这两个项目，你觉得哪里有遗憾或可以继续优化？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          「第一，在拼团早期版本里，由于把活动库存全压在单一 Redis Key 上，极限单品爆火秒杀时会有单分片热点压力，后续可以进一步完善‘库存分段拆分+本地 Caffeine 售罄开关’；第二，在 PipeScope 评测方面，除了功能通畅与人工对比外，如果能进一步自动化挂接更完善的在线用户点赞/点踩反馈闭环去持续微调 Chunk 重叠度与 Rerank 阈值，系统进化能力会更强。」（展现出强烈的架构复盘意识与成长上限！）
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>追问 3（跨项目联动对比）：为什么拼团用 MySQL + Redis + RabbitMQ，而 PipeScope 却单独选了 PostgreSQL 一库通吃？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          「这是结合业务特性做的技术选型权衡，绝非盲目堆组件！拼团属于高并发互联网交易读写，需要 MySQL InnoDB 极高的聚簇索引点查修改吞吐 + Redis 极低延迟挡瞬时脉冲 + RabbitMQ 做复杂多域订阅解耦；而 PipeScope 偏向企业级长耗时多步工程巡检 + RAG，痛点是如何优雅地把<strong>文档向量检索、全文关键词精确检索、JSONB 状态快照、租赁状态机事务</strong>强一致捆在一处，PostgreSQL + pgvector 完美把这四者装进一个事务库里且免去了多引擎同步丢数据的巨大运维坑！」
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>追问 4（故障应急思维）：假设大促当晚 Redis 集群整个机房断电全挂了，你的拼团下单还能正常买吗？怎么保命？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          「首先人群标签检验我们已经写了降级保护，Redis 抛出连接异常时会平滑降级直查 MySQL 唯一索引不误杀新客；其次如果活动缓存与 Lua 库存完全不可用，通过 Nacos 动态下发降级开关切换保底模式，配合 Sentinel 对下单入口立刻压低 QPS 限流阈值死死保护住背后核心 MySQL 不被打穿（宁可限流提示部分人重试，绝不让整个数据库连带核销结算全部雪崩宕机！），极端兜底则靠数据库直接带 <code>AND sale_count &lt; total_stock</code> 原子行锁承接降级限流后的保底订单。」
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>追问 5（场景变体）：如果现在要给拼团系统加上“实时门店销售排行榜 Top 10”，以及“亿级券码防黑客碰撞爆破验证”，怎么设计？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          ① <strong>实时销售排行榜</strong>：利用 Redis <strong><code>ZSet</code>（<code>ZINCRBY rank:store:20261207 1 storeId</code>）</strong>，底层跳表天然按销量分实时排序，<code>ZREVRANGE 0 9</code> 毫秒级吐出 Top 10（千万记住若需要每日清空记得Key带上日期防冷数据无限撑大）；<br>
+          ② <strong>防黑客脚本穷举撞核销券码</strong>：一是券码不能用自增 10001 这种可预测数字，改用随机高熵字符串+校验位；二是在核销接口前置加 **Redis 滑动窗口限流**（单账号/单门店 IP 每分钟输错 5 次锁定冷却 15 分钟）+ **布隆过滤器**快速挡掉绝大多数瞎蒙的无效废券号，不让请求白费打到数据库！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>追问 6（反问环节怎么问）：面试最后面试官问“你还有什么问题想问我吗？”，问什么最加分？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          千万别傻傻说“我没什么问题了”或一上来问加班和薪资（留给 HR 面）！可以挑 1~2 个展现你专业兴趣与工作思考的问题：<br>
+          • <strong>问技术栈与痛点</strong>：“贵团队目前核心系统大概面临什么样的并发量级或架构演进挑战？（例如清结算对账或 AI Agent 落地方面您最看重工程稳定性中的哪一环？）”<br>
+          • <strong>问校招成长</strong>：“如果我有幸加入团队负责业务或中间件开发，您建议我在入职前的这段时间里提前深入补强哪些技术深度以更快产出？”
+        </div>
+      </div>
 
       <div id="chapter-footer"></div>
     </main>

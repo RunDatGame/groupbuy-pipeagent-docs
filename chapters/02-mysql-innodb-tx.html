@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>02 · MySQL 8 &amp; InnoDB 深度通关全解 | 个人全栈学习博客</title>
+  <title>02 · MySQL 8 &amp; InnoDB 内核深度全解（日志·索引·MVCC·锁·主从与分库） | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,110 +17,428 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill amber">阶段三 · MySQL 8 深度全解（面经全覆盖）</span>
-          <span class="pill">B+ 树 / Buffer Pool / 2PC 日志</span>
-          <span class="pill green">MVCC 幻读 / 锁矩阵 / EXPLAIN / 分库分表</span>
+          <span class="pill amber">阶段三 · MySQL 8 内核与高可用深度全解（下篇）</span>
+          <span class="pill">Buffer Pool / Doublewrite / Redo·Binlog 2PC</span>
+          <span class="pill green">B+树 / MVCC ReadView / 锁矩阵 / 主从延迟与分库分表</span>
         </div>
-        <h1>02 · MySQL 8 &amp; InnoDB 深度精讲：架构日志、B+ 树、MVCC 幻读、锁优化与分库分表</h1>
+        <h1>02 · MySQL 8 &amp; InnoDB 内核深度精讲：三大日志、B+ 树、MVCC、锁排查、主从复制与分库分表</h1>
         <p class="lead">
-          真正能顶替数据库网课的全量版：从 InnoDB 内存 <strong>Buffer Pool + 三大日志（Redo / Undo / Binlog 两阶段提交）</strong> 讲起，贯通 <strong>B+ 树聚簇与回表、最左前缀与 <code>EXPLAIN</code> 全字段、4 大隔离级别与 MVCC 如何解决幻读、行锁/间隙锁/临键锁死锁排查、慢 SQL 调优、主键游标分页、到分库分表架构演进与 Flyway</strong>。
+          承接上一篇 <a href="02a-mysql-sql-foundations.html">02a · 数据库原理与 SQL 全语法</a>，本篇彻底潜入 MySQL 最硬核的存储引擎与高可用底层：<strong>InnoDB 内存四大结构</strong>、<strong>一条 UPDATE 如何贯穿 Undo/Redo/Binlog 两阶段提交</strong>、<strong>B+ 树数学容量推导与 <code>EXPLAIN</code> 调优 SQL</strong>、<strong>MVCC <code>ReadView</code> 四字段公式与幻读真相</strong>、<strong>行锁/间隙锁/临键锁/意向锁/MDL 锁矩阵与死锁日志拆解</strong>、<strong>主从复制三线程与主从延迟 5 大解法</strong>，直至千万级订单表的 <strong>不停机分库分表方案</strong>。
         </p>
       </div>
 
-      <h2>一、InnoDB 底层架构与三大关键日志（一条 UPDATE 到底干了啥？）</h2>
-      <p>为什么 MySQL 写一条记录不需要每次立刻把整个 16KB 磁盘页刷盘还能断电不丢数据？靠的就是 <strong>Buffer Pool（内存缓冲池） + WAL（Write-Ahead Logging，先写日志再刷盘）</strong>：</p>
-      <ol>
-        <li><strong>Buffer Pool</strong>：InnoDB 在内存里划的一大片缓存区（生产通常配成机器内存的 60%~75%）。查数据先看这里有没有，改数据直接先改内存里的页（变“脏页”），后台线程找空闲慢慢异步刷回磁盘。</li>
-        <li><strong>Undo Log（回滚日志，保证原子性 A + 支撑 MVCC）</strong>：修改前把老值记在 Undo Log 里。事务回滚时照着倒推还原；同时把历史版本串联成版本链供别人快照读！</li>
-        <li><strong>Redo Log（InnoDB 物理重做日志，保证持久性 D）</strong>：固定大小的环形文件，记录“某某页偏移量改成了啥”。每次提交只要**顺序追加写**进磁盘 Redo Log 就算安全提交（磁盘顺序写比随机找数据页快几十倍！），万一瞬间停电重启照着 Redo Log 恢复即可。</li>
-        <li><strong>Binlog（MySQL Server 层逻辑归档日志，用于主从复制与 Canal 对账）</strong>：记住 <strong>两阶段提交（2PC）</strong> 怎么防主从数据不一致！
-          <br>提交过程分三步：<code>① 写 Redo Log 标记为 PREPARE 态</code> → <code>② 写 Binlog 并刷盘</code> → <code>③ 把 Redo Log 改成 COMMIT 态</code>。哪怕第 ② 步和第 ③ 步中间断电，重启时只要发现 Redo 是 PREPARE 但 Binlog 已经完整写好，就直接自动提交；Binlog 没写完就整事务回滚——<strong>100% 保证自己库和从库数据绝对一致！</strong></li>
-      </ol>
+      <h2>一、InnoDB 内存与磁盘架构全景：不只是 Buffer Pool</h2>
+      <p>为什么 MySQL 每次更新不用现场去硬盘找那个散落在磁盘深处的 16KB 数据页覆盖，却还能保证几万并发稳如老狗、断电一分钱都不丢？秘密全在于 InnoDB 内存与磁盘协同的四大核心构件：</p>
 
-      <h2>二、索引底层深度：B+ 树、回表、覆盖索引与最左前缀</h2>
+      <div class="figure-box">
+        <svg viewBox="0 0 820 270" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="258" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">InnoDB 核心架构与一条 UPDATE 的 8 步安全落盘路径（WAL + Doublewrite）</text>
+
+          <!-- Memory Box -->
+          <rect x="24" y="46" width="465" height="202" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>
+          <text x="38" y="68" font-size="12" font-weight="700" fill="#1d4ed8">RAM 内存区（Buffer Pool 占机器内存 60%~75%）</text>
+          <g font-size="11.5" font-weight="600">
+            <rect x="38" y="80" width="210" height="68" rx="8" fill="#ffffff" stroke="#60a5fa"/>
+            <text x="50" y="100" fill="#1e40af" font-weight="700">1. Data &amp; Index Pages (16KB页)</text>
+            <text x="50" y="118" font-size="10.5" fill="#475569">改进 LRU 链表：Young(5/8) + Old(3/8)</text>
+            <text x="50" y="135" font-size="10.5" fill="#059669">防全表扫描预读污染热缓存！</text>
+
+            <rect x="262" y="80" width="212" height="68" rx="8" fill="#ffffff" stroke="#60a5fa"/>
+            <text x="274" y="100" fill="#1e40af" font-weight="700">2. Change Buffer（写缓冲）</text>
+            <text x="274" y="118" font-size="10.5" fill="#475569">修改【非唯一】普通二级索引时页不在内存</text>
+            <text x="274" y="135" font-size="10.5" fill="#475569">先暂存操作，以后顺路 merge 省随机读盘</text>
+
+            <rect x="38" y="162" width="210" height="72" rx="8" fill="#fef3c7" stroke="#f59e0b"/>
+            <text x="50" y="182" fill="#92400e" font-weight="700">3. Log Buffer (默认 16MB)</text>
+            <text x="50" y="200" font-size="10.5" fill="#475569">暂存 Undo/Redo 日志</text>
+            <text x="50" y="218" font-size="10.5" fill="#b45309">事务提交按双1配置顺序刷盘</text>
+
+            <rect x="262" y="162" width="212" height="72" rx="8" fill="#ecfdf5" stroke="#10b981"/>
+            <text x="274" y="182" fill="#065f46" font-weight="700">4. 自适应哈希索引 (AHI)</text>
+            <text x="274" y="200" font-size="10.5" fill="#475569">热点等值页自动建内存 Hash</text>
+            <text x="274" y="218" font-size="10.5" fill="#047857">跳过 B+ 树 3 层直达数据！O(1)</text>
+          </g>
+
+          <!-- Disk Box -->
+          <rect x="515" y="46" width="278" height="202" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="1.6"/>
+          <text x="529" y="68" font-size="12" font-weight="700" fill="#0f172a">Disk 磁盘持久化区</text>
+          <g font-size="11.5" font-weight="700">
+            <rect x="529" y="80" width="250" height="44" rx="7" fill="#fff1f2" stroke="#e11d48"/>
+            <text x="541" y="99" fill="#9f1239">Redo Log + Binlog (顺序追加写)</text>
+            <text x="541" y="116" font-size="10.5" fill="#be123c" font-weight="500">保证提交不丢数据（快磁盘随机写几十倍）</text>
+
+            <rect x="529" y="134" width="250" height="50" rx="7" fill="#f5f3ff" stroke="#7c3aed"/>
+            <text x="541" y="154" fill="#5b21b6">Doublewrite Buffer（双写区 2MB）</text>
+            <text x="541" y="172" font-size="10" fill="#6d28d9" font-weight="500">防 16KB 页写一半断电（部分页断裂 Torn Page）</text>
+
+            <rect x="529" y="194" width="250" height="42" rx="7" fill="#ffffff" stroke="#64748b"/>
+            <text x="541" y="213" fill="#0f172a">.ibd 表空间数据文件 + Undo 表空间</text>
+            <text x="541" y="229" font-size="10" fill="#64748b" font-weight="500">后台线程异步把脏页经双写区慢刷入</text>
+          </g>
+        </svg>
+        <div class="figure-cap">图：InnoDB 内存四大引擎结构（特别注意 Young/Old LRU、Change Buffer 仅限非唯一索引、以及 Doublewrite 防半页断裂）</div>
+      </div>
+
+      <ul>
+        <li><strong>为什么普通 LRU 会被全表扫描搞死？InnoDB 怎么改的？</strong>
+          普通 LRU 把新读入的页全放链头。如果突然跑一条 <code>SELECT * FROM order</code> 扫描 1000 万行，会把内存里原本宝贵的热点订单页全挤出淘汰！InnoDB 把 LRU 劈成两半：前 <strong>5/8 是 Young 热区</strong>，后 <strong>3/8 是 Old 冷区</strong>。磁盘新读进来的页先挂在 Old 区头部，必须<strong>在 Old 区停留超过 <code>innodb_old_blocks_time</code>（默认 1 秒）之后再次被访问</strong>，才有资格晋升到 Young 热区！全表扫描一闪而过，1 秒内刷完立刻原地淘汰，绝不污染热数据。</li>
+        <li><strong>Doublewrite Buffer（双写缓冲，高阶必问！）</strong>：
+          Linux 文件系统一页是 <strong>4KB</strong>，而 InnoDB 一页是 <strong>16KB</strong>！当后台把 16KB 脏页往硬盘表空间刷到第 4KB 时突然拔电源，这页就损坏成了“半页断裂（Partial Page Write）”——此时 Redo Log 根本救不回来，因为 Redo 记的是“页内偏移量微改”，对损坏残破的页面无法重做！因此刷新脏页前先顺序写一份完整 16KB 副本到共享表空间的 <strong>2MB 双写缓冲</strong>，万一刷正式 <code>.ibd</code> 断裂，重启立刻从双写区拿完好页覆盖后再重放 Redo Log！</li>
+        <li><strong>Change Buffer 为什么只对“非唯一二级索引”生效，唯一索引不行？</strong>
+          唯一索引每次插入/修改都必须立刻把磁盘页读回内存校验全表有没有重复值（比如防止重复券码插入），既然页都已经读进内存了，顺手直接改内存就行，压根不需要 Change Buffer！</li>
+      </ul>
+
+      <h2>二、三大日志（Undo / Redo / Binlog）与 2PC 两阶段提交全拆解</h2>
+      <p>面试最喜欢从头到尾让你画清楚：执行 <code>UPDATE coupon_voucher SET status = 'REDEEMED' WHERE coupon_id = 'C003';</code> 到底经历了什么？请记住 <strong>WAL（Write-Ahead Logging，预写式日志）</strong> 核心原则：改数据先记小账本（磁盘顺序写），不用立刻把 16KB 大数据页写死回盘：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>日志名称</th>
+              <th>所属层级与类型</th>
+              <th>核心使命</th>
+              <th>生产关键参数（“双 1”保命配置）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Undo Log<br>（回滚日志）</strong></td>
+              <td>InnoDB 引擎层 · <strong>逻辑日志</strong></td>
+              <td>① 保证事务 <strong>原子性 A</strong>（记反向操作，如 UPDATE 记旧值、INSERT 记 DELETE）<br>② 构建 <strong>MVCC 多版本历史链</strong></td>
+              <td>提交后由后台 <code>Purge</code> 线程在确认再无活跃 ReadView 读取老版本时清理（切忌长事务不提交导致 Undo 暴涨撑爆磁盘！）</td>
+            </tr>
+            <tr>
+              <td><strong>Redo Log<br>（重做日志）</strong></td>
+              <td>InnoDB 引擎层 · <strong>物理页修改日志</strong></td>
+              <td>保证事务 <strong>持久性 D</strong>：固定大小环形写入（覆盖旧检查点 <code>checkpoint</code>），断电重启专做 Crash-Safe 恢复</td>
+              <td><code>innodb_flush_log_at_trx_commit = 1</code>（每次提交必 <code>fsync</code> 真刷进物理磁盘，绝不丢；<code>0</code>=每秒刷可能丢1秒；<code>2</code>=只进 OS Cache 防 MySQL 挂不防整机断电）</td>
+            </tr>
+            <tr>
+              <td><strong>Binlog<br>（归档二进制日志）</strong></td>
+              <td>MySQL Server 层 · <strong>逻辑归档日志</strong></td>
+              <td>① <strong>主从复制</strong>（从库全靠它同步）<br>② <strong>按时间点恢复数据</strong> + Canal 订阅变更</td>
+              <td><code>sync_binlog = 1</code> + <strong><code>binlog_format = ROW</code></strong>（记清每行修改前后真值，彻底消灭 <code>STATEMENT</code> 模式遇到 <code>NOW()/UUID()</code> 主从数据不一致坑！）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 185" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="173" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">两阶段提交（2PC）精髓：为什么不写完 Redo 直接提交，而要拆成 PREPARE 和 COMMIT？</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="24" y="50" width="145" height="58" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+            <text x="96" y="74" fill="#1e40af">1. 执行器修改内存页</text>
+            <text x="96" y="94" font-size="10.5" fill="#475569" font-weight="500">同时记下 Undo Log</text>
+
+            <rect x="195" y="50" width="170" height="58" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="280" y="74" fill="#92400e">2. 写 Redo → PREPARE 态</text>
+            <text x="280" y="94" font-size="10.5" fill="#b45309" font-weight="500">带上全局公共事务号 XID</text>
+
+            <rect x="392" y="50" width="185" height="58" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="484" y="74" fill="#065f46">3. 写 Binlog 并 fsync 刷盘</text>
+            <text x="484" y="94" font-size="10.5" fill="#047857" font-weight="500">同样打入相同的 XID</text>
+
+            <rect x="605" y="50" width="188" height="58" rx="8" fill="#f5f3ff" stroke="#7c3aed"/>
+            <text x="699" y="74" fill="#5b21b6">4. Redo 改标 COMMIT 态</text>
+            <text x="699" y="94" font-size="10.5" fill="#6d28d9" font-weight="500">仅需写 OS Buffer 即算成功</text>
+          </g>
+          <text x="24" y="138" font-size="11.5" fill="#9f1239" font-weight="700">🔍 崩溃恢复判官逻辑（以 Binlog 有没有完整 XID 为准）：</text>
+          <text x="24" y="160" font-size="11.5" fill="#334155">• 第 2~3 步之间断电：Redo 是 PREPARE，但 Binlog 里无此 XID → 主库整事务回滚（从库也没收到 Binlog，主从 100% 一致！）<br>• 第 3~4 步之间断电：Redo 是 PREPARE，且 Binlog 里已完整找到相同 XID → 哪怕没标 COMMIT 也直接把事务强制提交（从库照常同步，主从依然 100% 一致！）</text>
+        </svg>
+        <div class="figure-cap">图：两阶段提交（2PC）靠 XID 强绑定两份日志，彻底消除主从或备份恢复“多一行/少一行”裂脑</div>
+      </div>
+
+      <h2>三、B+ 树索引底层深度推导与索引失效实战排查</h2>
+      <h3>3.1 为什么 MySQL 索引选 B+ 树，不用 Hash、二叉树、红黑树或 B 树？</h3>
+      <ul>
+        <li><strong>不用 Hash</strong>：单点等值 <code>O(1)</code> 极快，但<strong>不支持范围查找（<code>BETWEEN / &gt; / ORDER BY</code>）也不支持联合索引最左匹配</strong>，且无法应对大量哈希冲突；</li>
+        <li><strong>不用二叉树/红黑树</strong>：每节点只存 1 个键值、只有 2 个分支，存 2000 万行树高超过 **24 层**，意味着查 1 条数据做 24 次磁盘随机 I/O（几十毫秒彻底卡死！）；</li>
+        <li><strong>不用 B 树（B-Tree）而选 B+ 树的核心两理由</strong>：
+          <ol>
+            <li><strong>树极其矮胖（极少磁盘 I/O）</strong>：InnoDB 每页固定 <strong>16KB</strong>。B 树把昂贵的“整行数据”塞进非叶子节点里，导致一页只放几十个键；而 B+ 树非叶子节点<strong>只放纯主键（8 字节）+ 子页指针（6 字节）= 14 字节</strong>！一页就能放 <code>16KB / 14B ≈ 1170</code> 个分支指针！假设每行数据 1KB，每片叶子放 16 行，那么<strong>一棵 3 层高的 B+ 树能存：<code>1170 × 1170 × 16 ≈ 2190 万行</code>！</strong> 常驻根节点和二层在内存 Buffer Pool 里，查 2000 万行往往只需 **0~1 次物理磁盘 I/O**！</li>
+            <li><strong>范围扫描天花板</strong>：B+ 树所有真实数据全躺在最底层叶子节点上，且通过<strong>双向有序链表</strong>串在一起。查 <code>BETWEEN</code> 或主键游标分页时不用反复上下回溯整棵树，沿链表横向扫一遍即可！</li>
+          </ol>
+        </li>
+      </ul>
+
+      <h3>3.2 聚簇索引、二级索引回表、覆盖索引与索引下推（ICP）</h3>
+      <ul>
+        <li><strong>聚簇索引（Clustered Index）</strong>：数据与主键索引绑定在一起存放（1 张表只能有 1 棵，优先选 <code>PRIMARY KEY</code>；无主键则选第一个非空唯一键；再无才偷偷生成 6 字节隐藏 <code>ROW_ID</code>）。<strong>为什么强烈推荐自增/趋势递增雪花 ID 而严禁随机 UUID 做主键？</strong> 因为随机 UUID 每次往 B+ 树中间缝隙硬塞，一旦数据页满就会频繁引发<strong>页分裂与数据大搬移</strong>，制造大量磁盘碎片降低空间利用率！</li>
+        <li><strong>二级索引（辅助索引）与回表</strong>：叶子节点里不存整行，只存<strong>索引列本身 + 对应的聚簇主键值</strong>。如果只查 <code>SELECT user_id, status FROM coupon_voucher WHERE user_id = 'U01'</code>，联合索引 <code>idx_user_status(user_id, status)</code> 的叶子上刚好全齐了，免去再查主键树，这就叫<strong>覆盖索引（Extra 显示 <code>Using index</code>，极快！）</strong>；而如果写了 <code>SELECT *</code>，就必须拿主键再去聚簇树查一遍（<strong>回表</strong>）。</li>
+        <li><strong>索引下推（ICP，Index Condition Pushdown，MySQL 5.6+）</strong>：假设联合索引 <code>(user_id, status, redeem_time)</code>，查询 <code>WHERE user_id = 'U01' AND status LIKE 'R%'</code>。没有 ICP 时，二级索引只用 <code>user_id</code> 取出 1000 个主键全去回表后再过滤 <code>status</code>；有 ICP 后，存储引擎在二级索引内部顺便先按 <code>status LIKE 'R%'</code> 筛掉 990 行，只拿剩下 10 个主键去回表，回表次数暴降 99%！</li>
+      </ul>
+
+      <h3>3.3 联合索引最左前缀 &amp; 8 大索引失效真实反例</h3>
+      <div class="code-wrap">
+        <div class="code-head"><span>联合索引 (a, b, c) 命中规律 与 8 大索引失效 SQL 对照实录</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 假设表建有联合索引 KEY idx_abc (a, b, c)，底层按先 a、再 b、再 c 有序排列：
+WHERE a = 1 AND b = 2 AND c = 3;  -- ✓ 全命中 (a, b, c)
+WHERE b = 2 AND a = 1;            -- ✓ 命中 (a, b)！优化器会自动把等值条件重排满足最左前缀，别死背字面顺序！
+WHERE b = 2 AND c = 3;            -- ❌ 全失效！缺少老大哥 a，树内部 b 是局部无序的！
+WHERE a = 1 AND c = 3;            -- ⚠️ 仅 a 走索引！跳过 b 导致 c 无法有序查找，但 MySQL 可借助 ICP 下推过滤 c
+WHERE a = 1 AND b &gt; 5 AND c = 3;  -- ⚠️ a、b 走范围索引；【范围查询 &gt; &lt; BETWEEN 之后的列 c 索引失效！】
+
+-- ❌ 必须牢记的 8 大索引失效经典错误 SQL：
+SELECT * FROM coupon_voucher WHERE LEFT(coupon_id, 4) = 'C001';   -- 1. 索引列做函数/运算(如 price + 1 = 100)！应改为 LIKE 'C001%'
+SELECT * FROM user WHERE phone = 13800138000;                     -- 2. 隐式类型转换！phone 是 VARCHAR，传数字触发 CAST(phone AS SIGNED) 变列函数！
+SELECT * FROM store WHERE store_name LIKE '%五道口%';             -- 3. 左模糊 % 开头破坏有序性（%只在末尾才走范围）
+SELECT * FROM coupon_voucher WHERE user_id = 'U01' OR remark='';  -- 4. OR 连接的两个条件但凡有一边没索引，全表扫！
+SELECT * FROM coupon_voucher WHERE status != 'ISSUED';            -- 5. != / &lt;&gt; / NOT IN（若区分度差、优化器估算回表太贵直接弃用走 ALL）
+SELECT * FROM coupon_voucher WHERE store_id IS NOT NULL;          -- 6. NULL 分布极偏斜时可能退化全表扫（未必绝对失效，视 CBO 成本定）
+SELECT * FROM coupon_voucher ORDER BY status, user_id;            -- 7. 联合索引 (user_id, status) 顺序颠倒排序，或一升一降(MySQL 8 可建降序索引解决)
+SELECT * FROM trade_order LIMIT 500000, 20;                       -- 8. 深分页回表 50 万次丢弃太贵，改用主键游标或延迟关联！</pre>
+      </div>
+
+      <h2>四、<code>EXPLAIN</code> 执行计划实战与慢 SQL 调优工具箱</h2>
+      <p>发现慢 SQL 后第一反应就是开慢查询日志定位，再用 <code>EXPLAIN</code> 给 SQL 照 X 光：</p>
+      <div class="code-wrap">
+        <div class="code-head"><span>慢查询日志排查 + EXPLAIN 实战调优（含深分页延迟关联 &amp; key_len 算法）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 1. 查看与临时开启慢查询监控（生产通常设阈值 0.5s~1s）
+SHOW VARIABLES LIKE '%slow_query%';
+SET GLOBAL long_query_time = 0.5;
+
+-- 2. 用 EXPLAIN 检查一条疑似慢查询
+EXPLAIN SELECT coupon_id, status FROM coupon_voucher WHERE user_id = 'U01' AND status = 'ISSUED';
+
+-- 3. 💡 面试高频计算：key_len 到底怎么算？（用来验证联合索引究竟命了几列！）
+-- 规则：utf8mb4 1字符占 4 字节；VARCHAR 额外加 2 字节存变长长度；允许 NULL 额外加 1 字节空标志！
+-- 例子：`user_id` VARCHAR(32) NOT NULL utf8mb4 → 32 * 4 + 2 + 0 = 130 字节！
+-- 如果 EXPLAIN 显示 key_len = 130，证明只用了第1列 user_id；若显示 196 (加上 status VARCHAR(16) NOT NULL = 66)，则证明两列都走了！
+
+-- 4. 🚀 深分页黄金优化对比（第 50 万行翻页）：
+-- 慢做法：全表/二级索引回表捞 500020 条完整行，然后把前 500000 条全扔掉！
+SELECT * FROM coupon_voucher WHERE status = 'REDEEMED' ORDER BY id LIMIT 500000, 20;
+
+-- ✓ 优化一（后台导表/对账专用 - 主键游标推进，毫秒级恒定耗时！）：
+SELECT * FROM coupon_voucher WHERE status = 'REDEEMED' AND id &gt; 589210 ORDER BY id LIMIT 20;
+
+-- ✓ 优化二（必须支持用户随机点第 25000 页 - 延迟关联 Deferred Join，免除 50 万次无效回表！）：
+SELECT t.* FROM coupon_voucher t
+INNER JOIN (
+  SELECT id FROM coupon_voucher WHERE status = 'REDEEMED' ORDER BY id LIMIT 500000, 20  -- 子查询完全命中覆盖索引！不回表！
+) tmp ON t.id = tmp.id;</pre>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><code>EXPLAIN</code> 核心列</th><th>面试必背排查关注点</th></tr></thead>
+          <tbody>
+            <tr><td><strong><code>type</code></strong></td><td>访问性能阶梯：<code>system &gt; <strong>const</strong>(主键/唯一常量) &gt; eq_ref(连接主键) &gt; <strong>ref</strong>(普通索引等值) &gt; <strong>range</strong>(范围) &gt; index(全索引树) &gt; <strong>ALL(全表扫描，线上大表禁区！)</strong></code>。至少要优化到 <code>range / ref</code> 以上！</td></tr>
+            <tr><td><strong><code>key</code> / <code>rows</code></strong></td><td>实际选中的索引（<code>NULL</code> 表示没走索引）与预估需扫描行数（配合 <code>filtered</code> 估算关联过滤效率）。</td></tr>
+            <tr><td><strong><code>Extra</code></strong></td><td>看到 <code><strong>Using index</strong></code>（覆盖索引免回表，极优！）或 <code>Using index condition</code>（索引下推）放心；看到 <strong><code>Using filesort</code>（磁盘/内存重排序）</strong> 或 <strong><code>Using temporary</code>（建临时表处理 GROUP/DISTINCT）</strong> 高频接口必须加联合索引消掉！</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>五、事务 ACID 与 MVCC 源码级拆解（ReadView 4 字段公式 + 幻读真相）</h2>
+      <p>事务四大特性 <strong>ACID</strong> 的底层依赖一目了然：<strong>A（原子性）</strong>靠 <code>Undo Log</code>；<strong>D（持久性）</strong>靠 <code>Redo Log</code>；<strong>I（隔离性）</strong>靠 <code>锁 + MVCC</code>；最终三者共同兜住数据逻辑守恒的终极目标 <strong>C（一致性）</strong>。</p>
+
+      <h3>5.1 隐藏字段 + Undo 版本链 + ReadView 4 大核心属性</h3>
+      <p>InnoDB 每行记录除了你建的业务列，背后还藏着 2 个关键列：<strong><code>DB_TRX_ID</code></strong>（最后一次修改该行的事务 ID）和 <strong><code>DB_ROLL_PTR</code></strong>（回滚指针，指向 Undo Log 里的上一版老历史，形成单向时间链）。</p>
+      <p>当事务发起普通不加锁的 <code>SELECT</code>（<strong>快照读</strong>）时，InnoDB 拍一张名为 <strong><code>ReadView</code></strong> 的快照卡片，上面只记 4 个字段：</p>
+      <ul>
+        <li><strong><code>m_ids</code></strong>：生成 ReadView 这一瞬间，系统里<strong>还在跑着没提交的活跃事务 ID 列表</strong>；</li>
+        <li><strong><code>min_trx_id</code></strong>：<code>m_ids</code> 里最小的那个事务号；</li>
+        <li><strong><code>max_trx_id</code></strong>：生成瞬间系统准备分配给<strong>下一个新事务</strong>的编号（注意不是 m_ids 最大值，而是全局水线）；</li>
+        <li><strong><code>creator_trx_id</code></strong>：当前我自己这个事务的编号。</li>
+      </ul>
+
       <div class="figure-box">
         <svg viewBox="0 0 820 190" style="max-width:780px;width:100%;height:auto;">
-          <rect x="8" y="8" width="804" height="174" rx="12" fill="#fff" stroke="#cbd5e1"/>
-          <text x="26" y="34" font-size="13" font-weight="700" fill="#0f172a">为什么选 B+ 树？（矮胖多叉树，3 层存 2000 万行）· 聚簇索引 vs 二级索引回表</text>
-          <rect x="30" y="54" width="350" height="110" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
-          <text x="46" y="77" font-size="12.5" font-weight="700" fill="#1d4ed8">聚簇索引（主键 order_id 唯一一棵）</text>
-          <text x="46" y="100" font-size="12" fill="#334155">1. 非叶子页（16KB）：只放索引键 + 指针，扇出上千</text>
-          <text x="46" y="122" font-size="12" fill="#334155">2. 叶子节点：<b>直接存放整行全部列</b> + 双向有序链表</text>
-          <text x="46" y="146" font-size="12" fill="#059669" font-weight="700">✓ 主键需自增有序（防 UUID 无序随机插入引发页分裂！）</text>
+          <rect x="6" y="6" width="808" height="178" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a">MVCC ReadView 可见性严格判定法则（沿着 Undo 版本链从新到旧逐个盘查当前行 DB_TRX_ID）</text>
+          <g font-size="11.5" font-weight="700">
+            <rect x="24" y="48" width="180" height="72" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="114" y="72" fill="#065f46" text-anchor="middle">trx_id == creator</text>
+            <text x="114" y="92" font-size="10.5" fill="#047857" text-anchor="middle" font-weight="500">我自己刚改的 → ✓ 可见！</text>
 
-          <rect x="415" y="54" width="375" height="110" rx="10" fill="#fffbeb" stroke="#fcd34d"/>
-          <text x="431" y="77" font-size="12.5" font-weight="700" fill="#92400e">二级/联合索引（如 uk_out_trade_no）</text>
-          <text x="431" y="100" font-size="12" fill="#334155">1. 叶子节点：只存索引列 + <b>对应的主键 order_id</b></text>
-          <text x="431" y="122" font-size="12" fill="#334155">2. SELECT * → 拿主键再去聚簇索引查一遍（<b>回表</b>）</text>
-          <text x="431" y="146" font-size="12" fill="#b45309" font-weight="700">⚡ 覆盖索引：只查索引树里已有字段，1 次树查搞定免回表</text>
+            <rect x="218" y="48" width="180" height="72" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="308" y="72" fill="#1e40af" text-anchor="middle">trx_id &lt; min_trx_id</text>
+            <text x="308" y="92" font-size="10.5" fill="#334155" text-anchor="middle" font-weight="500">拍照前早就提交了 → ✓ 可见！</text>
+
+            <rect x="412" y="48" width="184" height="72" rx="8" fill="#fff1f2" stroke="#e11d48"/>
+            <text x="504" y="72" fill="#9f1239" text-anchor="middle">trx_id &gt;= max_trx_id</text>
+            <text x="504" y="92" font-size="10.5" fill="#be123c" text-anchor="middle" font-weight="500">拍照之后才开的新事务 → ❌ 不可见</text>
+
+            <rect x="610" y="48" width="184" height="72" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="702" y="72" fill="#92400e" text-anchor="middle">在区间 [min, max) 内</text>
+            <text x="702" y="90" font-size="10.5" fill="#78350f" text-anchor="middle" font-weight="500">在 m_ids 列表里？说明当时还没提交→ ❌</text>
+            <text x="702" y="106" font-size="10.5" fill="#065f46" text-anchor="middle" font-weight="700">不在 m_ids 里？当时已提交→ ✓</text>
+          </g>
+          <text x="24" y="148" font-size="11.5" fill="#0f172a" font-weight="700">📌 只要判定为 ❌ 不可见：立刻顺着 DB_ROLL_PTR 回滚指针去 Undo 链找上一条旧历史重新按上面 4 条再查一遍，直到找到可见版本为止！</text>
+          <text x="24" y="168" font-size="11.5" fill="#2563eb" font-weight="700">🔥 RC vs RR 唯一源码区别：RC 在每次 SELECT 都重新拍一张新 ReadView；RR 只在第 1 次 SELECT 拍一次并一直复用到底！</text>
         </svg>
-        <div class="figure-cap">图：InnoDB B+ 树聚簇与回表原理，以及为什么订单主键选有序数值而不用随机 UUID</div>
+        <div class="figure-cap">图：MVCC ReadView 4 分支可见性精确推导逻辑（彻底背会就能秒杀 RC/RR 所有场景追问）</div>
       </div>
 
-      <ul>
-        <li><strong>联合索引设计三原则</strong>：① 区分度高的放最前面；② 等值条件放前，范围条件（<code>&gt;, &lt;, BETWEEN</code>）放最后（范围后面那列索引会失效！）；③ 最左前缀匹配。</li>
-        <li><strong>什么是“索引下推（ICP）”？</strong> 在 <code>(merchant_id, status, create_time)</code> 联合索引里按范围查，MySQL 5.6+ 会直接在二级索引树里顺便把非最左列的 <code>create_time</code> 先过滤一遍，过滤掉的压根不去回表，大幅减少回表次数！</li>
-        <li><strong>常见索引失效 7 宗罪</strong>：① 不满足最左前缀；② 索引列做运算或函数 <code>DATE(create_time)</code>；③ 隐式类型转换（字符串手机号列不加引号传数字导致每行隐式 <code>CAST</code>）；④ <code>%前缀</code> 模糊查询；⑤ <code>OR</code> 两侧有一边没索引；⑥ 使用 <code>!=</code> 或 <code>NOT IN</code> / <code>IS NOT NULL</code>（数据倾斜时优化器觉得回表太贵干脆直接全表扫描）；⑦ <code>SELECT *</code> 加偏移过大。</li>
-      </ul>
-
-      <h2>三、<code>EXPLAIN</code> 执行计划全字段与 SQL 调优实战</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>核心字段</th><th>含义与重点取值</th></tr></thead>
-          <tbody>
-            <tr><td><strong><code>type</code></strong></td><td>访问效率从好到坏：<code>system &gt; const（主键/唯一等值） &gt; eq_ref &gt; ref（普通索引等值） &gt; range（范围/游标分页） &gt; index（全索引扫描） &gt; <strong>ALL（全表扫描必改！）</strong></code></td></tr>
-            <tr><td><strong><code>possible_keys</code> / <code>key</code></strong></td><td>备选索引 vs 优化器真正选用的索引（若 <code>key=NULL</code> 说明压根没走到）</td></tr>
-            <tr><td><strong><code>key_len</code></strong></td><td>实际用到了联合索引前几个字节！用来精准排查联合索引究竟命中了 1 列还是 2 列</td></tr>
-            <tr><td><strong><code>rows</code> / <code>filtered</code></strong></td><td>预估扫描行数 / 按条件筛选后保留比例</td></tr>
-            <tr><td><strong><code>Extra</code></strong></td><td><code>Using index</code>（覆盖索引极好）；<code>Using index condition</code>（索引下推）；<code>Using where</code>；<code>Using filesort / Using temporary</code>（额外文件排序/临时表，高并发大表必须建合适联合索引消掉）</td></tr>
-          </tbody>
-        </table>
+      <div class="callout warn">
+        <div class="callout-title">⚡ 面试灵魂追问：MySQL 默认 RR（可重复读）级别到底彻底解决幻读了吗？</div>
+        <ol>
+          <li><strong>快照读（普通 <code>SELECT</code>）下：彻底解决了！</strong> 因为 RR 复用第一次的 ReadView，哪怕事务 B 在外面狂插 100 行并提交，它们的新 <code>trx_id &gt;= max_trx_id</code>，事务 A 永远看不见；</li>
+          <li><strong>当前读（<code>SELECT ... FOR UPDATE / LOCK IN SHARE MODE / UPDATE / DELETE</code>）下：靠 Next-Key Lock（临键锁）锁住区间与间隙防别人偷插，也基本解决了！</strong></li>
+          <li><strong>⚠️ 唯一能“把幻读挤出来”的经典漏洞场景</strong>：事务 A 先快照读 1 次（没见到行 10）；此时事务 B 插入行 10 并提交；接着事务 A 自己不小心执行了一句当前读 <strong><code>UPDATE ... SET x=1 WHERE id=10</code></strong> —— 因为当前读绕过 MVCC 直接去改最新物理行，顺便把行 10 的 <code>DB_TRX_ID</code> 改成了<strong>事务 A 自己（<code>creator_trx_id</code>）</strong>！紧接着事务 A 再执行一次普通 <code>SELECT</code>，按照“自己改的自己可见”规则，行 10 凭空冒出来了！<strong>避坑规范：同一事务里别轻易混用快照读和针对未知行的大范围 UPDATE！</strong></li>
+        </ol>
       </div>
-      <ul>
-        <li><strong>调优金句</strong>：① <strong>小表驱动大表</strong>（<code>JOIN</code> 时把小结果集放外层驱动循环，或 <code>EXISTS</code> 适合外表小内表大、<code>IN</code> 适合外表大内表小）；② <code>COUNT(*) ≈ COUNT(1) &gt; COUNT(字段)</code>（<code>COUNT(*)</code> 会自动挑最小二级索引树只数行数不判空，性能最好；<code>COUNT(字段)</code> 还得拿值出来判不为 null 慢很多）；③ 大表深度分页用<strong>主键游标 <code>WHERE order_id &gt; #{lastOrderId} LIMIT 500</code></strong> 替代 <code>LIMIT 500000, 500</code>！</li>
-      </ul>
 
-      <h2>四、事务隔离级别、MVCC 与“RR 级别到底解决幻读了吗？”</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>隔离级别</th><th>脏读（读到别人未提交）</th><th>不可重复读（同事务两次读同一行值变了）</th><th>幻读（同事务两次范围查多出新插行）</th></tr></thead>
-          <tbody>
-            <tr><td>Read Uncommitted (读未提交)</td><td>✗ 可能发生</td><td>✗ 可能发生</td><td>✗ 可能发生</td></tr>
-            <tr><td>Read Committed (读已提交 · PG/Oracle默认)</td><td>✓ 解决</td><td>✗ 可能发生</td><td>✗ 可能发生</td></tr>
-            <tr><td><strong>Repeatable Read (可重复读 · MySQL 默认)</strong></td><td>✓ 解决</td><td>✓ 解决</td><td><strong>快照读靠 MVCC 解决；当前读靠 Next-Key Lock 解决！</strong></td></tr>
-            <tr><td>Serializable (串行化)</td><td>✓ 解决</td><td>✓ 解决</td><td>✓ 解决（读也加共享锁，极慢）</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <h2>六、InnoDB 全套锁矩阵与线上死锁排查实战</h2>
+      <p>很多初学者只知道“行锁”，一被问到间隙锁和 MDL 锁就哑口无言。先把锁按粒度完整铺开：</p>
       <ul>
-        <li><strong>MVCC 的 ReadView（核心差异：RC vs RR！）</strong>：每行藏了 <code>trx_id</code>（修改事务号）和 <code>roll_pointer</code>（指向 Undo Log 历史链）。
+        <li><strong>全局锁（<code>FLUSH TABLES WITH READ LOCK</code>）</strong>：全库只读，仅用于早期 MyISAM 全库逻辑备份；现代 InnoDB 用 <code>mysqldump --single-transaction</code> 靠 MVCC 一致性视图热备份，<strong>完全不阻塞业务写</strong>！</li>
+        <li><strong>表级锁 —— 特别注意 MDL（Metadata Lock 元数据锁）与 意向锁（IS/IX）！</strong>
           <ul>
-            <li>在 <strong>RC 级别</strong>：事务里<strong>每一次</strong>普通 <code>SELECT</code> 都会重新拍一张最新 <code>ReadView</code>（所以别人提交后你立刻能读到新数据）；</li>
-            <li>在 <strong>RR 级别</strong>：事务里只会在<strong>第 1 次</strong> <code>SELECT</code> 时拍一张 <code>ReadView</code> 并一直复用到底！（哪怕外面又新提交了十个事务，你反复普通 <code>SELECT</code> 看到的永远还是最初那一刻的一致性世界，彻底消灭快照读下的不可重复读和幻读！⚠️ 唯一例外：如果你自己在当前事务里执行了一句 <code>UPDATE</code> 改到别人新插的行，自己把那行的 <code>trx_id</code> 改成了自己，紧接着再查就能看见它——这就是面试常提的“RR 下快照读与当前读混用触发幻读”小缝隙）。</li>
+            <li><strong>MDL 锁生产血案</strong>：对正在跑查询的表直接执行 <code>ALTER TABLE ADD COLUMN</code>（需拿 MDL 写锁）→ 被前面一个忘提交的慢查询（拿着 MDL 读锁）卡住 → MDL 写锁进入排队等待 → <strong>后面所有正常 <code>SELECT</code> 全部被 MDL 写锁死死堵在门外，瞬间拖垮整个服务连接池！</strong> 所以大表改结构务必挑凌晨低峰、切记配 <code>LOCK_WAIT_TIMEOUT</code> 或用 <code>gh-ost / pt-osc</code> 工具；</li>
+            <li><strong>意向锁（Intention Lock，<code>IS / IX</code>）是干嘛的？</strong> 表级标识牌！如果事务 B 想加整张表的写锁，以前需要一行行扫百万行看有没有加行锁；现在在加行锁前由引擎自动在表头挂一块 <code>IX</code> 牌子，事务 B 一眼看到 <code>IX</code> 就知道表里有行被锁着，秒级阻塞！注意：意向锁之间互不阻塞，它只阻塞粗暴的表锁！</li>
+          </ul>
+        </li>
+        <li><strong>InnoDB 行锁三剑客精确加锁范围（RR 隔离级别下当前读规则！）</strong>：
+          <ul>
+            <li><strong>Record Lock（记录锁）</strong>：仅锁单条索引记录；</li>
+            <li><strong>Gap Lock（间隙锁，仅 RR 存在）</strong>：锁住两条存在记录之间左开右开区间，如 <code>(5, 10)</code>，专门阻止 <code>INSERT</code> 偷插；注意<strong>Gap Lock 之间互相兼容不排斥！只阻塞 INSERT 插入意向锁！</strong></li>
+            <li><strong>Next-Key Lock（临键锁 = Record + Gap）</strong>：InnoDB 默认加锁基本单位（左开右闭区间，如 <code>(5, 10]</code>）。
+              <br>👉 <strong>两大精准退化优化</strong>：① 唯一索引<strong>等值查询且命中存在行</strong>（如 <code>WHERE id = 10 FOR UPDATE</code>），Next-Key Lock 自动退化成只锁 10 这一行的 <strong>Record Lock</strong>；② 唯一索引<strong>等值查询未命中行</strong>（10 不存在，左右行是 5 和 15），退化成仅锁间隙 <strong><code>(5, 15)</code> 的 Gap Lock</strong>，不锁左右行！</li>
+            <li><strong>❌ 致命退化</strong>：如果 <code>WHERE</code> 条件字段压根<strong>没有建索引</strong>（或索引失效变全表扫描），InnoDB 在扫描所有行时会给每一条聚簇记录与间隙都加上锁——实际上效果等同于<strong>整张表锁死</strong>！</li>
           </ul>
         </li>
       </ul>
 
-      <h2>五、InnoDB 锁体系：行锁、间隙锁、临键锁与死锁实战排查</h2>
+      <div class="code-wrap">
+        <div class="code-head"><span>死锁复现场景、SHOW ENGINE INNODB STATUS 排查 与 项目规避死锁铁律</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 【经典死锁场景 1：双线程交叉锁顺序】
+-- 事务 A 先锁 coupon_id='C001' 再尝试锁 'C002'；同时事务 B 先锁 'C002' 再尝试锁 'C001' → 彼此死等循环等待！
+-- ✓ 拼团项目解法：批量处理多券时，代码里先按 coupon_id 字典序升序 Sort！破坏循环等待！
+
+-- 【经典死锁场景 2：唯一键间隙锁并发插入死锁】
+-- 事务 A、B 同时 SELECT ... FOR UPDATE 一个不存在的券号拿到共享兼容的 Gap Lock (5, 15)；
+-- 接着 A 尝试 INSERT 6（申请插入意向锁，被 B 的 Gap Lock 堵住），同时 B 也尝试 INSERT 7（被 A 的 Gap Lock 堵住）→ 瞬间互相死锁！
+
+-- 🔍 线上发生死锁怎么查真凶？连接 MySQL 执行：
+SHOW ENGINE INNODB STATUS\G
+-- 重点看输出结果里的 `LATEST DETECTED DEADLOCK` 段落：
+-- 里面会明明白白打印出 (1) TRANSACTION 和 (2) TRANSACTION 各自执行的 SQL、
+-- 分别已经持有了哪把锁 (HOLDS THE LOCK(S))、正在等待谁的哪把锁 (WAITING FOR THIS LOCK)、以及系统牺牲回滚了谁！</pre>
+      </div>
+
+      <h2>七、MySQL 主从复制架构与“主从延迟”5 大解决方案</h2>
+      <p>单台 MySQL 扛不住海量读请求（比如拼团商品首页曝光是下单的 50 倍）或者怕硬盘烧毁丢全库，必然要上一主多从（Master-Slave）架构！先看清底层同步的三根核心线程：</p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 155" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="143" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="29" font-size="13" font-weight="700" fill="#0f172a">MySQL 经典主从异步/半同步复制架构（2 份日志 + 3 个工作线程）</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="24" y="48" width="170" height="60" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="109" y="72" fill="#1e40af">Master 主库写事务</text>
+            <text x="109" y="92" font-size="10.5" fill="#475569" font-weight="500">提交写本地 Binlog (ROW)</text>
+
+            <rect x="225" y="48" width="150" height="60" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="300" y="72" fill="#92400e">① Binlog Dump 线程</text>
+            <text x="300" y="92" font-size="10.5" fill="#78350f" font-weight="500">把新 Binlog 推给从库</text>
+
+            <rect x="415" y="48" width="180" height="60" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="505" y="72" fill="#065f46">② Slave I/O 线程</text>
+            <text x="505" y="92" font-size="10.5" fill="#047857" font-weight="500">收包写入本地 Relay Log</text>
+
+            <rect x="625" y="48" width="170" height="60" rx="8" fill="#f5f3ff" stroke="#7c3aed"/>
+            <text x="710" y="72" fill="#5b21b6">③ Slave SQL 线程</text>
+            <text x="710" y="92" font-size="10.5" fill="#6d28d9" font-weight="500">读取 Relay Log 回放落地</text>
+          </g>
+          <path d="M194 78 L223 78 M375 78 L413 78 M595 78 L623 78" stroke="#475569" stroke-width="2" marker-end="url(#rep-arr)"/>
+          <text x="24" y="132" font-size="11.5" fill="#b91c1c">⚠️ 半同步复制（Semi-Sync）：主库提交后不傻等 SQL 线程执行完，只要至少 1 台从库 I/O 线程把日志安全写进 Relay Log 发回 ACK 就算提交成功！兼顾速度与主库宕机不丢数据。</text>
+          <defs><marker id="rep-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#475569"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：MySQL 主从复制三线程与半同步（Semi-Sync）高可靠防丢机制</div>
+      </div>
+
       <ul>
-        <li><strong>Record Lock（记录锁）</strong>：锁住单条索引记录；</li>
-        <li><strong>Gap Lock（间隙锁，只在 RR 存在）</strong>：锁住两个索引值之间的空隙（比如 <code>(5, 10)</code> 开区间），防止别人在中间偷插新数据引发幻读；</li>
-        <li><strong>Next-Key Lock（临键锁 = Record Lock + Gap Lock）</strong>：InnoDB 默认锁住左开右闭区间 <code>(5, 10]</code>；如果唯一索引等值命中具体存在的行，自动退化成只锁那一行的 Record Lock（高性能）；</li>
-        <li><strong>项目中并发取舍</strong>：抢核销/部分退款用<strong>无锁 CAS 条件更新</strong>（<code>WHERE status = 'ISSUED'</code>）；同一主订单校验总限额/多券串联用 <strong><code>SELECT ... FOR UPDATE</code></strong>（记住：<strong>所有批量行锁如成团逐单锁 <code>orderId</code> 必须按 ID 升序加锁，破坏循环等待条件杜绝死锁！</strong> 线上真发生死锁用 <code>SHOW ENGINE INNODB STATUS</code> 查看 <code>LATEST DETECTED DEADLOCK</code> 段日志定位交叉加锁 SQL）。</li>
+        <li><strong>为什么刚下单付款完去查订单列表却查不到？（主从延迟产生原因）</strong>：从库硬件不如主库、大查询占满从库 I/O、或者主库几百并发一起写而早期从库只有一个 SQL 线程慢慢回放（以及主库跑大事务一次性删百万行，提交才集中推一大坨 Binlog 给从库）。</li>
+        <li><strong>生产治理主从延迟的 5 招（面试直接照顺序答！）</strong>：
+          <ol>
+            <li><strong>核心强实时场景强制走主库（最常用！）</strong>：刚下单完跳订单详情页、刚核销完看状态，走 ShardingSphere <code>HintManager</code> 路由标记或特定接口直连主库读写；</li>
+            <li><strong>写完立刻读自己写的数据走缓存</strong>：下单或改完库同步更新一份在 Redis，紧接着几秒内的查询先查缓存；</li>
+            <li><strong>开启 MySQL 5.7+ 基于 <code>LOGICAL_CLOCK</code> 的多线程并行复制（MTS）</strong>：把同一组提交不冲突的事务派给从库多个 SQL Worker 并行回放；</li>
+            <li><strong>禁止主库大事务</strong>：批量更新/删历史数据每次拆成 <code>LIMIT 1000</code> 小批次跑；</li>
+            <li><strong>二次降级兜底</strong>：如果查从库为空且业务合理预期该有数据（如刚跳转回跳页），休眠 50ms 或立刻切主库二次回查。</li>
+          </ol>
+        </li>
       </ul>
 
-      <h2>六、分库分表架构与不停机扩容思路（高频系统设计题）</h2>
-      <p>当单表超过 <strong>500 万~2000 万行</strong>（B+ 树开始变高到 4 层、Buffer Pool 命中率暴跌、单机写入 I/O 打满），就要考虑分库分表（项目设计文档 §6.3 已预留 <code>user_id</code> 分片键注释）：</p>
+      <h2>八、分库分表架构演进与不停机双写平滑扩容</h2>
+      <p>按照阿里手册建议，当单表超 <strong>500 万~2000 万行</strong>（B+ 树向 4 层蔓延、Buffer Pool 热页命中率暴跌、单机写入与磁盘容量吃满）就要启动分库分表（我们项目 <code>trade_order</code> 建表 SQL 与设计文档已提前预埋 <code>user_id</code> 分片逻辑）：</p>
       <ol>
-        <li><strong>拆分维度</strong>：<strong>垂直拆分</strong>（把长文本如商品详情拆出独立扩展表、按业务库拆出交易库/营销库/账务库）；<strong>水平拆分</strong>（把千万行 <code>trade_order</code> 按 <code>user_id % 16</code> 散进 16 张物理分表里）。</li>
-        <li><strong>分库分表三大经典难题与标准解法</strong>：
+        <li><strong>怎么拆？</strong> 先<strong>垂直拆分</strong>（把大字段 <code>goods_detail_html</code> 拆进扩展表；把订单库、账务库、营销库物理分离减小单机连接压力），撑不住了再<strong>水平分表</strong>（按 <code>user_id % 16</code> 将 3000 万行打散进 16 张表，每张只剩 180 万行，飞快！）。</li>
+        <li><strong>分库分表必考三大坑与标准解法</strong>：
           <ul>
-            <li><strong>难题 1：全局唯一主键不能靠单表自增了</strong> → 改用<strong>雪花算法（Snowflake）</strong>或号段模式生成全局有序 ID（避免无序 UUID 弄碎 B+ 树！）；</li>
-            <li><strong>难题 2：按 <code>user_id</code> 分表后，商家端要按 <code>merchant_id</code> / 对账按 <code>order_id</code> 查全部订单怎么办（跨分片痛点！）？</strong> → 建<strong>异构索引映射表 / 同步到 ElasticSearch</strong>（或专门给商家汇总一份按 <code>merchant_id</code> 分片的副本流水表），绝不允许直接全库广播扫描所有 16 张表并内存合并排序；</li>
-            <li><strong>难题 3：老库不停机怎么扩容平滑迁移？</strong> → <strong>双写方案</strong>（代码同时写老库与新分片库 → 离线脚本迁移老历史数据 + 比对校验一致性 → 切读开关切流到新库 → 下掉老库双写）。</li>
+            <li><strong>难题 1：全局唯一 ID 怎么发？</strong> 废掉单表 <code>AUTO_INCREMENT</code>，全链路改用 <strong>64 位雪花算法（Snowflake）</strong>或号段模式（趋势递增不裂 B+ 树页！）；</li>
+            <li><strong>难题 2：按 <code>user_id</code> 分表后，商家后台要按 <code>merchant_id</code> 查名下所有订单、或者财务按日期范围分页对账，总不能每次去广播扫描 16 张表吧？</strong>
+              → <strong>标准解法：异构索引双写 / 同步至 ElasticSearch！</strong> 利用 Canal 订阅 Binlog 或 RabbitMQ 异步写一份以 <code>merchant_id</code> 为分片键的“商家订单摘要副本表”，或者全量同步进 ES 处理运营后台的多条件复杂搜索；</li>
+            <li><strong>难题 3：线上系统不停机，怎么把单表 3000 万老数据无感迁进 16 张分表？</strong>
+              → <strong>经典双写 4 步平滑割接</strong>：① <strong>改代码开启双写</strong>（先写老库，同时异步/同步双写进新分片表）；② <strong>离线脚本补全历史老数据</strong>（切记写新库时用“存在则跳过或按版本号比较”，千万别让旧数据覆盖掉第一步刚写入的新状态！）；③ <strong>对账脚本连续几天校验老新库 100% 一致</strong>；④ <strong>灰度切读流量到新库</strong> → 稳定一周后彻底关掉老库写入！</li>
           </ul>
         </li>
       </ol>
+
+      <h2>九、MySQL 8 内核面经连环追问自测（8 道高频题）</h2>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：MySQL 的 B+ 树一棵 3 层树到底能存多少行数据？如果一页 16KB 改大了会更好吗？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          按主键 BIGINT 8B + 指针 6B = 14B 算，一页 16KB 约有 1170 个指针；叶子页每行按 1KB 算能存 16 行。3 层总容量 <code>1170 × 1170 × 16 ≈ 2190 万行</code>。至于为什么不把页设成 64KB/1MB：页太大，每次哪怕只读取 1 行也要把庞大的整页从磁盘加载进内存并加锁占用大量 Buffer Pool，还要写更重大的双写缓冲与 Redo，16KB 是在顺序读吞吐与随机定位精确度间反复压测出来的黄金折中点。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：如果给表里某列 <code>status</code>（全表只有 ISSUED / REDEEMED / REFUNDED 三种值）建索引，合理吗？为什么？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>极其不合理！区分度（基数 Cardinality）太低！</strong> 如果千万行里每个状态各占 300 万行，你通过二级索引查完 300 万个主键再疯狂随机回表 300 万次，比直接顺序全表扫描慢几十倍！而且 MySQL CBO 优化器算一下成本发现回表占比过大（超过约 20%~30%），根本不会走你这个索引！正确做法是把高区分度列放在联合索引最前面，如 <code>(user_id, status)</code> 或 <code>(store_id, redeem_time, status)</code>。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：为什么 <code>COUNT(*)</code> 往往比 <code>COUNT(字段)</code> 快，而 InnoDB 为什么不像 MyISAM 那样直接把总行数存起来？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          ① <code>COUNT(*)</code> 和 <code>COUNT(1)</code> 优化器都会挑表里体积最小的二级索引树（叶子更小、每页装得更多）直接统计行数且不做非空判断，而 <code>COUNT(具体列)</code> 必须把该列值读出来判断是不是 <code>NULL</code>，耗时最久（注：<code>COUNT(主键)</code> 也会遍历最细索引取主键判非空，略慢于或接近 <code>COUNT(*)</code>，官方推荐无脑写 <code>COUNT(*)</code>）；② InnoDB 必须支持 **MVCC 多事务隔离**：同一个瞬间，事务 A、B、C 因为各自的 <code>ReadView</code> 不同，看到的合法总行数本来就不一样，根本不可能只存一个静态数字！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：只用了两阶段提交里的 Redo Log，不要 Binlog 行不行？或者不要 Redo 只靠 Binlog 行吗？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>都不行！</strong> ① 不能没有 Binlog：Redo Log 是 InnoDB 私有的环形物理文件，写满一圈就会被新日志覆盖掉，而且其他存储引擎不认它，既不能用于主从同步也不能留作全周期时间点归档恢复；② 不能没有 Redo Log：Binlog 只在事务最后 <code>COMMIT</code> 时才写且属于 Server 层逻辑日志，它不知道内存中到底哪些 16KB 脏页已经刷回了磁盘、哪些没刷，没有物理页级的 Redo Log 做检查点追赶，MySQL 根本不具备崩溃恢复（Crash-Safe）能力！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：高并发抢券核销里，你们项目是怎么在数据库层面防止“同一张券同时被部分退款和核销撞车”的？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          利用 InnoDB <strong>行锁与条件 CAS（Compare-And-Swap）</strong>：无论是扫码核销还是用户退款抢券，更新 SQL 全部严厉带上前置状态锁死：<code>UPDATE coupon_voucher SET status = 'REDEEMED' WHERE coupon_id = ? AND status = 'ISSUED'</code>。InnoDB 执行这条语句时会自动给对应索引行加上排他行锁（X 锁），两个并发请求必定串行排队：第 1 个赢家改完变成 <code>REDEEMED</code> 拿走 <code>affectedRows = 1</code>；第 2 个请求立刻拿到锁再匹配发现 <code>status</code> 已经不再是 <code>ISSUED</code>，返回 <code>affectedRows = 0</code>，代码立即抛异常或整事务回滚部分退款，零并发资损！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q6：线上突然接口全部大面积超时、<code>SHOW PROCESSLIST</code> 满屏 <code>Waiting for table metadata lock</code> 怎么回事？怎么紧急救命？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          典型 <strong>MDL（元数据锁）级联堵塞</strong>！大概率是刚刚有同事对某张热点大表执行了 <code>ALTER TABLE</code> 改结构，但表上正巧有个执行 5 分钟没结束的慢事务拿着 MDL 读锁未放，于是 DDL 卡在申请 MDL 写锁，并排在了队列前面把后面全部正常业务查询的 MDL 读锁请求死死憋住！<br>
+          <strong>紧急救援三步</strong>：① 查询 <code>information_schema.innodb_trx</code> 找耗时最长未提交的大慢事务（或直接在 <code>performance_schema.metadata_locks</code> 查持有者）；② <code>KILL &lt;阻塞事务的 thread_id&gt;</code>（或者先 kill 掉那条未跑动的 <code>ALTER TABLE</code> 语句立刻恢复线上通畅！）；③ 事后改用 Online DDL 避开高峰或使用 <code>gh-ost</code> 工具无锁变更。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q7：如果一个没有建主键或没有走到索引的表执行 <code>UPDATE ... WHERE name = 'abc'</code>，InnoDB 到底锁了什么？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          在默认 RR 隔离级别下，因为没有任何索引可以用，MySQL 只能扫整张表的聚簇索引，并给<strong>每一条扫描过的聚簇索引记录以及所有记录之间的间隙全部加上 Next-Key Lock（临键锁）</strong>！虽说技术实现上是逐条加锁而不是传统 MyISAM 表锁，但在业务并发效果上等同于<strong>把整张表完全锁死</strong>，表里其它无关用户连插一行数据都全部阻塞！因此 <code>UPDATE / DELETE</code> 必须确保 <code>WHERE</code> 条件命中了有效索引。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q8：你提到用雪花算法和 Redis，如果以后单表到了 5000 万行被迫要分表，主从延迟 + 跨分片查账单这两个问题你们在设计时怎么衔接？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          我们在团购架构里分两层预置了解法：① 数据层预留按 <code>user_id</code> 分片键的同时，对 C 端“刚付完款/核销完立马查结果”的强实时查询强制路由主库（或先查缓存），避开读写分离主从延迟窗口；② 运营与门店对账端需要跨用户按 <code>store_id</code> 与日期批量出日结账单，绝不直接跨全分片广播扫表，而是靠 <code>Outbox + RabbitMQ</code> 把核销账务异步落成按 <code>store_id</code> 聚合建好联合索引的 <code>settlement_ledger</code> 结算流水表（或同步一份商家视图表/ES），同时严格走<strong>主键游标分页</strong>替代高偏移 <code>LIMIT</code>，保证毫秒级对账不出慢查询。
+        </div>
+      </div>
 
       <div id="chapter-footer"></div>
     </main>

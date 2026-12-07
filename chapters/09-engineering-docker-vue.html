@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>09 · 全栈工程基建与排障手册 | 个人全栈学习博客</title>
+  <title>09 · 全栈工程基建手册：Git、Maven、Docker、集成测试与联调 | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,74 +17,179 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill">Maven / Docker Compose</span>
-          <span class="pill green">Testcontainers 真实容器集成测试</span>
-          <span class="pill amber">Vue 3 + React/Three.js + Python 混编</span>
+          <span class="pill green">阶段四 · 工程全栈基建全书（对齐简历 Git/Maven/Docker）</span>
+          <span class="pill">Git 团队协作流与回滚救援</span>
+          <span class="pill amber">Maven 依赖冲突 · Dockerfile 多阶段 · Testcontainers · Vue/React 3D</span>
         </div>
-        <h1>09 · 全栈工程基建与排障手册：Maven、Docker、集成测试与前后端联调</h1>
+        <h1>09 · 全栈工程基建与排障手册：Git 实战、Maven、Docker、真实容器测试与前端</h1>
         <p class="lead">
-          写得出业务代码只是第一步，能把工程稳稳跑起来、写出敢在真实容器里压测的集成测试、遇到报错知道上哪排查，才是区分“做过演示 Demo”和“能进组上手干活”的关键。
+          面试简历写着「熟悉 Git、Maven、Linux 与 Docker 基本使用」，入职第一天也是先跟这些工程工具打交道！本章彻底补齐零基础工程闭环：<strong>Git 四区流转图与 <code>merge/rebase/cherry-pick/reset/revert</code> 救命手册</strong>、<strong>Maven 生命周期与排查 Jar 冲突</strong>、<strong>Dockerfile 多阶段构建瘦身与 Compose 端口避坑</strong>、为什么坚持用 <strong>Testcontainers</strong> 淘汰 H2，以及 Vue 3 / React+Three.js 前后端联调排错清单。
         </p>
       </div>
 
-      <h2>一、Maven 多模块构建与常用保命命令</h2>
-      <p>在 IDEA 里经常碰到“明明改了 <code>api</code> 模块的 DTO，运行 <code>app</code> 时报找不到新字段”。记住下面两条核心命令（用项目自带的 Maven Wrapper <code>.\mvnw.cmd</code>，免本机版本打架）：</p>
+      <h2>一、补齐简历核心技能：Git 从日常提交流到团队救火全手册</h2>
+      <p>写代码最怕把未提交的改动搞丢、合并代码满屏红叉冲突、或者不小心把线上已发布版本推错。先看透 Git 的<strong>四大工作区域</strong>：</p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 155" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="143" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="29" font-size="13" font-weight="700" fill="#0f172a">Git 四个核心存储区域与日常往返指令（记住箭头方向永远不会混！）</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="20" y="48" width="160" height="58" rx="8" fill="#fef3c7" stroke="#d97706"/>
+            <text x="100" y="72" fill="#92400e">工作区 Workspace</text>
+            <text x="100" y="92" font-size="10.5" fill="#78350f" font-weight="500">IDEA 里正改着的电脑文件</text>
+
+            <rect x="220" y="48" width="165" height="58" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="302" y="72" fill="#1e40af">暂存区 Index/Stage</text>
+            <text x="302" y="92" font-size="10.5" fill="#475569" font-weight="500">准备打包进下次提交的草稿箱</text>
+
+            <rect x="425" y="48" width="175" height="58" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="512" y="72" fill="#065f46">本地仓库 Local Repo</text>
+            <text x="512" y="92" font-size="10.5" fill="#047857" font-weight="500">完整历史 Commit 快照树</text>
+
+            <rect x="640" y="48" width="155" height="58" rx="8" fill="#f5f3ff" stroke="#7c3aed"/>
+            <text x="717" y="72" fill="#5b21b6">远程仓库 GitHub</text>
+            <text x="717" y="92" font-size="10.5" fill="#6d28d9" font-weight="500">origin/main 多人共享</text>
+          </g>
+          <path d="M180 72 L217 72 M385 72 L422 72 M600 72 L637 72" stroke="#2563eb" stroke-width="2" marker-end="url(#git-arr)"/>
+          <text x="198" y="64" font-size="10" font-weight="700" fill="#2563eb" text-anchor="middle">add</text>
+          <text x="403" y="64" font-size="10" font-weight="700" fill="#059669" text-anchor="middle">commit</text>
+          <text x="618" y="64" font-size="10" font-weight="700" fill="#7c3aed" text-anchor="middle">push</text>
+          <text x="24" y="133" font-size="11.5" fill="#334155">🔄 从远端同步代码：<code>git pull</code> (= <code>git fetch + git merge</code>) ｜ 日常千万先切特性分支再干活：<code>git switch -c feat/partial-refund</code></text>
+          <defs><marker id="git-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#2563eb"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：Git 核心数据流向（写代码一定要写完一个完整子功能再 commit，别攒一周成“巨型大泥球”）</div>
+      </div>
+
       <div class="code-wrap">
-        <div class="code-head"><span>Maven 日常高频命令（PowerShell）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre># 1. 只跑快速离线单元测试（Surefire），几秒出结果，包括 ArchUnit 架构检查
+        <div class="code-head"><span>Git 团队协同核心指令宝典（分支合并 / Stash 救急 / Reset vs Revert 回滚 / Cherry-pick）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre># 1. 正在 feat/refund 改一半代码突然线上出 Bug 要切回 main 紧急修火：先 stash 藏起来！
+git stash push -m "部分退款改到一半"
+git switch main &amp;&amp; git switch -c hotfix/m8-lua-bug
+# ... 修完提交合并后切回原分支还原：
+git switch feat/refund &amp;&amp; git stash pop
+
+# 2. merge vs rebase（面试必问！）
+git merge feat/refund        # 保留所有原始历史节点与分叉钻石图（安全！合入公共分支首选）
+git rebase main              # 把我当前分支的提交“剪下来整体接在最新 main 尾巴后面”，成一条整洁直线！
+# ⚠️ 血泪铁律：永远不要对【已经 push 到团队多人共用远端分支】做 git rebase 改写历史，会把队友提交搞爆炸！
+
+# 3. 精准移植单个救火提交：只需要把 hotfix 那 1 个 commit 摘过来合入自己分支
+git cherry-pick &lt;commit-hash-abc123&gt;
+
+# 4. 🚨 后悔药大比拼：git reset vs git revert（线上千万分清楚！）
+git reset --soft  HEAD~1     # 撤销最后1次提交记录，但代码原封不动留回【暂存区】，超适合补漏重新写提交信息!
+git reset --mixed HEAD~1     # (默认) 撤提交并退回【工作区】待重新 add
+git reset --hard  HEAD~1     # ☠️ 彻底暴力毁灭！工作区代码瞬间蒸发删光，没备份哭都哭不回来！
+git revert &lt;commit-hash&gt;     # ✓ 【线上公共分支唯一安全回滚法！】不删任何历史，自动生成一条完全反向“负抵消提交”推上去！
+
+# 5. 二分法定位哪个历史提交引入了 Bug：
+git bisect start &amp;&amp; git bisect bad HEAD &amp;&amp; git bisect good v1.0</pre>
+      </div>
+
+      <h2>二、Maven 多模块构建、生命周期与 Jar 包冲突排查</h2>
+      <ul>
+        <li><strong>Maven 标准构建生命周期（记住顺序：后面的包含前面的！）</strong>：<br>
+          <code>validate</code> → <code>compile</code>（编 src/main） → <code>test</code>（跑 Surefire 单元测试） → <code>package</code>（打 jar/war 包） → <strong><code>verify</code>（跑 Failsafe <code>*IT</code> 集成测试）</strong> → <code>install</code>（装进本机 <code>~/.m2</code> 仓库让本地其他模块可见） → <code>deploy</code>（推到公司私有 Nexus 仓库）。</li>
+        <li><strong>Jar 包冲突（报 <code>NoSuchMethodError / ClassNotFoundException</code>）怎么破？</strong><br>
+          遵循 Maven <strong>两原则</strong>：① <strong>路径最近者优先</strong>（A→B→X(1.0) vs C→X(2.0)，X(2.0) 路径长度 2 赢过 3）；② <strong>路径一样长看 POM 里谁写在前面（先声明者优先）</strong>！<br>
+          用 <code>.\mvnw.cmd dependency:tree -Dincludes=com.fasterxml.jackson.core</code> 查出究竟谁偷偷带进了低版本旧 Jar，然后通过 <code>&lt;exclusions&gt;</code> 精准剔除，并在父 <code>pom.xml</code> 用 <code>&lt;dependencyManagement&gt;</code> 统一锁死全仓版本号！</li>
+      </ul>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>Maven Wrapper 多模块高频保命命令行（PowerShell）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre># 1. 离线秒跑纯单测与 ArchUnit 架构检查
 .\mvnw.cmd -o test
 
-# 2. 改了底层 api/domain 后，把依赖模块连同主模块一起编译校验（-pl 指定模块 -am 连带上游依赖）
+# 2. 只改了底层 api/domain 后，连带上游依赖模块一并编译打包（-pl 指定模块 -am 连带所需上游模块）
 .\mvnw.cmd -o -pl group-buy-app -am test-compile
 
-# 3. 跑完整端到端验证（含 Testcontainers 启动真实容器的 *IT 集成测试，需先开 Docker Desktop）
+# 3. 跑完整带真实容器的端到端集成测试 (*IT)
 .\mvnw.cmd verify</pre>
       </div>
 
-      <h2>二、Docker Compose 本地基础设施与端口避坑</h2>
-      <p>为了避免本机乱装 MySQL/Redis 把电脑环境搞脏，两个项目都用 Docker Compose 把依赖关进容器里。你拼团项目特地避开了默认端口冲突：</p>
+      <h2>三、Docker 核心概念、多阶段构建 <code>Dockerfile</code> 与 Compose 避坑</h2>
+      <p>为了避免电脑装一堆不同版本的 MySQL/Redis 打架，Docker 用 Linux <strong>Namespace（空间/进程/网络隔离） + Cgroups（CPU/内存硬配额控制）</strong> 把每个中间件放进轻量隔离集装箱：**镜像（Image）是只读模板图纸，容器（Container）是跑起来的活实例，数据卷（Volume）把关键库数据挂出宿主机防删容器丢数据！**</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>生产级 Java 多阶段构建 Dockerfile（从 800MB 压到 200MB）&amp; Compose 端口避坑表</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre># 【第一阶段：用带完整 Maven 与 JDK 的大模型编译打包】
+FROM maven:3.9-eclipse-temurin-21-alpine AS builder
+WORKDIR /build
+COPY . .
+RUN ./mvnw -q -DskipTests package
+
+# 【第二阶段：只把编译好的纯 jar 拷进精简极小的 JRE 运行时镜像，大幅省硬盘与安全面！】
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=builder /build/group-buy-app/target/group-buy-app.jar app.jar
+EXPOSE 8092
+ENTRYPOINT ["java", "-Xms512m", "-Xmx512m", "-jar", "app.jar"]</pre>
+      </div>
+
       <div class="table-wrap">
         <table>
-          <thead><tr><th>容器名</th><th>用途</th><th>宿主机映射端口</th><th>排错必查要点</th></tr></thead>
+          <thead><tr><th>容器组件</th><th>宿主端口 / 容器内部端口</th><th>真实踩坑与排查细节</th></tr></thead>
           <tbody>
-            <tr><td><code>gbp-mysql</code></td><td>MySQL 8.0 业务与调度库</td><td><code>13307</code> (容器内 3306)</td><td>连不上先看 Docker Desktop 左下角是不是绿色 <code>Engine running</code>，再看容器是否 <code>healthy</code></td></tr>
-            <tr><td><code>gbp-redis</code></td><td>Redis 7 缓存/Lua/Bitmap</td><td><code>16380</code> (容器内 6379)</td><td><strong>Redisson 大坑</strong>：无密码时 yaml 里千万别写 <code>password: ""</code>，空串会诱发发 AUTH 报错！应整行省略</td></tr>
-            <tr><td><code>gbp-rabbitmq</code></td><td>AMQP 5672 + 管理界面</td><td><code>5673</code> / <code>15673</code></td><td>浏览器打开 <code>http://localhost:15673</code> 可实时看队列堆积和死信消息</td></tr>
-            <tr><td><code>PipeScope Postgres</code></td><td>PostgreSQL + pgvector</td><td>Compose 启动</td><td>通过 <code>start-project.ps1</code> 统一拉起数据库、Java API 与 Vite 前端</td></tr>
+            <tr><td><code>gbp-mysql</code></td><td><code>13307</code> → <code>3306</code></td><td>避免跟本地装的 3306 撞车；Compose 依赖使用 <code>condition: service_healthy</code> 等数据库真正可接受 SQL 再启 Java！</td></tr>
+            <tr><td><code>gbp-redis</code></td><td><code>16380</code> → <code>6379</code></td><td><strong>Redisson 配置坑</strong>：本地容器无密码时 YAML 绝不可写 <code>password: ""</code>（空串诱发发 AUTH 认证失败），必须整行删除该配置键！</td></tr>
+            <tr><td><code>gbp-rabbitmq</code></td><td><code>5673</code> / <code>15673</code> UI</td><td>15673 进可视化管理页随时核对 Queues 堆积数、Connections 和 Dead-Letter 消息</td></tr>
+            <tr><td><code>PipeScope Postgres</code></td><td>Compose + <code>start-project.ps1</code></td><td>内置 <code>pgvector</code> 扩展、Java API、Vite React 与 Python CUDA Worker 协同</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2>三、为什么两个项目都坚决不用 H2 替代真实库做集成测试？</h2>
+      <h2>四、为什么两个项目均拒绝用 H2 内存库替代真实数据库做测试？</h2>
       <ul>
-        <li><strong>“用 Mock 测并发等于没测！”</strong>—— 这是你项目 <code>ConcurrencyIT.java</code> 注释里的原话。H2 内存数据库既不支持 MySQL InnoDB 真实的间隙锁/CAS 竞争语义，也不支持 Redis 的 Lua 单线程脚本与 PostgreSQL 的 <code>pgvector</code> 向量语法。</li>
-        <li><strong>正确方案</strong>：团购项目在 <code>mvn verify</code> 阶段通过 <strong>Testcontainers</strong> 自动拉起临时的真实 MySQL 8 + Redis 容器做并发压力测试；PipeScope 则引入 <strong>Embedded Postgres</strong> 真实二进制引擎做集成测试。</li>
+        <li><strong>“用 Mock 或 H2 测并发等于自欺欺人！”</strong>——H2 内存库既没有 MySQL InnoDB 真实的间隙锁、MVCC ReadView 和严格 SQL 语义，也不跑 Redis Lua 原子脚本、也不支持 PostgreSQL <code>pgvector</code> HNSW 与 JSONB 语法！</li>
+        <li><strong>正确工业级方案</strong>：团购项目在 <code>mvn verify</code> 阶段借助 <strong>Testcontainers</strong> 自动临时拉起真正的 <code>mysql:8.0</code> 与 <code>redis:7</code> Docker 容器做高并发压测 (<code>ConcurrencyIT</code>)；PipeScope 引入 <strong>Embedded Postgres</strong> 真实引擎执行 Flyway 迁移与 PgVector 查询测试，测过必稳！</li>
       </ul>
 
-      <h2>四、双项目前端栈与跨语言协同机制</h2>
+      <h2>五、双项目前端架构、跨语言 Worker 与本地排障 checklist</h2>
       <ul>
-        <li><strong>项目 1 前端（Vue 3 + Pinia + Element Plus + Axios）</strong>：
-          <ul>
-            <li><strong>Router + 路由守卫</strong>：区分 C 端游客与商家/店员后台页面，未登录自动跳登录页；</li>
-            <li><strong>Axios 请求拦截器</strong>：统一从本地存储取出 JWT 塞进 <code>Authorization: Bearer ...</code>；响应拦截器统一解包 <code>{code, info, data}</code> 并在 <code>code !== '0000'</code> 时弹出友好报错；</li>
-            <li><strong>Vite Dev Proxy</strong>：开发时前端跑在 <code>5173</code> 端口，通过代理把 <code>/api</code> 转给后端 <code>8092</code>（避免浏览器跨域 CORS 拦截）。</li>
-          </ul>
-        </li>
-        <li><strong>项目 2 前端与计算混编（React + Three.js + Python Worker）</strong>：
-          <ul>
-            <li>前端用 <strong>Three.js（WebGL）</strong> 直接加载管道三维 <code>.glb</code> 模型实现旋转、缩放、点击病害节点定位到对应视频时间戳证据；</li>
-            <li>由于 YOLO/3D 几何计算是重 CPU/GPU 活，不能让 Java Spring Boot 硬抗，而是由 Java 主管权限/任务状态/审计账本，通过异步任务队列交给 <strong>Python Worker（PyTorch/CUDA 11.8 + Blender）</strong> 执行计算并回传产物审计。</li>
-          </ul>
-        </li>
+        <li><strong>团购平台前端（Vue 3 + Pinia + Element Plus + Axios）</strong>：Vue Router 前置守卫切分 C 端消费者视图与商家门店工作台；Axios 请求拦截器自动挂载 JWT Token，响应拦截器统一解包 <code>{code, info, data}</code> 报错自动弹窗提示；本地开发靠 Vite <code>server.proxy</code> 把 <code>/api</code> 转发到 Java <code>8092</code> 免跨域调试。</li>
+        <li><strong>PipeScope 前端与 Python GPU 混编（React + Three.js + Python CUDA Worker）</strong>：Three.js（WebGL）直接在网页加载三维 <code>.glb</code> 管道场景，点击任意三维缺陷点同步定位对应巡检视频时间轴与国标整改建议；重算力活（YOLO 识别 + 3DGS / Blender 重建）交由异步任务驱动的 Python Worker 执行，Java 专注权限控制、租约恢复与严谨审计账本。</li>
+        <li><strong>本地排错 4 秒定位法</strong>：① 连不上 Nacos 启动报错 → 参数加 <code>--spring.cloud.nacos.config.enabled=false</code>；② 缺 XXL-JOB 中心 → <code>--xxl.job.executor.enabled=false</code>；③ Maven 依赖拉不下 → 配 <code>settings.xml</code> 阿里云镜像或代理；④ Docker 连不通守护管道 → 等 Docker Desktop 左下角变绿 <code>Engine running</code>。</li>
       </ul>
 
-      <h2>五、本地启动排障速查清单（遇到红字先看这 4 条）</h2>
-      <ol>
-        <li><strong>启动刷屏 <code>nacos.client.config.listener Client not connected</code></strong>：本机未启 Nacos 容器，启动参数加 <code>--spring.cloud.nacos.config.enabled=false</code>。</li>
-        <li><strong>启动刷屏 <code>xxl-job Connection refused 127.0.0.1:8086</code></strong>：本机未启 XXL-JOB 调度中心，加 <code>--xxl.job.executor.enabled=false</code>。</li>
-        <li><strong>IDEA 插件市场转圈或 Maven 拉不到外网依赖</strong>：检查本地代理端口（如 <code>127.0.0.1:7897</code>）是否已在 IDEA HTTP Proxy 与 Maven <code>settings.xml</code> 中正确配好。</li>
-        <li><strong>Docker 报错 <code>WSL_E_DISTRO_NOT_FOUND</code> 或管道连不上</strong>：刚打开 Docker Desktop 正在初始化内核，耐心等主界面左下角变绿 <code>Engine running</code> 再执行命令。</li>
-      </ol>
+      <h2>六、工程化与容器排障连环追问自测（5 道）</h2>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：在线上团队协作中，<code>git merge</code> 和 <code>git rebase</code> 分别在什么场景用？有什么禁忌？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <code>git merge</code> 把两支历史汇集成一个新的融合提交（保留清晰真实分支合流轨迹，适合把开发完的 feature 合入共享主干 <code>main / release</code>）；<code>git rebase</code> 把自己分支的提交重新以最新 <code>main</code> 为基座平滑重放一遍（适合自己在**尚未共享给别人的个人功能分支**上定期拉取同步最新 <code>main</code> 代码，保持提交记录一条清爽直线避免满屏无意义的 Merge Commit 噪音）。<strong>绝对禁忌：永远不对别人已经拉下来的公共远端分支执行 rebase + force push</strong>！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：项目发布上线半小时后发现带进了严重 Bug，用 <code>git reset --hard</code> 还是 <code>git revert</code> 回滚？为什么？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>线上主干分支必须无条件使用 <code>git revert</code>！</strong> 因为 <code>reset --hard</code> 是往回删改提交记录，破坏公共历史后队友本地提交推不上去需要强制覆盖极易搞丢队友代码；而 <code>git revert &lt;坏提交ID&gt;</code> 是在时间线上继续向前走，自动算出一笔完全相反代码的**正向反撤销新提交**，安全、留痕可追溯且全员 <code>git pull</code> 平滑丝滑更新！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：什么是 Docker 多阶段构建（Multi-Stage Build）？不这么做会有什么安全与性能问题？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          如果不做多阶段构建而在同一个镜像里装 Maven + JDK 编译器 + 源码 + <code>node_modules</code> 再打完 jar 包跑起来，最终产出的容器镜像动辄 **800MB~1.5GB**，推送拉取极其缓慢；更危险的是容器里残留着全部完整 Java 源代码和构建编译工具，一旦容器被突破就是整套源码全泄露！<br>
+          多阶段构建通过第一个 <code>AS builder</code> 容器编译出产物后，在第二个干净极简的 <code>jre-alpine</code>（或 distroless）容器里只 <code>COPY --from=builder</code> 拷过来最终的单一可执行 <code>.jar</code> 包，体积直接砍剩 1/4，既快又无源码外泄风险！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：用 Maven 编译突然报错 <code>NoSuchMethodError</code>，你确定自己在代码里写对了怎么排查？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          99% 是<strong>间接依赖传递导致的版本冲突（Jar 包打架）</strong>！比如新版本库 A 调了工具包 Guava 32 才有的新方法，但另一个老依赖库 B 在近路径里偷偷传递带进了古老的 Guava 18 把 32 给挤掉了，编译看得到 32 但运行时实际加载了老包直接炸 <code>NoSuchMethodError</code>。<br>
+          排查两步走：① 运行 <code>.\mvnw.cmd dependency:tree -Dverbose -Dincludes=...</code> 一眼看清究竟哪个依赖抢赢了；② 在父 <code>pom.xml</code> 的 <code>&lt;dependencyManagement&gt;</code> 显式强制锁定成期望的新版本，或对传递带错老包的那条依赖加 <code>&lt;exclusion&gt;</code> 踢出！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：Docker 容器内部之间（比如 Java 容器连同 Compose 里的 MySQL 容器）配置连接地址能不能填 <code>127.0.0.1:13307</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>绝对不能！超典型新手入坑！</strong> 每个独立容器都有自己独立的网络命名空间（<code>lo</code> 环回网卡），你在 Java 容器里写 <code>127.0.0.1</code> 它只会去连**Java 容器自己内部**（里面根本没装 MySQL，直接 Connection Refused！）；而 13307 只是给**宿主机 Windows** 从外部连进去的映射端口！正确写法：在同一 Docker Compose 默认桥接网络内，容器之间直接填<strong>服务名 + 容器内真实端口</strong>，即 <strong><code>gbp-mysql:3306</code> 和 <code>gbp-redis:6379</code></strong>（Docker 内置 DNS 会自动解析服务名成内网 IP）！
+        </div>
+      </div>
 
       <div id="chapter-footer"></div>
     </main>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>10 · Nginx、PgVector 与 Aviator 规则引擎专题 | 个人全栈学习博客</title>
+  <title>10 · Nginx 网关、PostgreSQL/PgVector 与 Aviator 规则引擎全解 | Java 全栈学习百科</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,87 +17,215 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill amber">阶段三 · 中间件扩展</span>
-          <span class="pill">Nginx 网关 / 负载均衡</span>
-          <span class="pill green">PgVector 向量库 &amp; Aviator 引擎</span>
+          <span class="pill amber">阶段三 · 网关、向量检索与规则引擎全解析</span>
+          <span class="pill">Nginx 生产配置 / epoll Master-Worker</span>
+          <span class="pill green">PostgreSQL + PgVector HNSW SQL / Aviator 沙箱代码</span>
         </div>
-        <h1>10 · 中间件全景补齐：Nginx 反向代理、PgVector 向量检索与 Aviator 规则引擎</h1>
+        <h1>10 · 中间件全景补齐：Nginx 高并发架构、PostgreSQL PgVector 与 Aviator 引擎</h1>
         <p class="lead">
-          除了最常用的 Redis、MySQL、RabbitMQ 和 Nacos/Sentinel/XXL-JOB，现代 Java 后端与 AI 应用还离不开这三大轻量却极关键的中间件利器——<strong>Nginx 流量入口网关</strong>、<strong>PgVector 向量检索引擎</strong>，以及你拼团项目正在用的 <strong>Aviator 动态规则表达式引擎</strong>。
+          真正上云上线和跑通现代 Java + AI 工程，绕不开这三大关键利器：扛住 5 万并发接入与 HTTPS/限流/SSE 代理的 <strong>Nginx</strong>、在 PipeScope 里一库两吃搞定业务事务与亿级语义召回的 <strong>PostgreSQL + PgVector</strong>（含与 MySQL MVCC 本质差异！），以及在团购算价引擎中替换硬编码的轻量级字节码沙箱 <strong>Google Aviator</strong>。
         </p>
       </div>
 
-      <h2>一、Nginx：互联网高并发系统的“第一道门面”</h2>
-      <p>如果把后端 Java 集群比作一家银行里的 5 个柜员窗口，用户从不直接跑进柜台找 3 号柜员，而是统一先到大厅取号机——<strong>Nginx</strong> 就是那台每秒能轻松扛住 5 万并发连接（同样基于 <strong>epoll 多路复用</strong>）的大堂总入口。</p>
+      <h2>一、Nginx 高并发架构：Master-Worker 模型与全能网关配置</h2>
+      <p>为什么 Nginx 内存只占十几 MB 却能单机扛起 5 万并发连接而老牌 Apache 会卡死？核心秘密跟 Redis 一样——<strong>多进程异步非阻塞 + <code>epoll</code> 多路复用</strong>：</p>
+      <ul>
+        <li><strong>Master-Worker 双层进程模型（<code>nginx -s reload</code> 热更新不停机之谜！）</strong>：<br>
+          <strong>1 个 Master 主进程</strong>：根本不干活接请求！只负责读 <code>nginx.conf</code>、校验语法、统筹管理 Worker 生死；<br>
+          <strong>N 个 Worker 子进程（通常配等于 CPU 核心数 <code>worker_processes auto;</code>）</strong>：互相完全独立、用异步事件循环 + epoll 疯狂接客（各自互不干扰、不用频繁加锁，哪怕 1 个 Worker 意外崩溃，Master 瞬间再拉起一个毫无停顿）。<br>
+          <strong>🔥 执行 <code>nginx -s reload</code> 为什么用户零断线？</strong> Master 读完新配置先启动一批新 Worker 接新客人；老 Worker 不立刻杀掉，而是拒绝接新单，耐心把手头老请求全都安稳吐完响应后优雅自裁退出！</li>
+      </ul>
 
-      <h3>1.1 四大核心作用（学会以后自己部署云服务器也能直接写！）</h3>
-      <ol>
-        <li><strong>正向代理 vs 反向代理（最常问概念）</strong>：
-          <ul>
-            <li><strong>正向代理</strong>：代理<strong>客户端</strong>去访问外面（例如你本机的科学上网代理 <code>127.0.0.1:7897</code>，目标服务器不知道真正的你是谁）。</li>
-            <li><strong>反向代理</strong>：代理<strong>服务端</strong>接收外面请求（用户访问 <code>https://your-site.com/api/...</code>，Nginx 在背后悄悄转发给内网 <code>127.0.0.1:8092</code> 的 Spring Boot，客户端根本不知道后端真实 IP 和几台机器）。</li>
-          </ul>
-        </li>
-        <li><strong>静态资源托管与动静分离</strong>：HTML/CSS/JS/PNG 直接由 Nginx 从硬盘高效吐出（完全不打扰珍贵的 Java 线程），只把 <code>/api/**</code> 动态接口转给后端 Spring Boot！</li>
-        <li><strong>负载均衡 4 大策略（<code>upstream</code> 集群分发）</strong>：
-          <ul>
-            <li><strong>轮询（默认）</strong>：1 号机、2 号机、3 号机依次接单；</li>
-            <li><strong>加权轮询（<code>weight</code>）</strong>：性能强的 16 核服务器设 <code>weight=3</code>，老机器设 <code>weight=1</code>；</li>
-            <li><strong>IP Hash</strong>：同一个用户 IP 永远打到同一台后端（早期存本机 Session 时常用，现多用 JWT 无状态替代）；</li>
-            <li><strong>最少连接（<code>least_conn</code>）</strong>：谁手里正在处理的请求最少就派给谁（处理长耗时/大模型请求最合适）。</li>
-          </ul>
-        </li>
-        <li><strong>终结跨域（CORS）与 HTTPS</strong>：Nginx 对外统一暴露 443 HTTPS 端口，<code>/</code> 返回 Vue 前端，<code>/api/</code> 转发后端 Java，浏览器眼里的域名端口一模一样，彻底消灭跨域问题！</li>
-      </ol>
+      <div class="figure-box">
+        <svg viewBox="0 0 820 155" style="max-width:780px;width:100%;height:auto;">
+          <rect x="6" y="6" width="808" height="143" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="24" y="29" font-size="13" font-weight="700" fill="#0f172a">Nginx 经典七层反向代理网关链路（终结 HTTPS + 动静分离 + 漏桶限流 + Upstream 健康摘除）</text>
+          <g font-size="11.5" text-anchor="middle" font-weight="700">
+            <rect x="20" y="48" width="135" height="60" rx="8" fill="#f1f5f9" stroke="#64748b"/>
+            <text x="87" y="72" fill="#0f172a">公网用户浏览器</text>
+            <text x="87" y="92" font-size="10.5" fill="#475569" font-weight="500">HTTPS 443 统一接入</text>
+
+            <rect x="185" y="48" width="195" height="60" rx="8" fill="#ecfdf5" stroke="#059669"/>
+            <text x="282" y="72" fill="#065f46">Nginx Master + Worker</text>
+            <text x="282" y="92" font-size="10.5" fill="#047857" font-weight="500">SSL 解密 · 限流 · Gzip 压缩</text>
+
+            <rect x="425" y="42" width="165" height="34" rx="6" fill="#eff6ff" stroke="#2563eb"/>
+            <text x="507" y="63" fill="#1e40af">静：Vue/React 磁盘直吐</text>
+
+            <rect x="425" y="84" width="165" height="34" rx="6" fill="#fef3c7" stroke="#d97706"/>
+            <text x="507" y="105" fill="#92400e">动：proxy_pass 负载均衡</text>
+
+            <rect x="620" y="42" width="175" height="76" rx="8" fill="#f5f3ff" stroke="#7c3aed"/>
+            <text x="707" y="66" fill="#5b21b6">Backend 集群 (内网)</text>
+            <text x="707" y="86" font-size="10.5" fill="#6d28d9" font-weight="500">8092 Spring Boot x N</text>
+            <text x="707" y="104" font-size="10" fill="#5b21b6" font-weight="500">失败2次自动剔除 max_fails</text>
+          </g>
+          <path d="M155 78 L182 78 M380 72 L422 59 M380 86 L422 101 M590 101 L618 88" stroke="#334155" stroke-width="2" marker-end="url(#nx-arr)"/>
+          <text x="24" y="135" font-size="11.5" fill="#9f1239">📌 记住区别：<b>正向代理</b>帮客户端出去爬网（藏住客户端身份）；<b>反向代理</b>帮服务端迎客分流（藏住后端内网 IP 与机器数）。</text>
+          <defs><marker id="nx-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#334155"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：Nginx 网关接入层四件套与 Master-Worker 高可用负载机制</div>
+      </div>
 
       <div class="code-wrap">
-        <div class="code-head"><span>极简实战：云服务器部署前后端分离 / 私人加密学习博客的 Nginx 配置</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>server {
-    listen 80;
-    server_name your-domain.com;
+        <div class="code-head"><span>生产级完整 nginx.conf：HTTPS + 限流防刷 + Gzip + 健康检查 + AI SSE 流式代理</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre># 定义基于客户 IP 的漏桶防刷限流区：每秒最多 20 次请求，多余暂缓或报 503
+limit_req_zone $binary_remote_addr zone=api_limit:10m rate=20r/s;
 
-    # 1. 静态网站托管（也可加 auth_basic 实现私有密码访问）
+upstream groupbuy_cluster {
+    # 负载均衡策略：默认轮询 | weight=3 加权 | ip_hash | least_conn (适合长耗时 AI 请求!)
+    least_conn;
+    server 10.0.0.11:8092 weight=2 max_fails=3 fail_timeout=30s;
+    server 10.0.0.12:8092 weight=1 max_fails=3 fail_timeout=30s;
+    keepalive 64; # ⚠️ 开启后端长连接复用！大幅减少后端 Tomcat TIME_WAIT 暴增!
+}
+
+server {
+    listen 443 ssl http2;
+    server_name api.groupbuy.cn;
+    ssl_certificate     /etc/nginx/ssl/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/privkey.pem;
+
+    gzip on; gzip_types text/plain application/json application/javascript text/css;
+
+    # 1. 前端 SPA 静态包托管（Vue Router History 模式刷新防 404 核心）
     location / {
-        root /var/www/learning-blog;
-        index index.html;
+        root /var/www/dist;
         try_files $uri $uri/ /index.html;
     }
 
-    # 2. 反向代理后端 Java 接口（解决跨域）
+    # 2. 后端交易 &amp; AI 流式接口反向代理
     location /api/ {
-        proxy_pass http://127.0.0.1:8092;
+        limit_req zone=api_limit burst=30 nodelay;
+        proxy_pass http://groupbuy_cluster;
+        proxy_http_version 1.1;
+        proxy_set_header Connection ""; # 配合 upstream keepalive 必设为空!
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        # 若支持 AI SSE 流式响应，必须关闭代理缓冲！
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+        # 🚨 AI 大模型 SSE 打字机流式吐出必开项！否则 Nginx 缓冲攒满才一口吐出十几秒没反应！
         proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 120s;
+    }
+}
+# 日常运维三命令：nginx -t (改完必测语法!) ｜ nginx -s reload (零停机平滑加载) ｜ tail -f error.log</pre>
+      </div>
+
+      <h2>二、PostgreSQL 16 + PgVector：一库多用与 MySQL 底层差异</h2>
+      <p>在 <code>PipeScope</code> 中，我们放弃了维护复杂度极高的独立向量库 Milvus，选择 <strong>PostgreSQL 16 + <code>pgvector</code> 扩展</strong>，把业务事务表、状态机租约、全文检索（tsvector）和 1024 维标准条款向量统一收口在一个原子库里：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>PgVector 完整可执行 SQL：启用向量扩展、建 HNSW 索引与“向量+全文 RRF 混合检索”</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- 1. 启用 pgvector 插件（Docker 镜像用 pgvector/pgvector:pg16 预装即开）
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- 2. 建 PipeScope 工程规范条款向量表（业务元数据与高维向量同表共存，支持严谨事务一致性！）
+CREATE TABLE standard_clause_vectors (
+    id            BIGSERIAL PRIMARY KEY,
+    standard_code VARCHAR(32) NOT NULL,  -- 如 CJJ 181-2012（精确过滤字段）
+    clause_no     VARCHAR(32) NOT NULL,  -- 如 4.3.2
+    content       TEXT NOT NULL,
+    embedding     VECTOR(1024) NOT NULL, -- 1024 维稠密语义向量
+    fts_tsv       TSVECTOR GENERATED ALWAYS AS (to_tsvector('simple', content)) STORED
+);
+
+-- 3. 建 HNSW 近似最近邻图索引（操作符 vector_cosine_ops 表示用余弦距离 &lt;=&gt;）
+-- m=16（每个节点最大连边数）, ef_construction=64（构图精度）；召回率高达 95%+ 且支持增量实时写入！
+CREATE INDEX idx_clause_hnsw ON standard_clause_vectors
+    USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
+CREATE INDEX idx_clause_fts ON standard_clause_vectors USING GIN (fts_tsv);
+
+-- 4. 一条混合检索 RRF (Reciprocal Rank Fusion) SQL：既按规范代号硬过滤，又融合语义排行与精确词排位！
+WITH vec_rank AS (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY embedding &lt;=&gt; :queryVec) AS rk
+    FROM standard_clause_vectors WHERE standard_code = 'CJJ 181-2012' LIMIT 20
+),
+kw_rank AS (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts_tsv, plainto_tsquery('simple', :kw)) DESC) AS rk
+    FROM standard_clause_vectors WHERE standard_code = 'CJJ 181-2012' AND fts_tsv @@ plainto_tsquery('simple', :kw) LIMIT 20
+)
+SELECT c.clause_no, c.content,
+       COALESCE(1.0 / (60 + v.rk), 0) + COALESCE(1.0 / (60 + k.rk), 0) AS rrf_score
+FROM standard_clause_vectors c
+LEFT JOIN vec_rank v ON c.id = v.id
+LEFT JOIN kw_rank  k ON c.id = k.id
+WHERE v.id IS NOT NULL OR k.id IS NOT NULL
+ORDER BY rrf_score DESC LIMIT 5;</pre>
+      </div>
+      <ul>
+        <li><strong>💡 高频面试题：PostgreSQL MVCC 跟 MySQL InnoDB 有什么本质不一样？</strong><br>
+          MySQL InnoDB 更新一行时直接在原位置覆盖写入，把历史旧值塞进旁边的 **Undo Log 版本链** 里（回滚极其轻松，但大事务滚起来也久）；而 **PostgreSQL 没有独立 Undo Log！** PG 每次 <code>UPDATE</code> 都是在数据表页内**直接追加一条带有版本号 <code>(xmin, xmax)</code> 的新元组行（Tuple）**，旧版本原地标废——所以 PG 的事务瞬间回滚速度极快，但代价是老垃圾行全留在表里，必须靠后台 <strong><code>AUTOVACUUM</code> 吸尘器线程</strong>定期回收膨胀空间！（而且 PG 所有二级索引直接指向物理位置 CTID，没有 MySQL 的回表二级跳但更新索引列需全部重插索引指针）。</li>
+      </ul>
+
+      <h2>三、Google Aviator 动态规则引擎实战与安全沙箱（团购算价实战）</h2>
+      <p>在促销玩法多变的场景里，运营想把“原价满 100 立减 20”热改成“满 150 打 78 折再减 5 元”。写死 Java 代码要改版发版；上重型 Drools 太笨重吃内存；于是引入 <strong>Google Aviator（本项目用 5.4.3）</strong>——把存储在 MySQL 里的文本表达式实时编译成 <strong>JVM 字节码</strong>缓存在本地 <code>ConcurrentHashMap</code>，运行速度几乎等价原生 Java！</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>完整 AviatorExprEvaluator 生产级实现（精度配置 + 编译缓存 + 沙箱防 RCE 攻击）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>import com.googlecode.aviator.*;
+import java.math.BigDecimal;
+import java.util.Map;
+
+public class AviatorSafeSandbox {
+    private static final AviatorEvaluatorInstance ENGINE = AviatorEvaluator.newInstance();
+
+    static {
+        // 1. 电商算价铁律：强制把表达式里一切浮点小数(如 0.85) 自动转成高精度 BigDecimal，绝不用 double！
+        ENGINE.setOption(Options.ALWAYS_PARSE_FLOATING_POINT_NUMBER_INTO_DECIMAL, true);
+        // 2. 🛡️ 安全第一：剥夺危险特性，彻底封死注入 `new java.lang.ProcessBuilder(...)` 的 RCE 漏洞！
+        ENGINE.disableFeature(Feature.NewInstance);   // 禁 new 创建任何类实例！
+        ENGINE.disableFeature(Feature.Module);        // 禁导入外部模块
+        ENGINE.disableFeature(Feature.InternalVars);  // 禁访问内部变量
+    }
+
+    public static BigDecimal evalPrice(String expr, BigDecimal totalAmt, int level) {
+        // compile(key, expr, true) 开启第3参数 cache=true，同公式只编 1 次生成固定 Class，绝不漏 Metaspace！
+        // ⚠️ 注意陷阱：若运营高频造千万个不同带参数写死的字符串如 "price - 1.5"，用参数传入 Map 复用同一条模板表达式！
+        Expression compiled = ENGINE.compile(expr, true);
+        Map&lt;String, Object&gt; env = Map.of("price", totalAmt, "vipLevel", level);
+        Object res = compiled.execute(env);
+        return new BigDecimal(res.toString());
     }
 }</pre>
       </div>
 
-      <h2>二、PostgreSQL + PgVector：轻量级 RAG 向量检索中间件</h2>
-      <p>你第二个项目 <code>PipeScope</code> 没有盲目去引入独立运维极其繁重的 Milvus 集群，而是用 <strong>PostgreSQL 16 + pgvector 扩展</strong> 既做业务表又做 AI 规范文档向量检索，这是中小团队和企业内部 RAG 非常主流的务实架构：</p>
-      <ul>
-        <li><strong>它存了什么？</strong> 在 <code>StandardVectorConfiguration</code> 里建了一张 <code>standard_clause_vectors</code> 表，既有普通的 <code>metadata</code>（如国标规范号、条款号），又有 <code>embedding VECTOR(1024)</code> 高维浮点数组列；</li>
-        <li><strong>怎么加速查询？</strong> 普通文本靠 <code>LIKE</code> 或倒排索引，向量靠 <strong>HNSW</strong>（分层图索引，速度快召回高）或 <strong>IVFFlat</strong>（倒排乘积聚类索引，省内存）做近似最近邻（ANN）检索，一条 SQL 直接实现“先按规范编号过滤 + 再按语义距离（<code>&lt;=&gt;</code> 余弦距离）排序 Top 5”！</li>
-      </ul>
+      <h2>四、扩展中间件高频追问自测（5 道）</h2>
 
-      <h2>三、Aviator：轻量级动态规则引擎（京东同款营销算价引擎）</h2>
-      <p>在团购业务里，今天运营想搞“满 100 减 20”，明天想改成“2 级 VIP 打 75 折，最高减 50”。如果把规则全写死在 Java <code>if-else</code> 里，每次调价都要发版重启！</p>
-      <ul>
-        <li><strong>为什么选 Aviator 而不是重型 Drools？</strong> Drools 规则语法复杂、吃内存且热更新维护成本高；<strong>Google Aviator（本项目用 5.4.3）</strong> 极其轻量——把数据库 <code>discount_plan.market_expr</code> 里存的字符串公式（比如 <code>price &gt;= 100 ? price - 20 : price</code>）直接编译成 JVM 字节码缓存在本地执行，性能接近原生 Java 代码！</li>
-        <li><strong>安全第一（<code>AviatorExprEvaluator.java</code> 源码必看点）</strong>：
-          <ol>
-            <li>强制开启 <code>ALWAYS_PARSE_FLOATING_POINT_NUMBER_INTO_DECIMAL</code>，保证公式里的 <code>price * 0.8</code> 全按精确 <code>BigDecimal</code> 算，不产生浮点误差；</li>
-            <li><strong>沙箱禁用危险特性</strong>：调用 <code>disableFeature(Feature.NewInstance)</code>、<code>Module</code>、<code>LexicalScope</code>，彻底封死有人往公式里传 <code>new java.util.Date()</code> 或执行系统命令的 RCE 漏洞！</li>
-          </ol>
-        </li>
-      </ul>
-
-      <h2>四、自测思考</h2>
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：为什么给大模型 SSE 流式输出套上 Nginx 反向代理后，前端经常卡住十几秒然后“噗”地一次性吐出整段字？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：什么是 Nginx 惊群效应？Linux 近代内核和 Nginx 是怎么解决它的？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          因为 Nginx 默认开启了 <strong><code>proxy_buffering on</code>（响应缓冲）</strong>——它会傻傻攒够几 KB 数据才打包转发给浏览器，把“流式”活生生攒成了“批处理”！解决方法就是在对应 <code>location</code> 里加上 <strong><code>proxy_buffering off;</code></strong> 和 <strong><code>proxy_cache off;</code></strong>，让后端每吐出一个字块，Nginx 就立刻原样推给前端！
+          早期多进程 Worker 同时监听同一个 80/443 端口 Socket，当一个新用户连接打进来时，内核把正在睡觉的 8 个 Worker 全部吵醒去抢这个唯一连接，结果 1 个抢到，另外 7 个白醒空转（惊群）。早期 Nginx 靠自己维护一把跨进程共享锁 <code>accept_mutex</code> 让拿到锁的那 1 个干活；而现代 **Linux 3.9+ 内核直接新增了 <code>SO_REUSEPORT</code> 参数**（Nginx 配置 <code>listen 443 reuseport;</code>）——让内核底层直接按连接四元组哈希均匀只唤醒 **1 个确定 Worker**，从系统内核根除了惊群且零跨进程锁冲突！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：为什么大厂面试提到“给 AI 接口套上 Nginx 代理后流式打字机突然卡十秒全一块蹦出来”怎么修？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          由于 Nginx 默认配置了 <code>proxy_buffering on</code>，它会试图帮慢客户端先攒满一块缓冲区再整块转发以节省系统调用，结果把大模型每 50ms 吐出一个字的 <code>text/event-stream</code> SSE 流活生生憋成了整段返回！修改 <code>location</code> 加上 <strong><code>proxy_buffering off; proxy_cache off; chunked_transfer_encoding on;</code></strong> 并按需把 <code>proxy_read_timeout</code> 延长至 120 秒即可恢复丝滑逐字输出。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：在 RAG 选型中，为什么用 <code>PostgreSQL + PgVector</code> 而没用专业分布式向量库 Milvus？什么时候又该切回 Milvus？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          中小规模（百万级至数千万向量以下）下，<strong>PgVector 的杀手级优势在于“结构化过滤+向量检索+全文 BM25”三位一体同库强一致事务</strong>：不仅省下重度运维 etcd + MinIO + Pulsar/Milvus 一堆组件的巨额成本，而且绝不会出现业务表删了条款但外部向量库没同步删造成幽灵幻觉！当单库向量突破 <strong>几千万~数亿条</strong> 内存放不下 HNSW 图、要求集群分片毫秒查询时，再拆出 Milvus / Qdrant 独立集群专门承载向量计算。
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：在使用 Aviator 动态规则引擎时，怎么样防止它把 JVM 元空间（<code>Metaspace</code>）撑爆触发 OOM？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          Aviator 每动态编译一条新表达式默认会由字节码生成创建一个新的内部 JVM Class 挂在 Metaspace 里！如果调用方把具体数值拼死进表达式字符串里（比如每人拼出一句 <code>price - 3.17</code>、<code>price - 4.21</code> 传去编译），Metaspace 几天就爆掉 OOM！<br>
+          <strong>正确姿势</strong>：① 变量全通过参数字典 <code>env</code> 传（如固定写模板 <code>price &gt;= threshold ? price - off : price</code>），从源头控死表达式种类上限；② 打开 <code>compile(key, expr, true)</code> 复用缓存，或者用基于 LRU 淘汰上限的 <code>Caffeine / ConcurrentHashMap</code> 管理编译后的 <code>Expression</code> 实例池！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q5：PostgreSQL 做大量高频更新（比如每分钟记账或租约续期心跳），如果不关注哪项运维机制表会越跑越慢？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          就是 PostgreSQL 特有的 **表膨胀（Table Bloat）与事务 ID 回卷危机**！由于 PG 的 MVCC 更新是通过写入新版本行而不是覆盖原地页实现的，如果高频心跳每 5 秒就 Update 一行，表里迅速堆积几十倍已经没人看的死元组（Dead Tuples）。运维必须保证 <strong><code>autovacuum</code> 开启且针对高频更新表调优触发阈值</strong>，配合 <code>pg_stat_user_tables</code> 监控 <code>n_dead_tup</code>！同时 <code>pgvector</code> 开启高频增删后也需配合 <code>VACUUM</code> 维护 HNSW 图干净高效。
         </div>
       </div>
 
