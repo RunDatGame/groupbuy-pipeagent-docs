@@ -1,6 +1,6 @@
 (function () {
   window.COURSE_STAGES = [
-    { id: 'all', name: '全部 21 大专题' },
+    { id: 'all', name: '全部 22 大专题' },
     { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）' },
     { id: 's1', name: '阶段一：Java 核心与 JVM' },
     { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式' },
@@ -247,10 +247,22 @@
       keywords: '部分退款 尾差 整数分摊 反核销 冷静期 不可变账本 红字冲正 voided reversal 日结 对账 长款 短款 资金守恒'
     },
     {
+      id: '08b-v31-dev',
+      stage: 's4',
+      file: '08b-v31-dev-walkthrough.html',
+      num: '20',
+      badge: '阶段四 · v3.1 全栈源码实战',
+      badgeClass: 'rose',
+      title: 'v3.1 履约、退款与清结算手把手开发手册：从 Flyway V9 到每层核心源码',
+      desc: '附 7 张高清卡片图解，严格按 7 模块 DDD 逐层给出真实源码：V9 SQL、CouponAllocator、核销同步记账、防误撤 V2 反核销、退款 6 态与 claim_token、游标出账、模拟渠道双对账与并发测试！',
+      projectTag: '拼团项目 v3.1 定稿手把手开发博客（每层完整可抄源码）',
+      keywords: 'v3.1 开发流程 源码 flyway v9 couponallocator 同步记账 expectedverifyid 退款6态 claim_token 游标出账 模拟渠道 双向对账 archunit testcontainers'
+    },
+    {
       id: '09-eng',
       stage: 's4',
       file: '09-engineering-docker-vue.html',
-      num: '20',
+      num: '21',
       badge: '阶段四 · Git 与全栈工程',
       badgeClass: '',
       title: '全栈工程基建手册：Git 团队流、Maven 冲突、Docker 多阶段与测试联调',
@@ -262,7 +274,7 @@
       id: '11-sysdesign',
       stage: 's4',
       file: '11-system-design-qa.html',
-      num: '21',
+      num: '22',
       badge: '阶段四 · 系统设计与面经',
       badgeClass: 'rose',
       title: '大厂系统设计场景题 & 两大核心项目 30 分钟高分面试实战讲稿',

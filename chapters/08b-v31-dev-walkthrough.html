@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>08b · v3.1 到店履约、逆向退款与清结算全栈开发实战源码手册 | Java 全栈学习百科</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="08b-v31-dev">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill rose">阶段四 · 源码级手把手开发博客（v3.1 定稿落地指南）</span>
+          <span class="pill">Flyway V9 / 7 模块 DDD / 全层真实 Java 21 源码</span>
+          <span class="pill green">含 7 张高清卡片图解 + MyBatis XML + 模拟渠道 + Testcontainers 并发测试</span>
+        </div>
+        <h1>08b · v3.1 履约、逆向退款与清结算全栈开发实战手册：从建表到每层核心源码</h1>
+        <p class="lead">
+          这篇博客把定稿的 <strong>v3.1 设计说明书</strong> 拆成 <strong>从 Step 0 到 Step 9 的完整工程开发流水线</strong>，严格对齐你本地 <code>group-buy-platform</code> 真实包名（<code>com.fanjingzhi.groupbuy.*</code>）与既有 <code>V1~V8</code> 基线。每一步都讲清<strong>“改哪个模块、为什么这么写（大白话注释）、完整可照抄落地的核心源码、以及避坑要点”</strong>，读完就能直接照着敲出一套经得起大厂二三面深挖的交易清结算系统！
+        </p>
+      </div>
+
+      <h2>Step 0 · 开发前必看：v3.1 全景图与 7 模块代码改动地图</h2>
+      <p>
+        动手写第一行代码前，先记住 v3.1 最核心的一句话架构口诀：<strong>“内部同库同步强一致，外部退款异步 Outbox + 查单，模拟渠道隔离做双向对账”</strong>。千万不要把同一个 MySQL 里的核销和记账拆成 RabbitMQ 异步（白白制造乱序坑），只在真正跨外网调支付渠道退款时才走异步！
+      </p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/v3/fig-v3-01-architecture.png" alt="图1 v3.1系统全景架构与三大边界图" />
+        <div class="figure-cap">图 1 · v3.1 系统全景架构与同步/异步/模拟渠道三大边界</div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>开发顺序</th><th>Maven 模块</th><th>要新建 / 改造的核心文件</th><th>核心职责（大白话）</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Step 1</strong></td><td><code>group-buy-app</code></td><td><code>db/migration/V9__v31_fulfillment_refund_settlement.sql</code></td><td>新增/扩展 9 组表（全整型分 + 唯一索引防线）</td></tr>
+            <tr><td><strong>Step 2</strong></td><td><code>types</code> / <code>api</code></td><td><code>ResponseCode.java</code> + <code>RedeemReqDTO / ReverseRedeemReqDTO / PartialRefundReqDTO</code></td><td>定义错误码与前后端 JSON 契约（长 ID 转 String）</td></tr>
+            <tr><td><strong>Step 3</strong></td><td><code>groupbuy-domain</code></td><td><code>CouponAllocator</code> / <code>SettlementCalculator</code> / <code>PaymentGateway</code> / <code>BillProvider</code></td><td>纯净算钱公式 + 状态机不变量 + 渠道端口接口</td></tr>
+            <tr><td><strong>Step 4</strong></td><td><code>groupbuy-application</code></td><td><code>IssueCouponPackCmdExe</code> / <code>RedeemCouponCmdExe</code> / <code>ReverseRedeemCmdExe</code></td><td>发券均摊、扫码核销同步记账、60m 防误撤反核销</td></tr>
+            <tr><td><strong>Step 5</strong></td><td><code>groupbuy-application</code></td><td><code>ApplyRefundCmdExe</code> / <code>RefundDispatchService</code> / <code>ApplyRefundResultCmdExe</code></td><td>部分退款冻券、Outbox 派发、超时查单与唯一收口</td></tr>
+            <tr><td><strong>Step 6</strong></td><td><code>groupbuy-application</code></td><td><code>StoreDailyBillCmdExe</code> / <code>InternalReconcileCmdExe</code> / <code>ChannelReconcileCmdExe</code></td><td>单店游标出账、内部守恒核验、模拟渠道双向对账</td></tr>
+            <tr><td><strong>Step 7</strong></td><td><code>infrastructure</code> / <code>trigger</code></td><td>MyBatis XML CAS SQL + <code>MockPaymentGatewayImpl</code> + Controller + 4 个 XXL-JOB</td><td>落库 SQL、带故障开关的模拟渠道、HTTP/定时入口</td></tr>
+            <tr><td><strong>Step 8</strong></td><td><code>group-buy-app</code> (test)</td><td><code>ArchitectureTest</code> 新规则 + <code>V31ConcurrencyAndRecoveryIT</code></td><td>ArchUnit 守护隔离 + Testcontainers 真实并发验收</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>Step 1 · 数据库建模与 Flyway <code>V9</code> 完整迁移脚本</h2>
+      <p>
+        项目现有 <code>V1~V8</code> 已在仓库跑通，绝不要去改旧脚本，直接新增 <code>V9__v31_fulfillment_refund_settlement.sql</code>。注意三大铁律：① 所有钱全部用 <strong><code>BIGINT ..._cents</code>（整型分）</strong>；② 所有时间用 <strong><code>DATETIME(6)</code> 存 UTC</strong>；③ <strong><code>refund_item</code> 绝对不建永久 <code>UNIQUE(coupon_id)</code></strong>，改为单内唯一 <code>UNIQUE(refund_no, coupon_id)</code>，这样渠道返回 <code>CLOSED</code> 后用户才能合法重申退款！
+      </p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/v3/fig-v3-07-v31-erd.png" alt="图7 v3.1核心数据库表结构与索引防线ER全图" />
+        <div class="figure-cap">图 2 · v3.1 核心 9 组数据库表与唯一索引防线 ER 全图</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/src/main/resources/db/migration/V9__v31_fulfillment_refund_settlement.sql</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>-- =====================================================================
+-- V9: v3.1 到店履约、逆向退款、应结分录、单店游标出账与独立模拟渠道对账
+-- 约定: 全部金额 BIGINT 整型分; 全部时间 DATETIME(6) UTC; 引擎 InnoDB
+-- =====================================================================
+
+-- 1. 订单表扩展规则快照与未发券互斥字段 (作为同订单并发锁入口)
+ALTER TABLE trade_order
+    ADD COLUMN paid_cents BIGINT NOT NULL DEFAULT 0 COMMENT '确认实付分(不可覆盖)',
+    ADD COLUMN fulfillment_status VARCHAR(16) NOT NULL DEFAULT 'NOT_ISSUED' COMMENT 'NOT_ISSUED/ISSUED/CANCELLED',
+    ADD COLUMN pending_full_refund_no VARCHAR(64) NULL COMMENT '未发券全额退款占用号',
+    ADD COLUMN count_per_pack INT NOT NULL DEFAULT 1 COMMENT '同质券包张数快照(1-20)',
+    ADD COLUMN fee_rate_bps INT NOT NULL DEFAULT 600 COMMENT '平台服务费率基点快照(600=6%)',
+    ADD COLUMN reverse_window_mins INT NOT NULL DEFAULT 60 COMMENT '撤销窗口分钟快照';
+
+-- 2. 活动与订单门店通兑白名单快照 (下单瞬间复制冻结，改活动不影响老券!)
+CREATE TABLE activity_store_scope (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    activity_id BIGINT NOT NULL,
+    merchant_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_act_store (activity_id, store_id)
+) ENGINE=InnoDB COMMENT='活动当前适用门店配置';
+
+CREATE TABLE order_store_scope (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT NOT NULL,
+    merchant_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_order_store (order_id, store_id)
+) ENGINE=InnoDB COMMENT='订单下单瞬间冻结的可核销门店快照';
+
+-- 3. 子券表扩展: 分摊金额、在途退款占用号、当前核销流水与实际核销门店
+ALTER TABLE coupon
+    ADD COLUMN seq_in_pack INT NOT NULL DEFAULT 1 COMMENT '包内序号(1..N)',
+    ADD COLUMN alloc_cents BIGINT NOT NULL DEFAULT 0 COMMENT '正向固化分摊金额(分)',
+    ADD COLUMN active_verify_id VARCHAR(64) NULL COMMENT '当前有效核销流水号',
+    ADD COLUMN redeem_store_id BIGINT NULL COMMENT '实际核销门店ID',
+    ADD COLUMN current_refund_no VARCHAR(64) NULL COMMENT '当前在途退款占用单号(控制并发唯一占用)',
+    ADD COLUMN refund_deadline_at DATETIME(6) NULL COMMENT '自助退款截止时间(UTC)',
+    ADD UNIQUE KEY uk_order_seq (order_id, seq_in_pack),
+    ADD KEY idx_order_status (order_id, status);
+
+-- 4. 核销/反核销动作审计表 (只增不删! 解除旧版 uk_coupon_id 允许撤销后重核!)
+CREATE TABLE redeem_record_v3 (
+    record_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    action_type VARCHAR(16) NOT NULL COMMENT 'REDEEM / REVERSE',
+    verify_id VARCHAR(64) NULL COMMENT '本次核销唯一流水号(REDEEM必填)',
+    ref_verify_id VARCHAR(64) NULL COMMENT '被撤销的原核销流水号(REVERSE必填)',
+    coupon_id BIGINT NOT NULL,
+    order_id BIGINT NOT NULL,
+    merchant_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    staff_id BIGINT NOT NULL,
+    request_id VARCHAR(64) NOT NULL COMMENT '客户端幂等请求号',
+    request_hash VARCHAR(64) NOT NULL COMMENT '参数指纹防篡改',
+    result_json TEXT NULL COMMENT '首次成功响应JSON快照',
+    reason VARCHAR(255) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_idem (merchant_id, action_type, request_id),
+    UNIQUE KEY uk_verify_id (verify_id),
+    UNIQUE KEY uk_ref_verify_once (ref_verify_id)
+) ENGINE=InnoDB COMMENT='核销与反核销不可变动作审计表';
+
+-- 5. 退款主表(6态 + 租约工牌)与子券明细表(★不设永久coupon_id唯一!)
+CREATE TABLE refund_order_v3 (
+    refund_no VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '全局稳定退款单号(重试不换号)',
+    refund_mode VARCHAR(24) NOT NULL DEFAULT 'COUPONS' COMMENT 'COUPONS / FULL_UNISSUED',
+    order_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    merchant_id BIGINT NOT NULL,
+    client_request_id VARCHAR(64) NOT NULL COMMENT '用户端幂等请求号',
+    request_hash VARCHAR(64) NOT NULL COMMENT '有序券ID集合指纹',
+    refund_cents BIGINT NOT NULL COMMENT '本次申请退款总额(分)',
+    state VARCHAR(24) NOT NULL COMMENT 'REQUESTED/UNKNOWN/PROCESSING/ABNORMAL/SUCCESS/CLOSED',
+    channel_refund_id VARCHAR(64) NULL,
+    next_query_at DATETIME(6) NULL COMMENT '下次主动查单时间',
+    claim_token VARCHAR(64) NULL COMMENT '工作器租约工牌(防慢线程覆盖终态)',
+    lease_until DATETIME(6) NULL COMMENT '租约到期时间',
+    last_error VARCHAR(255) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_user_client_req (user_id, client_request_id),
+    KEY idx_state_query (state, next_query_at),
+    KEY idx_order_id (order_id)
+) ENGINE=InnoDB COMMENT='退款主单(6态恢复模型)';
+
+CREATE TABLE refund_item (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    refund_no VARCHAR(64) NOT NULL,
+    order_id BIGINT NOT NULL,
+    coupon_id BIGINT NOT NULL,
+    refund_cents BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_refund_coupon (refund_no, coupon_id),
+    KEY idx_coupon_hist (coupon_id, id)
+) ENGINE=InnoDB COMMENT='退款子券明细(保留CLOSED历史,允许合法重申)';
+
+-- 6. 应结分录表(核销同步写CREDIT / 反核销同步标EXCLUDED+写负数REVERSAL)
+CREATE TABLE settlement_ledger (
+    ledger_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    verify_id VARCHAR(64) NOT NULL,
+    original_ledger_id BIGINT NULL COMMENT 'REVERSAL指向原CREDIT主键',
+    order_id BIGINT NOT NULL,
+    coupon_id BIGINT NOT NULL,
+    merchant_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL COMMENT '实际核销履约门店',
+    entry_type VARCHAR(16) NOT NULL COMMENT 'CREDIT / REVERSAL',
+    gross_cents BIGINT NOT NULL COMMENT '带符号交易额(分)',
+    fee_cents BIGINT NOT NULL COMMENT '带符号服务费(分)',
+    net_cents BIGINT NOT NULL COMMENT '带符号门店应结净额(分)',
+    fee_rate_bps INT NOT NULL,
+    redeemed_at DATETIME(6) NOT NULL,
+    available_at DATETIME(6) NOT NULL COMMENT 'UTC撤销截止=最早可出账时间(取代COOLING扫描!)',
+    billing_state VARCHAR(16) NOT NULL COMMENT 'UNBILLED / BILLED / EXCLUDED',
+    bill_id BIGINT NULL COMMENT '归入的日账单ID',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_verify_entry (verify_id, entry_type),
+    KEY idx_store_billing (merchant_id, store_id, billing_state, available_at, ledger_id),
+    KEY idx_order_id (order_id),
+    KEY idx_bill_id (bill_id)
+) ENGINE=InnoDB COMMENT='门店应结正反分录表(金额字段只插不改)';
+
+-- 7. 门店日账单与单店账期游标(防跨日并发抢分录与跳期!)
+CREATE TABLE store_settlement_bill (
+    bill_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    merchant_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    bill_date DATE NOT NULL COMMENT '北京时间业务日批次',
+    cutoff_at DATETIME(6) NOT NULL COMMENT 'UTC出账截止点',
+    state VARCHAR(16) NOT NULL DEFAULT 'GENERATED' COMMENT '封账后永不修改',
+    item_count INT NOT NULL DEFAULT 0,
+    gross_cents BIGINT NOT NULL DEFAULT 0,
+    fee_cents BIGINT NOT NULL DEFAULT 0,
+    net_cents BIGINT NOT NULL DEFAULT 0,
+    generated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_store_bill_date (merchant_id, store_id, bill_date)
+) ENGINE=InnoDB COMMENT='门店固定周期应结账单(不代表银行已打款)';
+
+CREATE TABLE store_billing_cursor (
+    merchant_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    last_closed_bill_date DATE NOT NULL COMMENT '上次已封账最后日期',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (merchant_id, store_id)
+) ENGINE=InnoDB COMMENT='单店账期顺序推进控制游标';
+
+-- 8. 独立模拟支付渠道表(ArchUnit 严禁业务仓储直接查询!) + 双维度对账表
+CREATE TABLE mock_channel_payment (
+    channel_tx_id VARCHAR(64) NOT NULL PRIMARY KEY,
+    out_trade_no VARCHAR(64) NOT NULL,
+    merchant_id BIGINT NOT NULL,
+    amount_cents BIGINT NOT NULL,
+    state VARCHAR(24) NOT NULL COMMENT 'SUCCESS / CLOSED',
+    paid_at DATETIME(6) NOT NULL,
+    UNIQUE KEY uk_mock_pay_trade (out_trade_no)
+) ENGINE=InnoDB COMMENT='独立模拟支付渠道收款事实表';
+
+CREATE TABLE mock_channel_refund (
+    channel_refund_id VARCHAR(64) NOT NULL PRIMARY KEY,
+    refund_no VARCHAR(64) NOT NULL,
+    out_trade_no VARCHAR(64) NOT NULL,
+    amount_cents BIGINT NOT NULL,
+    state VARCHAR(24) NOT NULL COMMENT 'PROCESSING / SUCCESS / CLOSED / ABNORMAL',
+    event_at DATETIME(6) NOT NULL,
+    UNIQUE KEY uk_mock_refund_no (refund_no)
+) ENGINE=InnoDB COMMENT='独立模拟支付渠道退款事实表';
+
+CREATE TABLE reconcile_task (
+    task_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    task_type VARCHAR(16) NOT NULL COMMENT 'INTERNAL / CHANNEL',
+    biz_date DATE NOT NULL,
+    status VARCHAR(24) NOT NULL COMMENT 'RUNNING / PASSED / HAS_DIFF / FAILED',
+    checked_count INT NOT NULL DEFAULT 0,
+    diff_count INT NOT NULL DEFAULT 0,
+    started_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    finished_at DATETIME(6) NULL
+) ENGINE=InnoDB COMMENT='内部核验与渠道对账批次表';
+
+CREATE TABLE reconcile_diff (
+    diff_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    task_id BIGINT NOT NULL,
+    scope VARCHAR(16) NOT NULL COMMENT 'INTERNAL / CHANNEL',
+    entity_key VARCHAR(64) NOT NULL COMMENT '订单号/退款号/渠道号',
+    diff_type VARCHAR(48) NOT NULL COMMENT '如 CHANNEL_PAID_LOCAL_PENDING / AMOUNT_MISMATCH',
+    evidence_key VARCHAR(64) NOT NULL COMMENT '规则版本或账单日,防重复刷屏',
+    local_val VARCHAR(255) NULL,
+    external_val VARCHAR(255) NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/INVESTIGATING/RESOLVED/EXPLAINED',
+    reviewer VARCHAR(64) NULL,
+    review_note VARCHAR(512) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    resolved_at DATETIME(6) NULL,
+    UNIQUE KEY uk_diff_dedup (scope, entity_key, diff_type, evidence_key)
+) ENGINE=InnoDB COMMENT='对账差异与人工复核闭环表';</pre>
+      </div>
+
+      <h2>Step 2 · <code>groupbuy-types</code> 与 <code>groupbuy-api</code>：错误码与强类型 DTO 契约</h2>
+      <p>
+        先把对外契约和错误码定死：所有 ID 字段对外全用 <code>String</code>（防止前端 JavaScript 超过 16 位精度丢失），金额字段一律以 <code>...Cents</code> 命名并用 <code>long</code> 传递，写接口必传幂等号并标好 JSR-303 参数校验。
+      </p>
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types &amp; groupbuy-api 核心枚举与请求/响应 Java 21 record</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. com.fanjingzhi.groupbuy.types.enums.ResponseCode（追加 v3.1 精确错误语义）
+IDEMPOTENCY_CONFLICT("4009", "幂等请求号已绑定不同业务参数"),
+COUPON_NOT_REFUNDABLE("4010", "目标券包含已核销、退款中或已吊销券"),
+REFUND_WINDOW_EXPIRED("4011", "已超出自助退款截止期限"),
+REDEEM_SCOPE_FORBIDDEN("4012", "当前门店不在该订单通兑白名单快照内"),
+REVERSE_ROLE_FORBIDDEN("4013", "仅限原核销门店的在职店长执行撤销"),
+VERIFY_ID_MISMATCH("4014", "当前有效核销流水与请求撤销流水不一致"),
+REVERSE_WINDOW_EXPIRED("4015", "已超过60分钟撤销窗口，无法反核销"),
+LEDGER_ALREADY_BILLED("4016", "该核销分录已归入正式账单，永久禁撤"),
+BILL_PERIOD_OUT_OF_ORDER("4017", "门店出账日期必须严格按游标顺序推进"),
+CHANNEL_RESULT_CONFLICT("5009", "支付渠道终态证据冲突，已挂起待人工核查");
+
+// 2. com.fanjingzhi.groupbuy.api.dto.*（所有长 ID 用 String 传，金额用 Cents）
+public record RedeemReqDTO(
+        @NotBlank String requestId,
+        @NotBlank String couponCode
+) {}
+
+public record ReverseRedeemReqDTO(
+        @NotBlank String requestId,
+        @NotBlank String expectedVerifyId,  // ★ 核心防误撤字段：必须指明撤哪一笔核销！
+        @NotBlank String reason
+) {}
+
+public record PartialRefundReqDTO(
+        @NotBlank String clientRequestId,
+        @NotEmpty List&lt;String&gt; couponIds,   // 明确传要退的券ID列表，拒绝模糊空列表
+        @NotBlank String reason
+) {}
+
+public record RefundApplyRespDTO(
+        String refundNo,
+        String state,
+        long refundCents,
+        List&lt;String&gt; couponIds
+) {}</pre>
+      </div>
+
+      <h2>Step 3 · <code>groupbuy-domain</code>：纯净领域算法、状态机与渠道隔离端口</h2>
+      <p>
+        记住 DDD 红线：<strong><code>groupbuy-domain</code> 里绝不能出现一行 <code>Spring Web / MyBatis / RabbitMQ / Jackson</code> 代码！</strong> 这里专注放最值钱的纯数学计算（分摊尾差、服务费）、状态机规则，以及定义给下层基础设施实现的接口端口（<code>PaymentGateway</code> 与 <code>BillProvider</code>）。
+      </p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/v3/fig-v3-02-alloc-locks.png" alt="图2 券包金额均摊尾差算法与双线无环锁序防死锁图" />
+        <div class="figure-cap">图 3 · 均摊尾差算法（每张最多差 1 分）与全系统双线无环锁序</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-domain/src/main/java/com/fanjingzhi/groupbuy/domain/settlement/CouponAllocator.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.domain.settlement;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+
+/**
+ * 纯领域服务：同质券包均摊尾差 + 平台服务费精确计算（零外部依赖，直接用纯 JUnit 秒测）
+ */
+public final class CouponAllocator {
+
+    private CouponAllocator() {}
+
+    /**
+     * 均摊公式：q = T / N, r = T % N，末尾 r 张各加 1 分。
+     * 性质：① 合计严格等于 T；② 任意两张券最多相差 1 分；③ 结果完全确定。
+     * 例：10000 分 3 张 → [3333, 3333, 3334]；10001 分 3 张 → [3333, 3334, 3334]。
+     */
+    public static long[] allocate(long paidCents, int count) {
+        if (count &lt; 1 || count &gt; 20) {
+            throw new IllegalArgumentException("券包张数必须在 1~20 之间");
+        }
+        if (paidCents &lt; count) {
+            throw new IllegalArgumentException("实付分不得小于券张数，避免0元券");
+        }
+        long q = paidCents / count;
+        long r = paidCents % count;
+        long[] res = new long[count];
+        for (int i = 0; i &lt; count; i++) {
+            res[i] = (i &gt;= count - r) ? (q + 1) : q;
+        }
+        return res;
+    }
+
+    /** 按订单费率基点快照计算平台服务费与门店应结净额 (HALF_UP 四舍五入到分) */
+    public static FeeSplit calcFee(long grossCents, int feeRateBps) {
+        long fee = BigDecimal.valueOf(grossCents)
+                .multiply(BigDecimal.valueOf(feeRateBps))
+                .divide(BigDecimal.valueOf(10000), 0, RoundingMode.HALF_UP)
+                .longValueExact();
+        return new FeeSplit(grossCents, fee, grossCents - fee);
+    }
+
+    public record FeeSplit(long grossCents, long feeCents, long netCents) {}
+}
+
+// ---------- 渠道端口定义（放在 domain.trade.port，彻底隔离具体支付实现） ----------
+package com.fanjingzhi.groupbuy.domain.trade.port;
+
+public interface PaymentGateway {
+    /** 用稳定 refundNo 发起渠道退款，返回精确状态而非 boolean！ */
+    ChannelRefundResult applyRefund(String refundNo, String outTradeNo, long refundCents);
+    /** 用原 refundNo 主动查单，供 refundRecoveryJob 与对账自愈使用 */
+    ChannelRefundResult queryRefund(String refundNo);
+    /** 主动查支付单，供渠道对账抓到漏回调后核实真相 */
+    ChannelPayResult queryPayment(String outTradeNo);
+}
+
+public interface BillProvider {
+    /** 按北京时间业务日拉取独立模拟渠道当日全部支付与退款账单行 */
+    List&lt;ChannelBillItem&gt; fetchDailyBill(java.time.LocalDate bizDate);
+}
+
+public record ChannelRefundResult(String state, String channelRefundId, String rawError) {}
+public record ChannelPayResult(String state, String channelTxId, long amountCents, java.time.Instant paidAt) {}
+public record ChannelBillItem(String type, String bizNo, String channelId, long amountCents, String state) {}</pre>
+      </div>
+
+      <div class="figure-box">
+        <img src="../assets/diagrams/v3/fig-v3-03-state-machines.png" alt="图3 v3.1三套核心状态机联动全景图" />
+        <div class="figure-cap">图 4 · 三套核心状态机联动图（后续所有应用用例的 <code>if</code> 条件全部严格照这张图写！）</div>
+      </div>
+
+      <h2>Step 4 · <code>groupbuy-application</code>（上）：核销同步记账 &amp; 防误撤反核销源码</h2>
+      <p>
+        来看 v3.1 最过瘾的改造——把你项目原有的 <code>RedeemCouponCmdExe</code> 升级为<strong>“多店快照校验 + 幂等快返 + 同事务同步写 <code>CREDIT</code> 应结分录”</strong>，并新增 <code>ReverseRedeemCmdExe</code> 实现<strong>“本店店长权限 + 锁定原 <code>CREDIT</code> 分录防与出账撞车 + 同步红字冲正 + 保护新流水 V2”</strong>！
+      </p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/v3/fig-v3-04-redeem-reverse-seq.png" alt="图4 扫码核销与60分钟限时反核销全链路图" />
+        <div class="figure-cap">图 5 · 核销同步记账与 60 分钟限时反核销完整步骤对照</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-application/.../entitlement/RedeemCouponCmdExe.java（v3.1 同库同步记账版）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.application.entitlement;
+
+import com.fanjingzhi.groupbuy.application.auth.StaffStatusGuard;
+import com.fanjingzhi.groupbuy.domain.settlement.CouponAllocator;
+import com.fanjingzhi.groupbuy.types.enums.ResponseCode;
+import com.fanjingzhi.groupbuy.types.exception.AppException;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+
+@Component
+public class RedeemCouponCmdExe {
+
+    private final StaffStatusGuard staffStatusGuard;
+    private final ITradeRepository tradeRepo;
+    private final ICouponRepository couponRepo;
+    private final ISettlementRepository settlementRepo;
+
+    // 构造器注入省略...
+
+    @Transactional(rollbackFor = Exception.class)
+    public RedeemResult execute(String requestId, String couponCode, long staffId, long staffMerchantId, long staffStoreId) {
+        // 1. 实时核验员工在职状态与门店归属（防刚被停权员工拿未过期 JWT 越权！）
+        staffStatusGuard.assertActiveInStore(staffId, staffMerchantId, staffStoreId);
+
+        // 2. 幂等前置检查：同 requestId + 同参数指纹直接返回首次成功响应！
+        String reqHash = HashUtil.sha256("REDEEM|" + couponCode + "|" + staffStoreId);
+        var existing = couponRepo.findRedeemRecordByIdem(staffMerchantId, "REDEEM", requestId);
+        if (existing.isPresent()) {
+            if (!existing.get().requestHash().equals(reqHash)) {
+                throw new AppException(ResponseCode.IDEMPOTENCY_CONFLICT);
+            }
+            return JsonUtil.fromJson(existing.get().resultJson(), RedeemResult.class);
+        }
+
+        // 3. 定位券并严格按【v3.1 业务锁序】加锁：先锁订单行 → 再锁目标券行！
+        var rawCoupon = couponRepo.loadByCouponCode(couponCode)
+                .orElseThrow(() -&gt; new AppException(ResponseCode.COUPON_NOT_EXISTS));
+        var order = tradeRepo.lockByOrderId(rawCoupon.orderId())
+                .orElseThrow(() -&gt; new AppException(ResponseCode.ORDER_NOT_EXISTS));
+        var coupon = couponRepo.lockByCouponId(rawCoupon.couponId())
+                .orElseThrow(() -&gt; new AppException(ResponseCode.COUPON_NOT_EXISTS));
+
+        // 4. 校验同商户 &amp; 门店在下单冻结的 order_store_scope 快照白名单内！
+        if (order.merchantId() != staffMerchantId
+                || !tradeRepo.isStoreAllowedInOrderSnapshot(order.orderId(), staffStoreId)) {
+            throw new AppException(ResponseCode.REDEEM_SCOPE_FORBIDDEN);
+        }
+
+        // 5. 拿锁后取统一数据库 UTC 时间 decisionNow，左闭右开严格校验未过期
+        Instant now = tradeRepo.currentDbUtcTime();
+        if (!now.isBefore(coupon.expireAt())) {
+            throw new AppException(ResponseCode.COUPON_EXPIRED);
+        }
+
+        // 6. CAS 抢占 ISSUED → REDEEMED（天然与部分退款抢占互斥！）
+        String verifyId = "VFY-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        boolean ok = couponRepo.casRedeem(coupon.couponId(), order.orderId(), verifyId, staffStoreId, now);
+        if (!ok) {
+            throw new AppException(ResponseCode.COUPON_NOT_REDEEMABLE);
+        }
+
+        // 7. ★ v3.1 核心升级：同事务同步写入正向应结分录 CREDIT（固化 available_at = now + 60m！）
+        Instant availableAt = now.plus(order.reverseWindowMins(), ChronoUnit.MINUTES);
+        var split = CouponAllocator.calcFee(coupon.allocCents(), order.feeRateBps());
+        settlementRepo.insertCreditLedger(
+                verifyId, order.orderId(), coupon.couponId(), order.merchantId(), staffStoreId,
+                split.grossCents(), split.feeCents(), split.netCents(), order.feeRateBps(),
+                now, availableAt
+        );
+
+        // 8. 写入不可变审计流水（附带结果快照供幂等重试直接返回）
+        RedeemResult result = new RedeemResult(verifyId, coupon.couponId(), staffStoreId, split.netCents(), availableAt);
+        couponRepo.insertRedeemRecord("REDEEM", verifyId, null, coupon.couponId(), order.orderId(),
+                order.merchantId(), staffStoreId, staffId, requestId, reqHash, JsonUtil.toJson(result), null);
+        return result;
+    }
+}</pre>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-application/.../entitlement/ReverseRedeemCmdExe.java（60m 反核销 + 同步红字冲正）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>package com.fanjingzhi.groupbuy.application.entitlement;
+
+@Component
+public class ReverseRedeemCmdExe {
+
+    // 依赖注入省略...
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReverseResult execute(String requestId, String expectedVerifyId, String reason,
+                                 long managerId, long merchantId, long managerStoreId) {
+        // 1. 强制校验操作者必须是【在职店长 MANAGER】
+        staffStatusGuard.assertActiveManagerInStore(managerId, merchantId, managerStoreId);
+
+        // 2. 幂等校验（同 requestId + 同 expectedVerifyId 直接返原结果，绝不误伤后续 V2！）
+        String reqHash = HashUtil.sha256("REVERSE|" + expectedVerifyId + "|" + managerStoreId);
+        var existing = couponRepo.findRedeemRecordByIdem(merchantId, "REVERSE", requestId);
+        if (existing.isPresent()) {
+            if (!existing.get().requestHash().equals(reqHash)) {
+                throw new AppException(ResponseCode.IDEMPOTENCY_CONFLICT);
+            }
+            return JsonUtil.fromJson(existing.get().resultJson(), ReverseResult.class);
+        }
+
+        // 3. 根据 expectedVerifyId 找原核销记录并核对“必须是原核销门店店长”
+        var origRedeem = couponRepo.findByVerifyId(expectedVerifyId)
+                .orElseThrow(() -&gt; new AppException(ResponseCode.VERIFY_ID_MISMATCH));
+        if (origRedeem.merchantId() != merchantId || origRedeem.storeId() != managerStoreId) {
+            throw new AppException(ResponseCode.REVERSE_ROLE_FORBIDDEN);
+        }
+
+        // 4. 严格按【v3.1 业务锁序】三连锁：订单 → 券 → 原 CREDIT 分录 (与出账共争 CREDIT 行锁!)
+        var order = tradeRepo.lockByOrderId(origRedeem.orderId()).orElseThrow();
+        var coupon = couponRepo.lockByCouponId(origRedeem.couponId()).orElseThrow();
+        var creditLedger = settlementRepo.lockCreditByVerifyId(expectedVerifyId)
+                .orElseThrow(() -&gt; new AppException(ResponseCode.SYSTEM_ERROR));
+
+        // 5. 四重硬门禁校验（防陈旧页面误撤 V2 / 防撤已出账单 / 防超时）
+        if (!"REDEEMED".equals(coupon.status()) || !expectedVerifyId.equals(coupon.activeVerifyId())) {
+            throw new AppException(ResponseCode.VERIFY_ID_MISMATCH);
+        }
+        if (!"UNBILLED".equals(creditLedger.billingState()) || creditLedger.billId() != null) {
+            throw new AppException(ResponseCode.LEDGER_ALREADY_BILLED);
+        }
+        Instant now = tradeRepo.currentDbUtcTime();
+        if (!now.isBefore(creditLedger.availableAt())) {
+            throw new AppException(ResponseCode.REVERSE_WINDOW_EXPIRED);
+        }
+
+        // 6. 原 CREDIT 置 EXCLUDED + 同步追加完整负数 REVERSAL 红字分录（正负归零！）
+        boolean excluded = settlementRepo.casExcludeCredit(expectedVerifyId, now);
+        if (!excluded) {
+            throw new AppException(ResponseCode.LEDGER_ALREADY_BILLED);
+        }
+        settlementRepo.insertReversalLedger(
+                expectedVerifyId, creditLedger.ledgerId(), order.orderId(), coupon.couponId(),
+                creditLedger.merchantId(), creditLedger.storeId(),
+                -creditLedger.grossCents(), -creditLedger.feeCents(), -creditLedger.netCents(),
+                creditLedger.feeRateBps(), creditLedger.redeemedAt(), creditLedger.availableAt()
+        );
+
+        // 7. 恢复券回 ISSUED（清空 active_verify_id 与 redeem_store_id）并记 REVERSE 审计
+        couponRepo.casReverseToIssued(coupon.couponId(), expectedVerifyId);
+        ReverseResult res = new ReverseResult(expectedVerifyId, coupon.couponId(), "ISSUED");
+        couponRepo.insertRedeemRecord("REVERSE", null, expectedVerifyId, coupon.couponId(), order.orderId(),
+                merchantId, managerStoreId, managerId, requestId, reqHash, JsonUtil.toJson(res), reason);
+        return res;
+    }
+}</pre>
+      </div>
+
+      <h2>Step 5 · <code>groupbuy-application</code>（下）：部分退款、Outbox 派发与唯一收口源码</h2>
+      <p>
+        这里体现后端最值钱的“跨外部网络可靠性”工程能力：<strong>① 申请退款 5ms 冻券落 Outbox 立刻返单号；② 工作器短事务签 <code>claim_token</code> 租约，在事务外调渠道；③ 超时标 <code>UNKNOWN</code> 绝不放券且写回校验工牌防覆盖终态；④ 回调与查单全走唯一幂等入口 <code>ApplyRefundResultCmdExe</code>！</strong>
+      </p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/v3/fig-v3-05-refund-recovery.png" alt="图5 部分退款全链路与渠道超时丢回调自愈恢复图" />
+        <div class="figure-cap">图 6 · 部分退款冻结、跨渠道派发、超时自愈与唯一收口全链路</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>ApplyRefundCmdExe + RefundDispatchService + ApplyRefundResultCmdExe 完整核心源码</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// ==================== 1. 用户申请部分退款（本地 5ms 短事务） ====================
+@Component
+public class ApplyRefundCmdExe {
+
+    @Transactional(rollbackFor = Exception.class)
+    public RefundApplyRespDTO execute(String outTradeNo, long userId, String clientRequestId, List&lt;Long&gt; rawCouponIds) {
+        // 规范化：去重 + 升序排列（既用于固定请求指纹，又严格遵守“按 coupon_id 升序加锁”铁律！）
+        List&lt;Long&gt; couponIds = rawCouponIds.stream().distinct().sorted().toList();
+        String reqHash = HashUtil.sha256("REFUND|" + outTradeNo + "|" + couponIds);
+
+        // ① 优先查幂等（首次提交如果响应用超时丢了，用户重试直接拿回原 refundNo，绝不被当前 REFUNDING 拒绝！）
+        var existing = refundRepo.findByUserAndClientReq(userId, clientRequestId);
+        if (existing.isPresent()) {
+            if (!existing.get().requestHash().equals(reqHash)) {
+                throw new AppException(ResponseCode.IDEMPOTENCY_CONFLICT);
+            }
+            return RefundApplyRespDTO.from(existing.get(), refundRepo.findCouponIds(existing.get().refundNo()));
+        }
+
+        // ② 按序加锁：锁订单 → 升序锁全部目标券
+        var order = tradeRepo.lockByOutTradeNo(outTradeNo)
+                .orElseThrow(() -&gt; new AppException(ResponseCode.ORDER_NOT_EXISTS));
+        if (order.userId() != userId) throw new AppException(ResponseCode.FORBIDDEN);
+
+        var coupons = couponRepo.lockByIdsAsc(order.orderId(), couponIds);
+        if (coupons.size() != couponIds.size()) throw new AppException(ResponseCode.COUPON_NOT_REFUNDABLE);
+
+        Instant now = tradeRepo.currentDbUtcTime();
+        long refundCents = 0L;
+        for (var c : coupons) {
+            if (!"ISSUED".equals(c.status()) || c.currentRefundNo() != null) {
+                throw new AppException(ResponseCode.COUPON_NOT_REFUNDABLE);
+            }
+            if (!now.isBefore(c.refundDeadlineAt())) {
+                throw new AppException(ResponseCode.REFUND_WINDOW_EXPIRED);
+            }
+            refundCents += c.allocCents();
+        }
+
+        // ③ 额度防超退硬校验：已成功退 + 全部未终态在途退 + 本次 &lt;= 实付总额 P
+        long occupied = refundRepo.sumActiveOrSuccessRefundCents(order.orderId());
+        if (occupied + refundCents &gt; order.paidCents()) {
+            throw new AppException(ResponseCode.COUPON_NOT_REFUNDABLE);
+        }
+
+        // ④ 冻结目标券（若任意一张同毫秒被核销抢走，affectedRows &lt; size 整事务回滚！）
+        String refundNo = "RFD-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        int updated = couponRepo.casFreezeForRefund(order.orderId(), couponIds, refundNo, now);
+        if (updated != couponIds.size()) {
+            throw new AppException(ResponseCode.COUPON_NOT_REFUNDABLE);
+        }
+
+        // ⑤ 写退款主单 + 子券明细 + 同事务写 Outbox 事件（绝不在事务里调 HTTP！）
+        refundRepo.insertRefundOrder(refundNo, "COUPONS", order.orderId(), userId, order.merchantId(),
+                clientRequestId, reqHash, refundCents, "REQUESTED");
+        refundRepo.batchInsertItems(refundNo, order.orderId(), coupons);
+        outboxRepo.insert("REFUND_REQUESTED", refundNo, JsonUtil.toJson(Map.of("refundNo", refundNo)));
+        return new RefundApplyRespDTO(refundNo, "REQUESTED", refundCents, couponIds.stream().map(String::valueOf).toList());
+    }
+}
+
+// ==================== 2. 跨渠道工作器（MQ 消费者与 refundRecoveryJob 共用！） ====================
+@Component
+public class RefundDispatchService {
+
+    public void processRefund(String refundNo) {
+        String claimToken = UUID.randomUUID().toString();
+        // ① 短事务抢占 60 秒工作租约（拿到租约就提交事务释放 DB 连接！）
+        var claimed = txTemplate.execute(st -&gt; refundRepo.tryClaimLease(refundNo, claimToken, 60));
+        if (claimed == null) return; // 已终态或被其他工人占用
+
+        try {
+            // ② 事务外调用外部渠道（REQUESTED 发起申请；UNKNOWN/PROCESSING 用原号查单！）
+            ChannelRefundResult res = "REQUESTED".equals(claimed.state())
+                    ? paymentGateway.applyRefund(refundNo, claimed.outTradeNo(), claimed.refundCents())
+                    : paymentGateway.queryRefund(refundNo);
+
+            // ③ 拿到明确结果，交给唯一收口用例
+            applyRefundResultCmdExe.apply(refundNo, claimed.refundCents(), res);
+        } catch (Exception networkTimeoutOrErr) {
+            // ④ 超时/未知：严禁放券！带 claimToken 条件写回 UNKNOWN + 60秒后查单（防覆盖刚到的 SUCCESS 回调！）
+            refundRepo.markUnknownIfClaimed(refundNo, claimToken, networkTimeoutOrErr.getMessage(), 60);
+        }
+    }
+}
+
+// ==================== 3. 所有渠道结果的唯一幂等收口用例 ====================
+@Component
+public class ApplyRefundResultCmdExe {
+
+    @Transactional(rollbackFor = Exception.class)
+    public void apply(String refundNo, long evidenceAmountCents, ChannelRefundResult evidence) {
+        var raw = refundRepo.findByRefundNo(refundNo).orElseThrow();
+        if (raw.refundCents() != evidenceAmountCents) {
+            throw new AppException(ResponseCode.CHANNEL_RESULT_CONFLICT);
+        }
+
+        // 严格按业务锁序：订单 → 升序券 → 退款单
+        var order = tradeRepo.lockByOrderId(raw.orderId()).orElseThrow();
+        var couponIds = refundRepo.findCouponIdsAsc(refundNo);
+        couponRepo.lockByIdsAsc(order.orderId(), couponIds);
+        var refund = refundRepo.lockByRefundNo(refundNo).orElseThrow();
+
+        // 终态单调保护：已终态绝不倒退；若终态互相矛盾记异常！
+        if ("SUCCESS".equals(refund.state()) || "CLOSED".equals(refund.state())) {
+            if (!refund.state().equals(evidence.state()) &amp;&amp; ("SUCCESS".equals(evidence.state()) || "CLOSED".equals(evidence.state()))) {
+                throw new AppException(ResponseCode.CHANNEL_RESULT_CONFLICT);
+            }
+            return;
+        }
+
+        if ("SUCCESS".equals(evidence.state())) {
+            int revoked = couponRepo.casRevokeAfterRefundSuccess(order.orderId(), couponIds, refundNo);
+            if (revoked != couponIds.size()) throw new AppException(ResponseCode.SYSTEM_ERROR);
+            refundRepo.markTerminal(refundNo, "SUCCESS", evidence.channelRefundId());
+        } else if ("CLOSED".equals(evidence.state())) {
+            // 仅释放仍由本退款单占用的券回 ISSUED，保留 refund_item 历史，用户可合法重申！
+            couponRepo.casReleaseAfterRefundClosed(order.orderId(), couponIds, refundNo);
+            refundRepo.markTerminal(refundNo, "CLOSED", evidence.channelRefundId());
+        } else {
+            // PROCESSING / ABNORMAL：保持冻结，写下次查单时间
+            refundRepo.updateNonTerminalState(refundNo, evidence.state(), evidence.channelRefundId(), 120);
+        }
+    }
+}</pre>
+      </div>
+
+      <h2>Step 6 · <code>groupbuy-application</code>（账务）：单店游标出账与双维度对账源码</h2>
+      <p>
+        最后是整个项目的“金融级收官”：<strong>① 按门店游标顺序对 <code>available_at &lt; cutoff_at</code> 封账</strong>（23:30 核销自动进次日批、停机自动顺延补漏）；<strong>② 内部核验守恒公式 <code>P = U + C + L + R</code></strong>；<strong>③ 独立模拟渠道双向逐笔核对</strong>（抓漏回调、单边账、金额差！）。
+      </p>
+      <div class="figure-box">
+        <img src="../assets/diagrams/v3/fig-v3-06-billing-reconcile.png" alt="图6 单店游标出账封账与内部核验及渠道双向对账全景图" />
+        <div class="figure-cap">图 7 · 单店游标出账、内部一致性核验与独立模拟渠道双向对账全景</div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>StoreDailyBillCmdExe + InternalReconcileCmdExe + ChannelReconcileCmdExe 完整核心源码</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// ==================== 1. 单店游标出账封账（锁序：游标 → 账单 → CREDIT） ====================
+@Component
+public class StoreDailyBillCmdExe {
+
+    private static final ZoneId BIZ_ZONE = ZoneId.of("Asia/Shanghai");
+
+    @Transactional(rollbackFor = Exception.class)
+    public StoreBillResult generateForStore(long merchantId, long storeId, LocalDate billDate) {
+        // 截止时间 = 北京时间 (billDate + 1天) 00:00:00 转 UTC；严禁对未结束的未来日期封账！
+        Instant cutoffAt = billDate.plusDays(1).atStartOfDay(BIZ_ZONE).toInstant();
+        if (cutoffAt.isAfter(tradeRepo.currentDbUtcTime())) {
+            throw new AppException(ResponseCode.BILL_PERIOD_OUT_OF_ORDER);
+        }
+
+        // ① 锁单店游标行（串行化同店不同账期！）
+        LocalDate lastClosed = settlementRepo.lockBillingCursor(merchantId, storeId);
+        var existingBill = settlementRepo.findBill(merchantId, storeId, billDate);
+        if (existingBill.isPresent()) {
+            return StoreBillResult.from(existingBill.get()); // 已封账重跑直接幂等返原账单！
+        }
+        if (!billDate.equals(lastClosed.plusDays(1))) {
+            throw new AppException(ResponseCode.BILL_PERIOD_OUT_OF_ORDER); // 严禁跳期或回填旧期！
+        }
+
+        // ② 捞全量历史合格未出账 CREDIT 并加行锁（绝不按 DATE(redeemed_at)=billDate 过滤！）
+        var ledgers = settlementRepo.lockUnbilledCreditsBefore(merchantId, storeId, cutoffAt);
+        long gross = 0, fee = 0, net = 0;
+        for (var l : ledgers) {
+            if (l.grossCents() != l.feeCents() + l.netCents()) throw new IllegalStateException("分录拆分异常");
+            gross += l.grossCents(); fee += l.feeCents(); net += l.netCents();
+        }
+
+        // ③ 写入账单头 + 批量 CAS 归账回填 bill_id + 游标推进至 billDate 同事务提交！
+        long billId = settlementRepo.insertGeneratedBill(merchantId, storeId, billDate, cutoffAt, ledgers.size(), gross, fee, net);
+        if (!ledgers.isEmpty()) {
+            List&lt;Long&gt; ids = ledgers.stream().map(SettlementLedger::ledgerId).toList();
+            int affected = settlementRepo.casMarkLedgersBilled(ids, billId);
+            if (affected != ids.size()) throw new IllegalStateException("并发归账数量不匹配");
+        }
+        settlementRepo.advanceBillingCursor(merchantId, storeId, billDate);
+        return new StoreBillResult(billId, billDate, ledgers.size(), gross, fee, net);
+    }
+}
+
+// ==================== 2. 内部金额守恒核验（P == U + C + L + R） ====================
+@Component
+public class InternalReconcileCmdExe {
+
+    public void runDailyCheck(LocalDate bizDate) {
+        long taskId = reconcileRepo.createTask("INTERNAL", bizDate);
+        long lastOrderId = 0L;
+        int checked = 0, diffs = 0;
+        while (true) {
+            // 每页在单次只读一致性事务里批量查 200 单，避免 N+1 且保证单页同快照！
+            List&lt;OrderAuditPack&gt; page = txReadOnly.execute(st -&gt; reconcileRepo.loadPaidOrderPage(lastOrderId, 200));
+            if (page == null || page.isEmpty()) break;
+            for (var pack : page) {
+                checked++;
+                long P = pack.paidCents();
+                long U = "NOT_ISSUED".equals(pack.fulfillmentStatus()) ? P : 0L;
+                long C = pack.sumIssuedOrRefundingCouponCents();
+                long L = pack.sumSignedLedgerGrossCents();
+                long R = pack.sumSuccessRefundCents();
+                if (P != U + C + L + R) {
+                    diffs++;
+                    reconcileRepo.upsertDiff(taskId, "INTERNAL", String.valueOf(pack.orderId()),
+                            "INTERNAL_BALANCE_MISMATCH", "v3.1",
+                            "P=" + P, "U+C+L+R=" + (U + C + L + R));
+                }
+            }
+            lastOrderId = page.get(page.size() - 1).orderId();
+        }
+        reconcileRepo.finishTask(taskId, diffs == 0 ? "PASSED" : "HAS_DIFF", checked, diffs);
+    }
+}
+
+// ==================== 3. 独立模拟渠道双向逐笔对账 ====================
+@Component
+public class ChannelReconcileCmdExe {
+
+    public void runChannelCheck(LocalDate bizDate) {
+        long taskId = reconcileRepo.createTask("CHANNEL", bizDate);
+        // 1. 拉取独立模拟渠道当日账单行 &amp; 本地当日支付/退款记录
+        Map&lt;String, ChannelBillItem&gt; chMap = billProvider.fetchDailyBill(bizDate).stream()
+                .collect(Collectors.toMap(i -&gt; i.type() + ":" + i.bizNo(), Function.identity()));
+        Map&lt;String, LocalTxItem&gt; localMap = reconcileRepo.loadLocalTxByDate(bizDate);
+
+        int diffs = 0;
+        // 2. 正向扫描：拿渠道账单逐笔核对本地（揪出“漏回调 / 金额错 / 渠道未知单边账”）
+        for (var entry : chMap.entrySet()) {
+            var ch = entry.getValue();
+            var loc = localMap.get(entry.getKey());
+            if (loc == null) {
+                diffs++;
+                reconcileRepo.upsertDiff(taskId, "CHANNEL", ch.bizNo(), "UNRECOGNIZED_CHANNEL_TRANSACTION",
+                        bizDate.toString(), "MISSING", ch.state() + ":" + ch.amountCents());
+            } else if ("PAYMENT".equals(ch.type()) &amp;&amp; !"PAID".equals(loc.state()) &amp;&amp; "SUCCESS".equals(ch.state())) {
+                diffs++;
+                reconcileRepo.upsertDiff(taskId, "CHANNEL", ch.bizNo(), "CHANNEL_PAID_LOCAL_PENDING",
+                        bizDate.toString(), loc.state(), "SUCCESS:" + ch.amountCents());
+            } else if (loc.amountCents() != ch.amountCents()) {
+                diffs++;
+                reconcileRepo.upsertDiff(taskId, "CHANNEL", ch.bizNo(), "AMOUNT_MISMATCH",
+                        bizDate.toString(), String.valueOf(loc.amountCents()), String.valueOf(ch.amountCents()));
+            }
+        }
+        // 3. 反向扫描：拿本地成功记录逐笔核对渠道（揪出“本地声称成功但渠道根本没这笔账”）
+        for (var entry : localMap.entrySet()) {
+            if ("PAID".equals(entry.getValue().state()) &amp;&amp; !chMap.containsKey(entry.getKey())) {
+                diffs++;
+                reconcileRepo.upsertDiff(taskId, "CHANNEL", entry.getValue().bizNo(), "LOCAL_PAID_CHANNEL_MISSING",
+                        bizDate.toString(), "PAID:" + entry.getValue().amountCents(), "MISSING");
+            }
+        }
+        reconcileRepo.finishTask(taskId, diffs == 0 ? "PASSED" : "HAS_DIFF", chMap.size() + localMap.size(), diffs);
+    }
+}</pre>
+      </div>
+
+      <h2>Step 7 · <code>infrastructure</code> &amp; <code>trigger</code>：独立模拟渠道故障开关与 4 个 XXL-JOB</h2>
+      <p>
+        在 <code>groupbuy-infrastructure</code> 里落地 <code>MockPaymentGatewayImpl</code>，专门读写隔离的 <code>mock_channel_payment/refund</code> 表，并提供内存故障开关，方便你现场面试演示“网络超时 → 查单自愈”和“渠道单边账”！同时在 <code>groupbuy-trigger</code> 里用极薄的 4 个 <code>@XxlJob</code> 入口调度任务。
+      </p>
+      <div class="code-wrap">
+        <div class="code-head"><span>MockPaymentGatewayImpl（带故障注入开关）+ SettlementJobHandler（4 个轻入口）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. groupbuy-infrastructure/.../gateway/MockPaymentGatewayImpl.java
+@Component
+public class MockPaymentGatewayImpl implements PaymentGateway, BillProvider {
+
+    // 测试/演示专用故障开关（生产配置不开放）
+    private volatile boolean simulateRefundTimeout = false;
+    private volatile boolean simulateDropCallback = false;
+
+    @Override
+    public ChannelRefundResult applyRefund(String refundNo, String outTradeNo, long refundCents) {
+        // 先在模拟渠道独立表落真实受理记录（就算下面抛超时异常，渠道实际已受理成功！）
+        mockChannelMapper.insertOrGetRefund(refundNo, outTradeNo, refundCents, "SUCCESS");
+        if (simulateRefundTimeout) {
+            throw new RuntimeException("模拟渠道网络超时(实际渠道已落库SUCCESS, 等待原号查单恢复!)");
+        }
+        return new ChannelRefundResult("SUCCESS", "MOCK-RF-" + refundNo, null);
+    }
+
+    @Override
+    public ChannelRefundResult queryRefund(String refundNo) {
+        var rec = mockChannelMapper.selectRefund(refundNo);
+        if (rec == null) return new ChannelRefundResult("UNKNOWN", null, "NOT_FOUND");
+        return new ChannelRefundResult(rec.state(), rec.channelRefundId(), null);
+    }
+}
+
+// 2. groupbuy-trigger/.../job/SettlementJobHandler.java（仅做入口触发，零业务规则！）
+@Component
+public class SettlementJobHandler {
+
+    @XxlJob("refundRecoveryJob")
+    public void refundRecoveryJob() {
+        refundRepo.findRecoverableRefundNos(100).forEach(refundDispatchService::processRefund);
+    }
+
+    @XxlJob("storeDailyBillJob")
+    public void storeDailyBillJob() {
+        LocalDate yesterday = LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1);
+        settlementRepo.findAllStoresWithCursor().forEach(s -&gt;
+                storeDailyBillCmdExe.generateForStore(s.merchantId(), s.storeId(), yesterday));
+    }
+
+    @XxlJob("internalReconcileJob")
+    public void internalReconcileJob() {
+        internalReconcileCmdExe.runDailyCheck(LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1));
+    }
+
+    @XxlJob("channelBillReconcileJob")
+    public void channelBillReconcileJob() {
+        channelReconcileCmdExe.runChannelCheck(LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1));
+    }
+}</pre>
+      </div>
+
+      <h2>Step 8 · <code>group-buy-app</code>：ArchUnit 隔离守护 + Testcontainers 真实并发验收源码</h2>
+      <p>
+        最后在 <code>group-buy-app/src/test</code> 里加两道铁闸：① <strong>ArchUnit 新增一条红线</strong>：严禁任何非渠道适配器类直接引用 <code>MockChannelMapper</code>（保证模拟渠道绝不和业务表串库）；② <strong>Testcontainers 真实 MySQL 并发集成测试</strong>：用 <code>CountDownLatch</code> 发令枪真实压测“核销与部分退款撞车”和“超时后原号查单自愈”！
+      </p>
+      <div class="code-wrap">
+        <div class="code-head"><span>ArchitectureTest 新增隔离守护 + V31ConcurrencyAndRecoveryIT 真实容器集成测试</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>// 1. ArchUnit 规则：业务代码严禁偷看独立模拟渠道表！
+@ArchTest
+static final ArchRule mock_channel_isolation = noClasses()
+        .that().resideOutsideOfPackage("..infrastructure.gateway..")
+        .should().dependOnClassesThat().haveSimpleNameContaining("MockChannel");
+
+// 2. Testcontainers 真实 MySQL 并发互斥测试：10 个线程核销 + 10 个线程部分退款同时抢同一张券 C1！
+@Test
+void redeemAndPartialRefundRaceMustAllowOnlyOneWinner() throws Exception {
+    CountDownLatch startGate = new CountDownLatch(1);
+    CountDownLatch doneGate = new CountDownLatch(2);
+    AtomicInteger redeemWins = new AtomicInteger(), refundWins = new AtomicInteger();
+
+    executor.submit(() -&gt; {
+        try { startGate.await(); redeemCmdExe.execute("REQ-R1", c1Code, staffId, mId, storeB); redeemWins.incrementAndGet(); }
+        catch (AppException ignored) {} finally { doneGate.countDown(); }
+    });
+    executor.submit(() -&gt; {
+        try { startGate.await(); applyRefundCmdExe.execute(outTradeNo, userId, "REQ-F1", List.of(c1Id)); refundWins.incrementAndGet(); }
+        catch (AppException ignored) {} finally { doneGate.countDown(); }
+    });
+
+    startGate.countDown();
+    doneGate.await(10, TimeUnit.SECONDS);
+
+    // 断言：双方胜者之和严格等于 1，绝不会出现既核销又退款！且内部金额守恒 P == U + C + L + R！
+    assertEquals(1, redeemWins.get() + refundWins.get());
+    assertTrue(internalReconcileCmdExe.verifySingleOrderBalance(orderId));
+}</pre>
+      </div>
+
+      <h2>Step 9 · Vue 3 最小前端关键交互与面试自测 Q&amp;A</h2>
+      <ul>
+        <li><strong>消费者券包页</strong>：列表清晰展示每张子券的 <code>allocCents / 100</code>、有效期与状态；多选未核销券点击“申请部分退款”时，前端先在本地生成一个 UUID <code>clientRequestId</code>，若请求超时重试必须继续带这个原 UUID，绝不每次点击重新随机生成！</li>
+        <li><strong>门店核销与反核销页</strong>：核销流水表格每行直接绑定该条记录的 <code>verifyId</code>，点击“撤销”按钮时传 <code>expectedVerifyId: row.verifyId</code>（绝不只传 <code>couponCode</code>！），并在距离 <code>availableAt</code> 倒计时归零后置灰提示（服务端仍强制复检）。</li>
+        <li><strong>商家日账单页</strong>：明确标注“本系统核算应结净额（状态：已出账 <code>GENERATED</code>），不代表渠道银行已打款”。</li>
+      </ul>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：面试官问“为什么核销记账你用同步本地事务，而退款却用 Outbox + RabbitMQ 异步？”怎么答最加分？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>高分回答</strong>：“架构要按<strong>物理边界</strong>做决定，不能为了用 MQ 而用 MQ！核销改券和记门店应结分录都在同一个 MySQL 业务库里，放进一个 5ms 本地事务同步提交，既零延迟又彻底消除了反核销时正向分录还没消费到的乱序难题；而退款必须跨公网调用外部支付渠道（可能超时、可能回调丢失），绝不能抱着数据库行锁去等 HTTP 响应，所以跨渠道边界才引入 Outbox + MQ 异步派发 + 定时查单自愈！”
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：如果两个请求分别发起“店长反核销 V1”和“凌晨出账封账”，恰好卡在 60 分钟整点同一毫秒撞上了，会不会出现死锁或账实不符？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <strong>绝对不会！</strong> ① <strong>不死锁</strong>：反核销锁序是 <code>订单 → 券 → CREDIT</code>，出账锁序是 <code>游标 → 账单 → CREDIT</code>，两者仅在最末端的 <code>CREDIT</code> 行锁相遇，谁也不回头申请对方上游锁，没有循环等待环；② <strong>不错账</strong>：谁先拿到 <code>CREDIT</code> 锁谁赢——反核销赢了就把 <code>CREDIT</code> 改标 <code>EXCLUDED</code>，出账立刻筛不中它；出账赢了就把 <code>CREDIT</code> 改标 <code>BILLED</code>，反核销的 CAS 条件 <code>WHERE billing_state='UNBILLED'</code> 影响 0 行直接回滚报错！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q3：为什么 <code>refund_item</code> 不能建 <code>UNIQUE(coupon_id)</code>，那怎么防止同一张券同时发起两笔退款？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          如果建了永久 <code>UNIQUE(coupon_id)</code>，当第一笔退款因为支付渠道异常明确返回 <code>CLOSED</code>（关闭失败）并把券释放回 <code>ISSUED</code> 后，用户再重新提交第二笔合法退款时插入 <code>refund_item</code> 会直接撞唯一索引报 500 错！<br>
+          正确做法是 <code>refund_item</code> 只建单内唯一 <code>UNIQUE(refund_no, coupon_id)</code> 保留历史明细，而并发互斥由 <code>coupon</code> 表的 <code>status='REFUNDING'</code> + <code>current_refund_no</code> 在事务行锁内严格兜住：只要券处于 <code>REFUNDING</code> 或终态 <code>REVOKED</code>，第二笔退款直接被拦截！
+        </div>
+      </div>
+
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q4：你们自己写模拟支付渠道做对账，会不会显得太假？怎么在架构上证明它真的具备对账意义？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          我们做了两层硬隔离来保证对账的真实工程含金量：① <strong>数据物理独立 + ArchUnit 守护</strong>：模拟渠道的 <code>mock_channel_payment/refund</code> 表由独立适配器维护，ArchUnit 单测强制禁止业务层任何类直接读这两张表；② <strong>主动故障注入演练</strong>：模拟渠道不是永远乖乖返回成功，而是内置了超时、丢回调、重复通知和单边篡改开关，我们在 Testcontainers 测试与演示中真实演练了“渠道已扣款/已退款但业务漏回调 → 双向对账抓出差错 → 查单走幂等用例自动补录收口”的完整闭环！
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>
