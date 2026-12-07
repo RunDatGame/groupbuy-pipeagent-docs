@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>00c · Java Web 基础、HTTP 与 RESTful 后端入口 | 个人全栈学习博客</title>
+  <title>00c · Java Web、Spring MVC 与前后端安全全解 | 个人全栈学习博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,55 +17,67 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill">阶段二 · Java 后端入口</span>
-          <span class="pill green">HTTP/HTTPS / TCP / Tomcat MVC</span>
-          <span class="pill amber">RESTful / 统一响应 / CORS 跨域</span>
+          <span class="pill">阶段二 · Web 与 MVC 核心（扩充版）</span>
+          <span class="pill green">Spring MVC 9 步链路 / Filter vs Interceptor</span>
+          <span class="pill rose">Cookie/Session/JWT &amp; XSS/CSRF 防御</span>
         </div>
-        <h1>00c · Java Web 基础、HTTP 协议与后端请求处理全链路</h1>
+        <h1>00c · Java Web、Spring MVC 运行机理与前后端安全攻防全解</h1>
         <p class="lead">
-          前端 Vue 页面点一下“立即下单”或“退款”，这串数据是怎么穿过网络飞到 Java Controller 方法里的？状态码 200/401/403/500 代表什么？为什么本地开发会碰到“跨域报错”？一章理清后端入门核心脉络。
+          把前端发来的每一个 HTTP 请求从“进 Tomcat 大门”到“吐回 JSON”的完整底层链路剥开来看：<code>DispatcherServlet</code> 内部到底分几步调度？<code>Filter</code>、<code>Interceptor</code> 和 <code>AOP</code> 谁先执行谁后执行？<code>Cookie / Session / JWT</code> 怎么选？前端 JS 收不到精度超过 16 位的 <code>Long</code> 主键、或者遭遇 <code>XSS / CSRF / 越权</code> 怎么堵住？一章全学透。
         </p>
       </div>
 
-      <h2>一、HTTP 请求从浏览器到 Java Controller 的完整旅程</h2>
+      <h2>一、Spring MVC 处理一个 HTTP 请求的完整 9 步链路</h2>
+      <p>在 Spring Boot Web 里，所有动态 HTTP 请求最先汇总到核心总控路由器——<strong><code>DispatcherServlet</code>（前端控制器）</strong>，内部按下面顺序流转：</p>
       <ol>
-        <li><strong>DNS 解析 &amp; TCP 三次握手</strong>：浏览器把域名（如 <code>rundatgame.github.io</code>）翻译成服务器 IP，然后和服务器之间发三次确认包（<code>SYN → SYN+ACK → ACK</code>）建立可靠通道；如果是 <code>HTTPS</code>，还会多一步 TLS 加密协商把传输内容锁起来防窃听。</li>
-        <li><strong>到达嵌入式 Tomcat（Servlet 容器）</strong>：Spring Boot 默认内置了 Tomcat 服务器监听端口（比如我们项目 <code>8092</code>）。Tomcat 收到原始 HTTP 报文文本后，按约定交给 Spring MVC 的总调度器——<strong><code>DispatcherServlet</code></strong>。</li>
-        <li><strong>Spring MVC 请求分发（记住这几站！）</strong>：
-          <code>Filter 过滤器（如 JwtAuthFilter 解析登录身份）</code> → <code>HandlerMapping 找路由映射（根据 @RequestMapping 匹配到具体 Controller 方法）</code> → <code>参数解析与反序列化（Jackson 把请求 JSON 变成 Java DTO，并用 @Valid 做字段非空校验）</code> → <strong>执行你的 Controller 方法</strong> → <code>把返回的 Response&lt;T&gt; 序列化成 JSON 写回浏览器</code>。</li>
+        <li>请求先经过最外层的 Servlet <strong><code>Filter</code> 过滤器链</strong>（如 Spring Security 链里的 <code>JwtAuthFilter</code> 验签放行）；</li>
+        <li>进入 <code>DispatcherServlet</code>，向 <strong><code>HandlerMapping</code></strong> 查询这个 URL+Method（如 <code>POST /api/v1/trade/refund</code>）对应哪个 Controller 类里的哪个方法（返回 HandlerExecutionChain，附带拦截器链）；</li>
+        <li>交给对应的 <strong><code>HandlerAdapter</code></strong> 适配器（因为 Controller 写法多样，用适配器统一调度）；</li>
+        <li>执行所有 Spring MVC <strong><code>HandlerInterceptor.preHandle()</code></strong> 前置拦截；</li>
+        <li><strong>参数绑定与反序列化</strong>：借助 <strong><code>HttpMessageConverter</code>（默认 Jackson）</strong> 把请求的 JSON 字符串反序列化为 Java DTO（如 <code>ApplyRefundReqDTO</code>），并触发 JSR-303 校验（<code>@Valid</code> / <code>@NotBlank</code>，缺字段直接抛 <code>MethodArgumentNotValidException</code>）；</li>
+        <li>正式调用你的 <strong>Controller 方法</strong>（若方法或下游有 <code>@Transactional / @SentinelResource</code> 则进 AOP 代理）；</li>
+        <li><code>HandlerInterceptor.postHandle()</code> 后置处理；</li>
+        <li>由于使用 <code>@RestController</code>（自带 <code>@ResponseBody</code>），跳过老式 JSP <code>ViewResolver</code>，再次通过 Jackson <code>HttpMessageConverter</code> 把返回的 <code>Response&lt;T&gt;</code> 序列化成 JSON 报文；</li>
+        <li>执行 <code>HandlerInterceptor.afterCompletion()</code>，最后逆序退出 Filter 链返回浏览器！（如果中间任何一步抛异常，统一被 <strong><code>@RestControllerAdvice</code> 全局异常处理器</strong>接住转成友好错误码 JSON）。</li>
       </ol>
 
-      <h2>二、读懂 HTTP 报文：方法、常见状态码与 Header</h2>
+      <h2>二、面试高频区分：<code>Filter</code> vs <code>Interceptor</code> vs <code>AOP</code> 执行顺序</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>HTTP 要素</th><th>常见值</th><th>在项目里的真实含义</th></tr></thead>
+          <thead><tr><th>拦截机制</th><th>归属规范</th><th>拦截范围与拿到信息</th><th>套娃执行顺序（由外到内）</th></tr></thead>
           <tbody>
-            <tr><td><strong>常用方法</strong></td><td><code>GET / POST / PUT / DELETE</code></td><td><code>GET</code> 只查不改且参数放 URL（如查订单列表）；<code>POST</code> 提交业务动作或JSON载荷（如锁单、核销、反核销）；<code>PUT/PATCH</code> 修改；<code>DELETE</code> 删除</td></tr>
-            <tr><td><strong>Header 请求头</strong></td><td><code>Authorization</code> / <code>Content-Type</code></td><td><code>Authorization: Bearer &lt;JWT&gt;</code> 带身份令牌；<code>Content-Type: application/json</code> 告诉后端我发的是 JSON 数据</td></tr>
-            <tr><td><strong>状态码 2xx</strong></td><td><code>200 OK</code></td><td>网络通道与框架成功处理（⚠️ 注意：我们业务错误如“余额/库存不足”常返回 HTTP 200 + 业务 JSON <code>code: "2007"</code>）</td></tr>
-            <tr><td><strong>状态码 4xx<br>(客户端错)</strong></td><td><code>400 / 401 / 403 / 404</code></td><td><code>400</code> 参数缺字段/格式错；<code>401</code> <strong>没登录或令牌过期</strong>；<code>403</code> <strong>登录了但权限不够</strong>（比如顾客去调店长接口）；<code>404</code> URL 路径写错找不到</td></tr>
-            <tr><td><strong>状态码 5xx<br>(服务端炸了)</strong></td><td><code>500 / 502 / 504</code></td><td><code>500</code> Java 抛出了没接住的空指针或 SQL 异常；<code>502</code> Nginx 连不上后面的 Java 进程；<code>504</code> Java 跑太久网关等超时了</td></tr>
+            <tr><td><strong>Filter（过滤器）</strong></td><td>Servlet 容器规范（Tomcat）</td><td>拦截一切请求（含静态页面），拿原始 <code>ServletRequest/Response</code></td><td><strong>最外层（第 1 进、最后出）</strong>；适合跨域、字符编码、<strong>Spring Security 认证链</strong></td></tr>
+            <tr><td><strong>Interceptor（拦截器）</strong></td><td>Spring MVC 框架</td><td>只拦进 DispatcherServlet 的请求，能拿到具体要执行的 <code>HandlerMethod</code>（哪家 Controller 方法）</td><td><strong>中间层（第 2 进）</strong>；适合登录上下文日志、接口耗时统计</td></tr>
+            <tr><td><strong>AOP 切面</strong></td><td>Spring Core / AspectJ</td><td>精细到任意 Service/Application 方法级别，能拿到精确的<strong>Java 方法入参对象与返回值</strong></td><td><strong>最内层（紧贴方法执行）</strong>；适合事务 <code>@Transactional</code>、限流 <code>@SentinelResource</code>、操作审计</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2>三、后端统一封装规范：为什么不直接返回 List 或把异常甩给前端？</h2>
+      <h2>三、会话认证演进：Cookie → Session → Token / JWT（优缺点对比）</h2>
       <ul>
-        <li><strong>统一返回壳子 <code>Response&lt;T&gt;</code></strong>：不论成功还是失败，后端一律返回统一格式 <code>{"code": "0000", "info": "成功", "data": ...}</code>。前端 Axios 拦截器只需要写一份判断逻辑（<code>if (res.code !== '0000') 弹提示</code>），不用每个页面猜格式！</li>
-        <li><strong>分段式错误码 <code>ResponseCode</code></strong>：<code>1xxx</code> 参数问题、<code>2xxx</code> 活动规则、<code>3xxx</code> 交易订单、<code>4xxx</code> 券核销、<code>5xxx</code> 鉴权、<code>9xxx</code> 系统异常——一看错误码第一位就知道属于哪个模块。</li>
-        <li><strong>全局异常处理器（<code>@RestControllerAdvice</code>）</strong>：在业务代码里安心 <code>throw new AppException(ResponseCode.COUPON_EXPIRED)</code>，全局处理器统一接住转成友好 JSON（绝不把满屏数据库报错和表名暴露给用户造成安全泄露）。</li>
+        <li><strong>Cookie（客户端小纸条）</strong>：浏览器本地存键值对，以后每次向同域名发请求都会<strong>自动带上它</strong>（受大小 4KB 限制且易被偷读）。</li>
+        <li><strong>Session（服务端记账本）</strong>：用户登录后服务端在内存/Redis 记一份档案，只把编号 <code>JSESSIONID</code> 塞进 Cookie 给前端。<strong>痛点</strong>：单机部署没问题，扩展成 5 台集群时，第 1 台登录第 2 台不认识！必须引入 <strong>Redis 集中共享 Session</strong>；且移动 App/小程序对 Cookie 支持不如 Header 方便。</li>
+        <li><strong>JWT（JSON Web Token 无状态令牌 — 本项目使用）</strong>：服务端用私钥把 <code>userId + role + storeId + 过期时间</code> 签发成一个不可伪造的字符串 <code>Header.Payload.Signature</code> 发给前端存起来；每次请求放进 <code>Authorization: Bearer &lt;token&gt;</code>。<strong>优点</strong>：完全无状态、天然跨端跨域扩展集群；<strong>缺点与坑</strong>：① Payload 默认只是 Base64 编码不是加密，<strong>绝不能往 JWT 里放密码或手机号等隐私！</strong> ② 一旦签发在过期前无法撤回——所以高敏接口（如店员被停用、店长改权）必须在 <code>StaffStatusGuard</code> 查库/Redis 复核实时状态！</li>
       </ul>
 
-      <h2>四、本地联调高频问题：什么叫 CORS 跨域？</h2>
-      <p>浏览器有个安全防线叫<strong>同源策略</strong>：协议 + 域名 + 端口只要有一个不同，就算“跨域”。</p>
-      <p>你本地开发时，Vue 前端跑在 <code>http://localhost:5173</code>，Java 后端跑在 <code>http://localhost:8092</code>——端口不一样，浏览器默认禁止前端 JS 直接调 <code>8092</code>！</p>
-      <p><strong>两种常见解决方式</strong>：① 开发期利用 Vite <code>proxy</code>（前端同源请求 <code>/api</code>，由 Vite 服务器在背后转发给 <code>8092</code>，浏览器看不出来跨域）；② 生产或直连时后端 Spring Security 配置 CORS 允许白名单来源，或者上 <strong>Nginx 统一把前后端挂在同一域名端口下</strong>（彻底无跨域）。</p>
+      <h2>四、Web 安全必考攻防：XSS、CSRF、SQL 注入与前端 JSON 精度陷阱</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>安全 / 联调问题</th><th>攻击或报错原理</th><th>生产标准防线</th></tr></thead>
+          <tbody>
+            <tr><td><strong>XSS（跨站脚本攻击）</strong></td><td>用户在商品评价或活动名里填 <code>&lt;script&gt;偷Cookie&lt;/script&gt;</code>，别人打开页面浏览器直接把脚本执行了</td><td>输出 HTML 转义（Vue/React 默认插值自动转义，严禁乱用 <code>v-html</code>）、敏感 Cookie 设 <code>HttpOnly</code></td></tr>
+            <tr><td><strong>CSRF（跨站请求伪造）</strong></td><td>你刚登录完银行网页 Cookie 还没失效，不小心点进钓鱼网站，钓鱼页偷偷向银行发转账请求并被浏览器<strong>自动带上了 Cookie</strong>！</td><td>① 用 Header 带 <strong>JWT</strong>（浏览器不会跨站自动塞进 Authorization Header，天然抗 CSRF！）；② 传统 Cookie 站靠校验 <code>SameSite=Lax/Strict</code> 或 CSRF Token</td></tr>
+            <tr><td><strong>重放攻击（Replay）</strong></td><td>黑客抓包截获你一次“发奖励/下单”请求原封不动重发 100 次</td><td>请求头/体带唯一防重键 <code>requestKey / cancelToken</code> + <code>timestamp</code> 时间窗口校验 + 数据库唯一约束拦截</td></tr>
+            <tr><td><strong>JS 解析 Long 精度丢失</strong></td><td>JavaScript 的 <code>Number</code> 最大安全整数只有 <code>2^53 - 1</code>（约 16 位），雪花算法生成的 <strong>19 位订单 ID</strong> 传到前端末尾 3 位全变成 <code>000</code>！</td><td>把长整型分布式 ID（如 <code>orderNo</code>、<code>refundNo</code>）在 DTO 里直接定义成 <strong><code>String</code></strong>，或配置 Jackson 对 Long 序列化转 String</td></tr>
+          </tbody>
+        </table>
+      </div>
 
       <h2>五、自测思考</h2>
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：Filter（过滤器）和 Interceptor（拦截器）有什么区别？<code>JwtAuthFilter</code> 为什么写在 Filter 层？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：什么是 <code>@RestControllerAdvice</code>？为什么建议捕获异常后不要直接把 <code>e.getMessage()</code> 原样吐给前端？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          <code>Filter</code> 属于 Servlet 容器规范（请求进门最外层，甚至在 Spring MVC 和 Spring Security 之前/之中）；<code>Interceptor</code> 属于 Spring MVC 框架（在 DispatcherServlet 分发给 Controller 前后）。因为 Spring Security 的整条鉴权认证链是由一系列 Servlet Filter 构成的，所以解析 Token 并放入 <code>SecurityContextHolder</code> 的 <code>JwtAuthFilter</code> 必须注册在 Spring Security Filter 链里面，这样后面的 URL 权限校验才能读到身份！
+          <code>@RestControllerAdvice</code> 本质是对所有 Controller 加了一层异常拦截切面。自定义业务异常（<code>AppException</code>）可以清晰吐出定义好的提示文案（如 <code>"该券不属于当前门店"</code>）；但如果是未知的 SQL 报错（<code>SQLException</code>）直接把 <code>e.getMessage()</code> 返回前端，会把你的数据库表名、字段名甚至 SQL 语法全部暴露给攻击者！所以系统异常必须记录完整堆栈到后台日志供排查，而对前端统一脱敏返回 <code>9001 系统异常，请稍后再试</code>。
         </div>
       </div>
 

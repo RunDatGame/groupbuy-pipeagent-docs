@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>00d · Java 后端持久层：JDBC、MyBatis-Plus 与 DTO 分层 | 个人全栈学习博客</title>
+  <title>00d · JDBC、MyBatis-Plus 底层架构与实战避坑 | 个人全栈学习博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,60 +17,65 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill">阶段二 · 后端持久层</span>
-          <span class="pill green">JDBC / HikariCP / MyBatis-Plus</span>
-          <span class="pill amber">防 SQL 注入 &amp; PO/Entity/DTO 分离</span>
+          <span class="pill">阶段二 · 持久层深化（源码机制版）</span>
+          <span class="pill green">HikariCP / #{} vs ${} / 动态 SQL</span>
+          <span class="pill amber">一二级缓存坑 / 插件拦截器 / PO·Entity·DTO</span>
         </div>
-        <h1>00d · 从 JDBC 到 MyBatis-Plus：Java 后端是如何高效且安全地操作数据库的？</h1>
+        <h1>00d · 从 JDBC 连接池到 MyBatis-Plus 底层原理：SQL 注入防护与持久层架构</h1>
         <p class="lead">
-          你两个项目分别用了 <strong>MyBatis + MyBatis-Plus 3.5</strong>（团购平台）和 <strong>Spring JdbcTemplate</strong>（PipeScope）。这一章把连接池、防 SQL 注入铁律、MyBatis-Plus 写法以及为什么一个订单要拆成 <code>TradeOrderPO / TradeOrder / RespDTO</code> 三个类彻底讲透。
+          你为什么不需要手写 <code>Connection / PreparedStatement / ResultSet.getString()</code>？MyBatis 执行一条 Mapper 接口方法背后靠哪四大核心对象协同？为什么线上禁止用一级/二级缓存？以及 MyBatis-Plus 的分页插件、乐观锁 <code>@Version</code> 和三层对象转换到底怎么做？
         </p>
       </div>
 
-      <h2>一、为什么不每次查库都新建连接？—— HikariCP 连接池</h2>
-      <p>每次连 MySQL 都要经历 TCP 握手 + 账号密码认证 + 分配内存，光建连接就要几十毫秒，用完关掉极浪费。<strong>连接池（Spring Boot 默认最强王者 <code>HikariCP</code>）</strong> 在项目启动时就预先跟数据库建好一排长连接（比如最小空闲 10 个）放池子里，请求来了借走用完立刻归还，彻底消灭建连耗时！</p>
+      <h2>一、HikariCP 连接池原理与为什么它是 Spring Boot 默认首选？</h2>
+      <p>没有连接池时每次 SQL 查询都要“TCP 三次握手 → MySQL 鉴权 → 建好跑完关掉”，极其昂贵。<strong>HikariCP（光速连接池）</strong>在启动时先建好固定池子（如 <code>minimum-idle=5, maximum-pool-size=20</code>），性能碾压老牌 Druid/C3P0 的原因包括：① 用字节码增强减少代理开销；② 自创无锁并发集合 <code>ConcurrentBag</code>（优先借回线程上次用过的连接减少竞争）；③ 优化 FastList 代替 ArrayList 省去越界检查与逆序扫描。<strong>调优误区</strong>：连接池不是越大越好！数据库只有 4~8 个 CPU 核，开 200 个连接只会让 MySQL 上下文切到死，通常核心库连接池设 <code>CPU 核数 × 2 + 磁盘数</code>（约 10~30）反而吞吐最高！</p>
 
-      <h2>二、MyBatis 最重要的安全铁律：<code>#{}</code> vs <code>${}</code></h2>
-      <div class="compare-grid">
-        <div class="compare-box good">
-          <div class="callout-title" style="color:var(--success);">✅ <code>#{outTradeNo}</code> 预编译（99% 场景必须用它！）</div>
-          <p style="font-size:13.5px;">
-            底层生成 <code>PreparedStatement</code>：<code>WHERE out_trade_no = ?</code>，再把参数安全传进去。哪怕黑客传入 <code>' OR 1=1 --</code>，数据库也只会把它当成一个普通字符串去查，<strong>100% 免疫 SQL 注入攻击</strong>！
-          </p>
-        </div>
-        <div class="compare-box bad">
-          <div class="callout-title" style="color:var(--danger);">❌ <code>${param}</code> 字符串直接拼接（极危！）</div>
-          <p style="font-size:13.5px;">
-            直接原样贴进 SQL 语句里！攻击者传一句恶意 SQL 就能把你整库数据拖走或删库跑路。仅在极其有限、且已在服务端枚举白名单校验过的表名/排序列名时才允许考虑。
-          </p>
-        </div>
-      </div>
+      <h2>二、MyBatis 内部执行架构：一条 Mapper 接口方法（没写实现类！）是怎么跑到数据库的？</h2>
+      <ol>
+        <li><strong>Mapper 接口没有实现类，靠的是「JDK 动态代理（MapperProxy）」</strong>：启动扫描 `@Mapper` 接口时，MyBatis 给每个接口生成代理对象；当你调 <code>tradeOrderMapper.selectById(100L)</code> 时，代理拿到“接口全类名 + 方法名”，去注册中心找到 XML/注解对应的 <strong><code>MappedStatement</code></strong>（存着 SQL、参数类型、返回类型）；</li>
+        <li><strong>四大核心组件协同执行</strong>：
+          <ul>
+            <li><strong><code>Executor</code>（执行器）</strong>：总调度，负责查缓存或调底层执行（三种：<code>Simple</code> 默认每次预编译、<code>Reuse</code> 复用 Statement、<code>Batch</code> 攒批处理）；</li>
+            <li><strong><code>StatementHandler</code></strong>：把 SQL 交给 JDBC <code>PreparedStatement</code> 执行；</li>
+            <li><strong><code>ParameterHandler</code></strong>：把你的 Java 入参安全替换到 SQL 占位符 <code>?</code> 里；</li>
+            <li><strong><code>ResultSetHandler</code></strong>：把数据库吐回来的行表 <code>ResultSet</code> 按下划线转驼峰（<code>out_trade_no → outTradeNo</code>）反射装进 PO 对象里。</li>
+          </ul>
+        </li>
+      </ol>
 
-      <h2>三、项目中真实的混合写法：MyBatis-Plus + 手写 XML/Mapper</h2>
+      <h2>三、<code>#{}</code> vs <code>${}</code>、动态 SQL 与 <code>ResultMap</code> 一对多问题</h2>
       <ul>
-        <li><strong>单表普通增删改查 → 用 MyBatis-Plus <code>LambdaQueryWrapper</code></strong>：
-          <br>例如 <code>ActivityRepositoryImpl</code> 里写 <code>new LambdaQueryWrapper&lt;ActivityPO&gt;().eq(ActivityPO::getMerchantId, merchantId)</code>——通过 Java 方法引用而不是字符串 <code>"merchant_id"</code>，以后改字段名编译期立刻报错提示，绝不写错列名！</li>
-        <li><strong>核心并发 CAS、多表连接、游标分页 → 写原生精确 SQL</strong>：
-          <br>例如核销 CAS、部分退款批量抢占、v2.0 的 <code>WHERE order_id &gt; #{lastOrderId} LIMIT 500</code>，自己手写 SQL 才能百分百掌控索引命中、锁范围和影响行数返回值。</li>
+        <li><strong><code>#{}</code>（PreparedStatement 预编译占位符 `?`，99% 必须用）</strong>：既能把恶意参数转义当成普通字符串<strong>100% 杜绝 SQL 注入</strong>，又允许数据库复用执行计划提升速度！</li>
+        <li><strong><code>${}</code>（纯字符串原样拼接，极度危险！）</strong>：像把字符串直拼进 SQL；即使遇到动态传排序列名（<code>ORDER BY ${sortField}</code>），也<strong>必须先在 Java 代码里用枚举/Set 白名单严格比对通过才许拼接</strong>，否则直接拦截！</li>
+        <li><strong>常用动态 SQL 标签</strong>：<code>&lt;where&gt;</code>（智能去掉开头多余的 `AND/OR`）、<code>&lt;set&gt;</code>（智能去掉结尾逗号）、<code>&lt;if test="..."&gt;</code>、<code>&lt;foreach collection="ids" item="id" open="(" separator="," close=")"&gt;</code>（⚠️ 注意：**foreach 前必须在 Java 层判空 `if (ids.isEmpty()) return List.of();`**，否则拼出 `IN ()` 直接 SQL 语法报错！）。</li>
+        <li><strong>联表一对多（如订单和多个子券）的 N+1 问题</strong>：如果用 <code>&lt;collection&gt;</code> 嵌套子查询懒加载，查出 100 个订单会额外发 100 条查券 SQL（一共 1+100 条直接打慢库）！解法：用一条 <code>LEFT JOIN</code> 联表直接一次查完用 `ResultMap` 聚合，或者像我们项目一样“先 1 次查订单列表，再收集 `orderIds` 用 1 条 `WHERE order_id IN (...)` 查全部券，在 Java 内存里按 `groupingBy(Coupon::orderId)` 组装”——**永远只需要 2 条极快 SQL！**</li>
       </ul>
 
-      <h2>四、小白最困惑的架构问题：为什么一个“订单”要建 <code>PO</code>、<code>Entity</code>、<code>DTO</code> 三个类？</h2>
+      <h2>四、面试必问：MyBatis 一级缓存 vs 二级缓存（为什么线上都不推荐开？）</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>对象后缀</th><th>属于哪一层</th><th>它的唯一职责</th><th>如果混用会出什么大祸？</th></tr></thead>
+          <thead><tr><th>缓存层级</th><th>作用域</th><th>线上生产为什么是个坑？</th></tr></thead>
           <tbody>
-            <tr><td><strong><code>PO</code></strong><br>(如 <code>TradeOrderPO</code>)</td><td>Infrastructure 仓储层</td><td>一比一映射 MySQL 表里的每一列字段</td><td>如果直接把 PO 返回给前端，会把 <code>password_hash</code>、内部审计字段等敏感信息直接泄露给黑客！</td></tr>
-            <tr><td><strong><code>领域模型 / Record</code></strong><br>(如 <code>TradeOrder</code>)</td><td>Domain 纯领域层</td><td>承载核心业务状态方法（比如判断是否可核销、算价格）</td><td>保持 0 数据库注解（没有 <code>@TableName</code>），做到领域逻辑完全脱离 MyBatis 独立单测！</td></tr>
-            <tr><td><strong><code>ReqDTO / RespDTO</code></strong></td><td>API / Trigger 入口层</td><td>专门约束前端传进来什么字段（附带 <code>@NotBlank/@Min</code> 校验）以及接口只吐出去什么安全字段</td><td>接口字段想改名或脱敏时，不会牵连着去改数据库表结构或领域代码！</td></tr>
+            <tr><td><strong>一级缓存</strong><br>(默认开启)</td><td>同一个 <code>SqlSession</code> 内</td><td>Spring 非事务下每次新建 SqlSession 根本不复用；同一个长事务内若穿插了原生 JDBC 或跨服务修改，会读到<strong>脏旧缓存</strong></td></tr>
+            <tr><td><strong>二级缓存</strong><br>(默认关闭)</td><td>跨 SqlSession，同一个 Mapper 命名空间共享</td><td><strong>极易产生多表联查脏读！</strong> 因为二级缓存按单个 Mapper 隔离：A Mapper 做了联表查询缓存结果，B Mapper 把其中一张表改了，A Mapper 根本不知道不会清空缓存，直接读出过时错误数据！所以分布式/规范项目一律交给 <strong>Redis</strong> 管理缓存！</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h2>五、自测思考</h2>
+      <h2>五、MyBatis 拦截器插件原理 &amp; MyBatis-Plus 核心亮点</h2>
+      <ul>
+        <li><strong>MyBatis 插件（Interceptor）原理</strong>：利用责任链 + 动态代理允许拦截前面提到的四大对象（比如拦截 <code>StatementHandler.prepare()</code> 在 SQL 执行前动态往末尾加上 `LIMIT 0, 10` 实现物理分页插件 <code>PaginationInnerInterceptor</code>，或者在 `WHERE` 自动拼上 `AND merchant_id = ...` 实现多租户数据权限隔离！）。</li>
+        <li><strong>MyBatis-Plus 核心实践</strong>：① 用 <code>LambdaQueryWrapper</code> 写法编译期安全检查列名；② <code>@Version</code> 乐观锁插件自动在 UPDATE 时帮你拼 `AND version = oldVersion` 并把 `version + 1`；③ <code>@TableLogic</code> 逻辑删除（⚠️ **踩坑预警**：如果表加了唯一索引如 `uk_staff_name` 又用了逻辑删除 `deleted=1`，删掉重名员工后再建同名员工会直接唯一索引冲突报错！）。</li>
+      </ul>
+
+      <h2>六、三层对象隔离：<code>PO / Entity / DTO</code> 为什么绝不混用？</h2>
+      <p>① <strong><code>PO</code>（Persistent Object）</strong>放 `infrastructure` 严格映射表列；② <strong><code>领域实体/Record</code></strong> 放 `domain` 零框架注解、封装纯业务状态行为；③ <strong><code>ReqDTO / RespDTO</code></strong> 放 `api` 做入参校验（`@Valid`）与出参脱敏（永远吐不出去 `passwordHash` 和内部主键）。</p>
+
+      <h2>七、自测思考</h2>
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：MyBatis 一级缓存是什么？为什么和 Spring 结合后常常“看似失效”？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：在 MyBatis XML 里用了 <code>&lt;foreach&gt;</code> 批量查 <code>coupon_id IN (...)</code>，上线遇到什么边界情况会直接报 SQL 异常？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          MyBatis 一级缓存作用域是同一个 <code>SqlSession</code>。在没有开启 <code>@Transactional</code> 事务时，Spring 每次调用 Mapper 方法都会开新 SqlSession 用完就关，所以不复用一级缓存；而在同一个 <code>@Transactional</code> 方法内复用同一个 SqlSession 时一级缓存开启——但要注意<strong>同一事务内如果另一个地方绕过 MyBatis 改了数据，或自己先查再改再查时容易读到缓存旧对象</strong>（甚至在批处理循环里可能撑爆内存），线上复杂并发通常避免依赖 MyBatis 一二级缓存，统一交给 Redis 管理缓存！
+          两大边界雷区：① **传入空集合**导致拼出 <code>WHERE coupon_id IN ()</code> 语法错误 → 必须在调用 Mapper 前短路 <code>if (ids == null || ids.isEmpty()) return List.of();</code>；② **单次 <code>IN</code> 列表过长（几万个 ID）** 会超过 MySQL `max_allowed_packet` 报文上限并让优化器放弃索引直接全表扫描 → 大批量必须按每次 200~500 个分批切片查！
         </div>
       </div>
 

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>00e · 计算机网络深度通关 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="00e-network">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill rose">阶段〇 · 简历技能：计算机网络</span>
+          <span class="pill">TCP 三次握手/四次挥手/拥塞控制</span>
+          <span class="pill green">HTTP 1.1~3.0 / HTTPS TLS / 状态码与幂等</span>
+        </div>
+        <h1>00e · 计算机网络深度通关：从输入 URL 到 TCP/HTTPS 底层原理与线上排查</h1>
+        <p class="lead">
+          不管是大厂（字节/阿里/华为重灾区）还是银行国企面试，计算机网络几乎 100% 必问。这一章把 <strong>OSI 与 TCP/IP 分层、DNS 寻址、TCP 三次握手与四次挥手（含 TIME_WAIT/CLOSE_WAIT 排查）、滑动窗口与拥塞控制、HTTP 演进、HTTPS 证书握手原理</strong>全部按“小白能画图 + 面试官满意的细节”一次讲透。
+        </p>
+      </div>
+
+      <h2>一、网络分层模型与“从输入网址到显示页面”发生了什么？</h2>
+      <p>为什么网络要分层？和我们 Java 写 7 层 DDD 一样：<strong>各干各的活，下层变化不折腾上层</strong>（不管底层用 Wi-Fi 还是 5G 光纤，上面跑 HTTP 的浏览器代码不用重写）。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>TCP/IP 四层模型</th><th>对应 OSI 七层</th><th>核心设备 / 协议</th><th>通俗职责（寄跨省包裹）</th></tr></thead>
+          <tbody>
+            <tr><td><strong>应用层</strong></td><td>应用层 / 表示层 / 会话层</td><td><code>HTTP / HTTPS / DNS / SMTP / SSH</code></td><td>决定包裹里装什么业务报文（比如 JSON 订单数据、域名解析）</td></tr>
+            <tr><td><strong>传输层</strong></td><td>传输层</td><td><strong><code>TCP / UDP</code></strong>（端口寻址，如 8080/3306）</td><td>保证点到点端口投递：TCP 像带签收回执的挂号信，UDP 像直接扔出的明信片</td></tr>
+            <tr><td><strong>网络层</strong></td><td>网络层</td><td><strong><code>IP / ICMP(ping) / ARP</code></strong>（路由器）</td><td>按目标 IP 地址在互联网几十个路由器之间选路转发</td></tr>
+            <tr><td><strong>网络接口层</strong></td><td>数据链路层 / 物理层</td><td>以太网 MAC 地址（交换机）、光缆/Wi-Fi</td><td>把数据转成二进制电/光信号，在相邻两个节点之间按 MAC 网卡地址搬运</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>1.1 超级经典面试开场题：浏览器输入 URL 按下回车，中间经历了哪 7 步？</h3>
+      <ol>
+        <li><strong>DNS 域名解析</strong>（把 <code>rundatgame.github.io</code> 翻译成真实 IP）：先查浏览器本地缓存 → 查系统 <code>hosts</code> 文件 → 查本地域名服务器（LDNS） → 还没找到就从根域名（<code>.</code>）→ 顶级域（<code>.io</code>）→ 权威域名服务器逐级迭代查回 IP；</li>
+        <li><strong>TCP 三次握手建立连接</strong>：确认双方收发能力都正常（如果是 HTTPS 还会再多 TLS 握手协商密钥）；</li>
+        <li><strong>发送 HTTP 请求报文</strong>：带上请求行（<code>GET /index.html HTTP/1.1</code>）、请求头（<code>Host / Authorization / Cookie</code>）和请求体（JSON）；</li>
+        <li><strong>经过服务器反向代理（Nginx）到达 Spring Boot</strong>：Nginx 转发给 Tomcat → Security JWT Filter → Controller → 查 Redis/MySQL → 返回响应；</li>
+        <li><strong>返回 HTTP 响应</strong>：比如状态码 <code>200 OK</code> + JSON 数据或 HTML 文件；</li>
+        <li><strong>浏览器解析渲染页面</strong>：HTML 解析成 DOM 树 + CSSOM 树 → 合成渲染树 → 布局（Layout）和绘制（Paint）并执行 JavaScript；</li>
+        <li><strong>TCP 四次挥手关闭连接</strong>（若未开启 HTTP <code>Keep-Alive</code> 长连接复用）。</li>
+      </ol>
+
+      <h2>二、重中之重：TCP 三次握手与四次挥手（必背状态机 + 追问！）</h2>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 260" style="max-width:780px;width:100%;height:auto;">
+          <rect x="8" y="8" width="804" height="244" rx="12" fill="#fff" stroke="#cbd5e1"/>
+          <!-- Left: 3-way handshake -->
+          <rect x="22" y="22" width="365" height="216" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+          <text x="204" y="45" text-anchor="middle" font-size="13" font-weight="700" fill="#1e40af">三次握手（建立连接 · 确认双方收发正常）</text>
+          <line x1="80" y1="64" x2="80" y2="220" stroke="#3b82f6" stroke-width="2"/>
+          <line x1="325" y1="64" x2="325" y2="220" stroke="#3b82f6" stroke-width="2"/>
+          <text x="80" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">Client</text>
+          <text x="325" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">Server(LISTEN)</text>
+          <path d="M80 82 L320 112" stroke="#2563eb" stroke-width="2" marker-end="url(#net-arr)"/>
+          <text x="202" y="88" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">① SYN=1, seq=x  (SYN_SENT)</text>
+          <path d="M325 124 L85 154" stroke="#059669" stroke-width="2" marker-end="url(#net-arr)"/>
+          <text x="202" y="131" text-anchor="middle" font-size="11" font-weight="700" fill="#047857">② SYN=1, ACK=1, ack=x+1, seq=y (SYN_RCVD)</text>
+          <path d="M80 172 L320 202" stroke="#2563eb" stroke-width="2" marker-end="url(#net-arr)"/>
+          <text x="202" y="179" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">③ ACK=1, ack=y+1  → 双方 ESTABLISHED</text>
+
+          <!-- Right: 4-way teardown -->
+          <rect x="405" y="22" width="392" height="216" rx="10" fill="#fff1f2" stroke="#fda4af"/>
+          <text x="601" y="45" text-anchor="middle" font-size="13" font-weight="700" fill="#9f1239">四次挥手（断开连接 · 全双工需各自说再见）</text>
+          <line x1="468" y1="64" x2="468" y2="220" stroke="#e11d48" stroke-width="2"/>
+          <line x1="735" y1="64" x2="735" y2="220" stroke="#e11d48" stroke-width="2"/>
+          <text x="468" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="#881337">主动关闭方</text>
+          <text x="735" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="#881337">被动方</text>
+          <path d="M468 78 L730 102" stroke="#e11d48" stroke-width="2" marker-end="url(#net-arr)"/>
+          <text x="601" y="83" text-anchor="middle" font-size="11" font-weight="700" fill="#be123c">① FIN=1 (我不发了 → FIN_WAIT_1)</text>
+          <path d="M735 112 L473 136" stroke="#d97706" stroke-width="2" marker-end="url(#net-arr)"/>
+          <text x="601" y="117" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">② ACK=1 (收到！我可能还有数据没发完 → CLOSE_WAIT)</text>
+          <path d="M735 152 L473 176" stroke="#e11d48" stroke-width="2" marker-end="url(#net-arr)"/>
+          <text x="601" y="157" text-anchor="middle" font-size="11" font-weight="700" fill="#be123c">③ FIN=1 (我也发完了 → LAST_ACK)</text>
+          <path d="M468 188 L730 212" stroke="#059669" stroke-width="2" marker-end="url(#net-arr)"/>
+          <text x="601" y="193" text-anchor="middle" font-size="10.5" font-weight="700" fill="#065f46">④ ACK=1 → 主动方进 TIME_WAIT 等 2MSL</text>
+          <defs><marker id="net-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9z" fill="#334155"/></marker></defs>
+        </svg>
+        <div class="figure-cap">图：TCP 三次握手与四次挥手核心报文与关键状态机（SYN_RCVD / CLOSE_WAIT / TIME_WAIT）</div>
+      </div>
+
+      <h3>2.1 面试官最爱连续追问的 5 个灵魂问题（必须答上重点！）</h3>
+      <ol>
+        <li><strong>为什么连接需要 3 次握手，2 次不行吗？</strong>
+          <br>核心原因是<strong>防止已失效的旧连接请求报文突然传到服务端造成资源白白浪费</strong>！试想客户端发了第 1 个 <code>SYN</code> 在网络里堵了半天，客户端以为丢了重发了一个并很快用完关闭；结果半小时后那个迟到的旧 <code>SYN</code> 竟然飘到了服务端——如果是 2 次握手，服务端回一个 <code>SYN+ACK</code> 就立刻分配内存傻等客户端发数据（但客户端根本不认这个旧连接，服务端就一直白占资源！）。有了第 3 次确认，客户端不回 ACK，服务端等不到第 3 步就会安全释放。而且 3 次刚好验证双方“能发也能收”。</li>
+        <li><strong>为什么关闭连接要 4 次挥手，不能像握手一样把 ② 和 ③ 合并成 3 次吗？</strong>
+          <br>因为 TCP 是<strong>全双工</strong>（两边同时独立收发）。客户端发 <code>FIN</code> 只代表“客户端不给服务端发数据了，但我还能收”；服务端可能此刻正把查完数据库的半包响应数据往回传！所以服务端必须先立刻回个 <code>ACK</code> 告诉客户端“知道你发完了”，等自己手里剩下的数据全发完后，才另发一个 <code>FIN</code>。</li>
+        <li><strong>为什么主动关闭方最后进入 <code>TIME_WAIT</code> 要硬等 <code>2MSL</code>（约 1~4 分钟）才关闭？</strong>
+          <br>① <strong>防最后一个 ACK 丢在半路</strong>：如果第 ④ 步的 <code>ACK</code> 丢了，服务端会重发第 ③ 步的 <code>FIN</code>，主动方在 2MSL 内还能接住再补发一次 ACK；② <strong>让旧连接残留在网络里的迷路报文彻底死透过期</strong>，避免立刻复用同一个端口建新连接时把上个用户的旧数据串进新连接里！</li>
+        <li><strong>线上用 <code>ss -tan</code> 看到成千上万个 <code>TIME_WAIT</code> 或 <code>CLOSE_WAIT</code> 分别说明什么问题？</strong>
+          <ul>
+            <li><strong>大量 <code>TIME_WAIT</code></strong>：说明本机在频繁主动关闭短连接！典型现场就是我们项目里说的：<strong>服务端用短连接频繁调用第三方支付/大模型 HTTP 回调接口，每次调完就关掉</strong>——解决：上 <strong>HTTP 连接池（Keep-Alive 复用长连接）</strong>！</li>
+            <li><strong>大量 <code>CLOSE_WAIT</code>（更危险！会耗光文件句柄）</strong>：说明对方早就发 <code>FIN</code> 关了，但<strong>你自己代码的程序卡住或忘了调 <code>close()</code></strong>（没有发出第 ③ 步 FIN）！排查代码里是不是 Redis/DB/HTTP 流没关闭或出现死锁阻塞。</li>
+          </ul>
+        </li>
+        <li><strong>什么是 SYN Flood 洪水攻击？半连接队列与全连接队列怎么回事？</strong>
+          <br>Linux 内核在三次握手时维护两个队列：① <strong>半连接队列（SYN Queue）</strong>：收到第 ① 步 SYN 放这里等第 ③ 步；② <strong>全连接队列（Accept Queue）</strong>：3 次握手完成放这里等 Java Tomcat 线程拿走处理。黑客伪造海量不存在的假 IP 狂发 <code>SYN</code> 却永远不回第 ③ 步，就能把半连接队列占满让正常用户连不上——防线是开启内核参数 <strong><code>SYN Cookie</code></strong>（不提前占内存建半连接，把状态算成 Cookie 放进 SEQ 里发回去，对方真回第 ③ 步再验证建连接）。</li>
+      </ol>
+
+      <h2>三、TCP 如何保证可靠传输？与 UDP 有何本质区别？</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>维度</th><th>TCP（传输控制协议）</th><th>UDP（用户数据报协议）</th></tr></thead>
+          <tbody>
+            <tr><td><strong>连接与开销</strong></td><td>面向连接（先握手），头部最小 20 字节</td><td>无连接（拿来就发），头部仅 8 字节，开销极小</td></tr>
+            <tr><td><strong>可靠性与顺序</strong></td><td>100% 可靠不丢不乱序（按字节流传输，可能粘包）</td><td>尽最大努力交付，可能丢包或乱序（面向报文边界，无粘包）</td></tr>
+            <tr><td><strong>适用场景</strong></td><td>HTTP 接口、数据库（MySQL/Redis）、支付交易</td><td>音视频通话、直播、游戏实时帧、DNS 查询、HTTP/3 QUIC</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>TCP 可靠传输 5 大法宝</strong>：① <strong>校验和</strong>（防线路干扰数据损坏）；② <strong>序列号 + 确认应答 ACK</strong>；③ <strong>超时重传</strong>；④ <strong>滑动窗口（流量控制）</strong>：接收方每次 ACK 都会在报文里带一个 <code>rwnd</code> 窗口大小，告诉发送方“我缓冲区还能装多少字节，发慢点别把我撑死”；⑤ <strong>拥塞控制</strong>（避免把全网路由器堵死！四大算法记住名字和节奏：<strong>慢启动</strong>指数增长 1→2→4→8 直到阈值 <code>ssthresh</code> → <strong>拥塞避免</strong>线性+1慢慢试探 → 收到 3 个冗余重复 ACK 触发<strong>快重传 + 快恢复</strong>把阈值砍半继续稳步增长，不必像超时那样直接打回原点 1）。</li>
+        <li><strong>什么是 TCP 粘包与拆包？怎么解？</strong> TCP 把数据当成一条连绵不绝的水流（字节流），没有消息边界：发两次小包可能粘成一包送到，发一个大包可能拆成两半送到。解决办法：① 定长报文；② 分隔符（比如 <strong>SSE 流式协议就是用连续两个换行 <code>\n\n</code> 划分每个事件包</strong>）；③ 消息头声明消息长度（<code>Length + Body</code>，Netty/RPC 框架最常用）。</li>
+      </ul>
+
+      <h2>四、HTTP 演进（1.0 → 3.0）与 HTTPS 加密原理</h2>
+      <h3>4.1 HTTP 各版本核心差异（面试常问 HTTP/2 改进了什么）</h3>
+      <ul>
+        <li><strong>HTTP/1.0</strong>：每次请求都要新建一次 TCP 连接，拿完立刻断开（极慢）。</li>
+        <li><strong>HTTP/1.1</strong>：默认开启 <strong><code>Keep-Alive</code> 长连接</strong>，一条连接可复用发多个请求；增加了 <code>PUT/DELETE</code>、分块传输、缓存控制；但依然存在<strong>HTTP 队头阻塞</strong>（前一个请求没回来，后面的得干排队等着）。</li>
+        <li><strong>HTTP/2.0</strong>：引入<strong>二进制分帧 + 多路复用（Multiplexing）</strong>！同一条 TCP 连接上可以同时并发乱序发送好几个请求的帧，按流 ID 拼回来，彻底解决了应用层队头阻塞；还加了 HPACK 头部压缩与服务端推送。</li>
+        <li><strong>HTTP/3.0</strong>：HTTP/2 在底层遇到丢包时整条 TCP 连接还是会卡住等重传（传输层队头阻塞），所以 HTTP/3 直接换用基于 <strong>UDP 的 QUIC 协议</strong>，单个流丢包完全不影响别的流，手机切 Wi-Fi/5G 时 0-RTT 秒连！</li>
+      </ul>
+
+      <h3>4.2 必考图解：HTTPS 到底是怎么防窃听、防篡改、防冒充的？（TLS 握手）</h3>
+      <p><strong>核心设计智慧（结合了非对称加密的安全 + 对称加密的高速度）</strong>：</p>
+      <ol>
+        <li>非对称加密（RSA/ECDHE 公钥加密私钥解）虽然安全，但计算极慢；对称加密（AES）极快，但怎么安全把钥匙送到对方手里而不被黑客半路截胡？</li>
+        <li><strong>TLS 握手流程</strong>：① 客户端发随机数 1 + 支持的加密套件；② 服务端回随机数 2 + <strong>CA 机构签名的数字证书（含服务端公钥）</strong>；③ 客户端用操作系统内置的权威 CA 根公钥验证证书是真的（<strong>彻底防黑客中间人伪造钓鱼站点！</strong>），取出公钥再生成第 3 个随机数（Pre-master）加密送给服务端；④ 双方用这 3 个随机数独立算出同一把<strong>临时对称会话密钥</strong>，后续所有业务 JSON 全用这把极快的对称密钥加密传输！</li>
+      </ol>
+
+      <h3>4.3 补充：HTTP 常用状态码与 GET vs POST 深挖</h3>
+      <ul>
+        <li><strong>GET vs POST 本质区别</strong>：语义上 GET 用于只读查询（参数放 URL 长度受限，天然<strong>幂等</strong>可被浏览器缓存），POST 用于提交改变状态（数据放 Body，非幂等）；<strong>⚠️ 面试陷阱</strong>：从底层 TCP 看，它们都是基于 TCP 发送的文本，POST 不加密时一样明文传输不比 GET 更安全；而且有的客户端发 POST 时可能分两步发送（先发 Header 回 <code>100 Continue</code> 再发 Body），有些则一次发完。</li>
+        <li><strong>高频状态码补充</strong>：<code>301</code> 永久重定向（浏览器会缓存记住新地址）；<code>302</code> 临时重定向；<code>304 Not Modified</code>（协商缓存命中直接读本地）；<code>429 Too Many Requests</code>（限流触发，AI 调外部大模型常见）；<code>502 Bad Gateway</code>（网关 Nginx 拿不到后端正常响应，多半 Java 服务挂了）；<code>504 Gateway Timeout</code>（Java 执行超出了 Nginx 等待超时时间）。</li>
+      </ul>
+
+      <h2>五、面试高频考题自测</h2>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：怎么用项目里的例子解释为什么“POST 请求也要自己代码保证幂等”？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          HTTP 协议规范定义 <code>GET / PUT / DELETE</code> 具有幂等性，而 <code>POST</code> 是<strong>非幂等的</strong>。但我们项目里的锁单（<code>POST /trade/lock</code>）、支付回调（<code>POST /pay/callback</code>）、反核销（<code>POST /redeem/reverse</code>）都用 POST！由于网络弱信号下客户端或微信支付宝渠道经常超时重试发出多次完全一样的 POST 请求，我们必须在服务端通过 <strong><code>userId + requestKey</code> 唯一索引</strong>、<strong><code>uk_out_trade_no_status</code> 回调日志唯一约束</strong>以及 <strong><code>uk_cancel_token</code></strong> 自己实现业务幂等！
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

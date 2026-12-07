@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>05 · Spring Boot 3、Security JWT 与 DDD 架构 | 个人全栈学习博客</title>
+  <title>05 · Spring Boot 3 底层原理、事务、Security JWT 与 DDD | 个人全栈学习博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,84 +17,81 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill">Spring Boot 3.5</span>
-          <span class="pill green">Spring Security + JWT 0.12</span>
-          <span class="pill amber">7 模块 DDD + ArchUnit + Aviator 沙箱</span>
+          <span class="pill">阶段二 · Spring 全家桶（源码深度版）</span>
+          <span class="pill green">三级缓存循环依赖 / Bean 生命周期</span>
+          <span class="pill rose">事务 7 传播 + 7 失效 / Security + DDD ArchUnit</span>
         </div>
-        <h1>05 · Spring Boot 3、Security + JWT 鉴权与 7 模块 DDD 架构治理</h1>
+        <h1>05 · Spring Boot 3 底层原理、三级缓存、事务传播、Security JWT 与 7 模块 DDD</h1>
         <p class="lead">
-          为什么 Spring Boot 引入一个 Starter 依赖就能直接开箱即用？Spring 怎么帮你管理对象？<code>@Transactional</code> 为什么经常悄悄失效？接口加了 JWT 还是会被水平越权攻击吗？为什么用 <strong>ArchUnit</strong> 守死 7 个模块边界？一章全打通。
+          Spring 全家桶面试永远跑不出这 5 个深水区：<strong>自动装配如何不靠 XML 跑起来、Bean 生命周期与 AOP 代理何时生成、三级缓存为什么非得有三层而不能两层、<code>@Transactional</code> 传播级别与失效坑、Spring Security + JWT 认证授权链与 DDD 架构护栏</strong>。这一章把底层全拆干净。
         </p>
       </div>
 
-      <h2>〇、Spring Boot 3 核心原理：为什么加个依赖就能直接跑？（自动装配）</h2>
-      <p>以前用老式 Spring MVC 配 Tomcat、数据源、JSON 解析要写几百行 XML 文件。Spring Boot 只靠 <strong><code>@SpringBootApplication</code></strong> 注解和 Starter 依赖彻底消灭了繁琐配置：</p>
+      <h2>一、Spring Boot 3 自动装配原理与自定义 Starter</h2>
+      <p>核心口诀：<strong><code>@SpringBootApplication</code> = 配置类标识 + 组件包扫描 + 自动装配触发器</strong>。</p>
       <ol>
-        <li><strong>三大核心合体注解</strong>：<code>@SpringBootApplication</code> 本质上是三个注解打包：
+        <li><strong><code>@EnableAutoConfiguration</code> 怎么把外部 Starter 装配进来的？</strong>
+          <br>内部引入 <code>AutoConfigurationImportSelector</code>，启动时去读所有 jar 包里 <code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code> 文件里列出的上百个自动配置类名（比如 <code>RedisAutoConfiguration</code>、<code>DataSourceAutoConfiguration</code>）；</li>
+        <li><strong>全加载岂不是全冲突炸了？靠 <code>@Conditional</code> 条件过滤！</strong>
           <ul>
-            <li><code>@SpringBootConfiguration</code>：声明当前类是一个配置类；</li>
-            <li><code>@ComponentScan</code>：自动扫描当前启动类所在包及其子包下的所有 <code>@Component / @Service / @RestController / @Repository</code> 并装进 Spring 容器；</li>
-            <li><strong><code>@EnableAutoConfiguration</code>（自动装配核心！）</strong>：启动时去扫描所有引入 jar 包里的 <code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code>（Spring Boot 2.x 叫 <code>spring.factories</code>），把 Redis、RabbitMQ、MyBatis 等自动配置类统统按条件加载进来！</li>
+            <li><code>@ConditionalOnClass(Redisson.class)</code>：项目真引入了 Redisson 依赖才生效；</li>
+            <li><code>@ConditionalOnMissingBean</code>：如果你自己手动写了个 Bean，优先用你自己的，框架主动让位；</li>
+            <li><code>@ConditionalOnProperty(name="xxl.job.executor.enabled", havingValue="true")</code>：按配置开关决定是否启用（本项目本地开发禁用 XXL-JOB 与 Vector RAG 都是靠它！）。</li>
           </ul>
         </li>
-        <li><strong>怎么做到“按需加载而不冲突”？—— <code>@Conditional</code> 条件注解</strong>：
-          <br>例如你引入了 <code>redisson-spring-boot-starter</code> 并在 <code>application.yml</code> 配了地址，Spring Boot 看到类路径下有 Redisson 类且用户没有自己自定义冲突 Bean（<code>@ConditionalOnMissingBean</code>），才自动帮你创建好 <code>RedissonClient</code>；而我们在项目里写的 <code>XxlJobConfig</code> 上挂着 <code>@ConditionalOnProperty(name = "xxl.job.executor.enabled", havingValue = "true")</code>——本地启动传 <code>false</code> 就不加载，完美隔离！</li>
-        <li><strong>多环境配置文件（<code>application.yml</code> + Profile）</strong>：公共配置放 <code>application.yml</code>，开发环境放 <code>application-dev.yml</code>、线上生产放 <code>application-prod.yml</code>，启动加 <code>--spring.profiles.active=dev</code> 一键切换整套数据库与密钥。</li>
+        <li><strong>手写一个自定义 Starter 就三步</strong>：① 写配置属性类 <code>@ConfigurationProperties(prefix="...")</code>；② 写自动配置类注册核心 Bean；③ 放进 <code>AutoConfiguration.imports</code> 文件！</li>
       </ol>
 
-      <h2>一、Spring 核心机制：IoC、AOP 与 Bean 生命周期（白话速通）</h2>
+      <h2>二、Spring Bean 生命周期 &amp; “三级缓存解决循环依赖”（高频深挖！）</h2>
+
+      <h3>2.1 Bean 完整生命周期核心阶段（重点看 AOP 代理站在第几步！）</h3>
+      <p>
+        <code>1. 扫描 BeanDefinition 蓝图</code> → <code>2. 构造器反射实例化（半成品）</code> → <code>3. 属性赋值依赖注入（DI）</code> → <code>4. Aware 接口回调（如 ApplicationContextAware）</code> → <code>5. BeanPostProcessor.postProcessBeforeInitialization（前置处理）</code> → <strong><code>6. 初始化（@PostConstruct → InitializingBean.afterPropertiesSet → initMethod）</code></strong> → <strong><code>7. BeanPostProcessor.postProcessAfterInitialization（后置处理：AOP 动态代理对象正是在这里包壳生成的！）</code></strong> → <code>8. 放进一级缓存成熟池供业务使用</code> → <code>9. 容器关闭销毁（@PreDestroy）</code>。
+      </p>
+
+      <h3>2.2 为什么需要「三级缓存」解决循环依赖？二级不够吗？（90% 人背错！）</h3>
+      <p>假设单例池里 `ServiceA` 依赖 `ServiceB`，`ServiceB` 又依赖 `ServiceA`（均是属性/Setter注入）。Spring 在 `DefaultSingletonBeanRegistry` 里建了三张 Map：</p>
       <ul>
-        <li><strong>IoC（控制反转）与 DI（依赖注入）</strong>：以前写代码要用对象得自己到处 <code>new UserService()</code>，改个参数全工程崩盘。现在交给 Spring “大管家容器”统一创建、组装并默认用<strong>单例（Singleton）</strong>管理；你只需要写构造器参数（本项目全部坚持<strong>构造器注入</strong>而非 <code>@Autowired</code> 字段注入，方便单测直接传 mock 对象且防循环依赖）。</li>
-        <li><strong>Bean 生命周期核心 4 步</strong>：实例化（分配内存） → 属性填充（注入依赖） → 初始化（<code>@PostConstruct</code>，如 <code>StockGateImpl.init()</code> 加载 Lua 脚本、<code>AviatorExprEvaluator.init()</code>） → 使用 &amp; 销毁。</li>
-        <li><strong>循环依赖怎么解的？（三级缓存）</strong>：A 依赖 B，B 依赖 A。Spring 用三级缓存提前暴露还没完全装配好的“半成品代理引用”（ObjectFactory），但遇到<strong>构造器注入</strong>循环依赖时无法提前实例化直接启动报错——这也是我们用架构分层禁止下层逆向依赖上层的意义。</li>
-        <li><strong>AOP（面向切面编程）</strong>：不改动原业务代码，偷偷在方法前后套一层“代理壳子（JDK 动态代理基于接口，CGLIB 基于子类继承）”。Spring 事务 <code>@Transactional</code>、Sentinel 限流 <code>@SentinelResource</code> 全靠 AOP 代理织入。</li>
+        <li><strong>一级缓存 <code>singletonObjects</code></strong>：存已经完全初始化好、可直接用的完整成品 Bean；</li>
+        <li><strong>二级缓存 <code>earlySingletonObjects</code></strong>：存提前暴露出来的早期半成品（还没填充完属性的纯实例，或已被提前生成出来的早期代理对象）；</li>
+        <li><strong>三级缓存 <code>singletonFactories</code></strong>：存的是生成该 Bean 早期引用的<strong>工厂 Lambda（<code>ObjectFactory</code>）</strong>！</li>
       </ul>
-
-      <h2>二、<code>@Transactional</code> 声明式事务 7 大经典失效坑（必背！）</h2>
-      <p>这是业务开发和面试第一高频踩坑点——明明加了 <code>@Transactional</code>，报错时数据库却没回滚：</p>
-      <ol>
-        <li><strong>自调用失效（本类内部 <code>this.methodB()</code> 调用，最隐蔽！）</strong>：AOP 代理绕不过去，直接用 <code>this</code> 调用相当于裸奔，完全不走事务代理！</li>
-        <li><strong>异常被自己 <code>try-catch</code> 吃掉了没往外抛</strong>：Spring 只有捕获到异常才回滚，吃掉异常等于告诉它“一切正常请提交”。</li>
-        <li><strong>默认只回滚 <code>RuntimeException</code> 和 <code>Error</code></strong>：如果抛出检查异常（如 <code>IOException</code>）默认不回滚！所以看你们项目里所有用例全规范地写了 <strong><code>@Transactional(rollbackFor = Exception.class)</code></strong>！</li>
-        <li><strong>方法不是 <code>public</code></strong>：非 public 方法 Spring AOP 无法织入事务。</li>
-        <li><strong>数据库引擎不支持事务</strong>（如用了老式 MyISAM 而不是 InnoDB）。</li>
-        <li><strong>开启新线程异步执行</strong>：事务存在 <code>ThreadLocal</code> 里，新开的子线程拿不到父线程的数据库连接。</li>
-        <li><strong>长事务拖垮连接池</strong>：⚠️ 注意不要把<strong>调第三方支付网关、调大模型 HTTP 请求</strong>塞进数据库事务里！你项目博客第 79 篇专门强调过“<em>支付创建不持有数据库事务</em>”，否则外部卡 10 秒，整个 MySQL 连接池就被耗光挂掉！</li>
-      </ol>
-
-      <h2>三、Spring Security + JWT 无状态鉴权与越权防护（SEC-1 ~ SEC-7）</h2>
-      <p>两个项目都用了 <code>Spring Security</code> + <code>BCrypt</code> 密码加盐哈希（不可逆加密，防拖库）+ <code>JWT</code>。</p>
-
-      <h3>3.1 请求进来的完整安检流水线（<code>JwtAuthFilter</code>）</h3>
-      <ol>
-        <li>用户带手机号/密码调登录接口 → 服务端校验 <code>BCrypt.matches()</code> → 生成签名 <strong>JWT（Header.Payload.Signature 三段式 Base64 字符串）</strong>，里面塞了 <code>sub=userId</code>、<code>role=USER/MERCHANT/STAFF</code>、<code>storeId</code> 等 Claims（声明），再用服务端私钥签名防伪造；</li>
-        <li>后续请求在 Header 带 <code>Authorization: Bearer &lt;token&gt;</code>；</li>
-        <li><code>JwtAuthFilter</code> 拦截校验签名和过期时间 → 把身份放进 <code>SecurityContextHolder</code> → 放行到 Controller。</li>
-      </ol>
-
-      <div class="callout danger">
-        <div class="callout-title">🛡️ 水平越权 vs 垂直越权 —— 本项目实战防线</div>
-        <ul>
-          <li><strong>垂直越权（低角色调高角色接口）</strong>：普通 <code>USER</code> 想调建活动或反核销接口 → 靠 <code>SecurityConfig</code> URL 权限 + <code>CouponController.requireRole("MANAGER")</code> 拦截。</li>
-          <li><strong>水平越权（同角色查/改别人的单）</strong>：顾客 A 登录了（有合法 USER 令牌），把退款 JSON 里的 <code>outTradeNo</code> 改成顾客 B 的单号；或店员 A 把核销请求的 <code>storeId</code> 改成别人店。
-          <br><strong>铁律</strong>：Controller 永远<strong>只以 JWT 令牌里解析出来的 <code>userId / storeId</code> 为准</strong>，绝对不信前端传过来的身份字段；操作前必须校验 <code>order.userId() == currentUserId</code>！而且如停用店员（<code>StaffStatusGuard</code>）还要反查库确认实时在职状态。</li>
-        </ul>
+      <div class="callout info">
+        <div class="callout-title">🔥 灵魂追问：如果根本不做 AOP 代理，两级缓存就够了——那为什么 Spring 一定要加三级缓存？</div>
+        因为正常情况下，Spring 希望等到 Bean 生命周期最后第 7 步才统一生成 AOP 代理对象！但如果 `A` 刚实例化完就把自己放进三级缓存（只存个“<strong>如果有需要再替我造代理的工厂</strong>”），去找 `B`；`B` 回来找 `A` 时从三级缓存触发这个工厂：<br>
+        • 如果 `A` 本来就有 <code>@Transactional</code> AOP 切面，工厂此时才<strong>提前生成 `A` 的代理对象</strong>给 `B` 注入，并升级放进二级缓存（保证不管多少人循环引 `A`，拿到的都是同一个代理对象引用！）；<br>
+        • 如果根本没有 AOP，直接放回原始半成品 `A` 就行。<br>
+        <strong>注意局限</strong>：① <strong>构造器注入</strong>的循环依赖（两边连 `new` 这一步都跨不过去）无解，直接报错——本项目全部坚持构造器注入，反而倒逼架构保持严格单向依赖不出现环形缠绕！② 多例（<code>prototype</code>）Bean 不进缓存也不解循环依赖。
       </div>
 
-      <h2>四、为什么用 7 模块 DDD + ArchUnit + Aviator 沙箱？</h2>
+      <h2>三、<code>@Transactional</code> 传播行为详解 &amp; 7 大失效场景</h2>
+      <h3>3.1 最常考的 4 种事务传播行为（A 方法调 B 方法，各自加了事务怎么办？）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>传播级别</th><th>直白行为</th><th>实战用在哪里？</th></tr></thead>
+          <tbody>
+            <tr><td><strong><code>REQUIRED</code>（默认）</strong></td><td>如果 A 已有事务，B 就<strong>直接加入同生共死</strong>；没有就新建一个</td><td>90% 常规业务（如退款主流程与扣券在同一事务）</td></tr>
+            <tr><td><strong><code>REQUIRES_NEW</code></strong></td><td>不管 A 有没有事务，B 都<strong>把 A 挂起，自己另起炉灶开全新独立事务</strong>！B 自己提交/回滚完全不影响 A（除非把异常抛回 A 没接住）</td><td>记操作审计日志/风控黑名单记录（就算主订单下单失败回滚，失败审计或扣费流水也必须成功写死进库！）</td></tr>
+            <tr><td><strong><code>NESTED</code>（嵌套事务）</strong></td><td>靠数据库保存点 <code>Savepoint</code>：B 回滚只回退到保存点，不会炸掉 A 已经干完的活；但一旦 A 整体回滚，B 跟着一起回滚</td><td>批量处理子项允许单个子项失败回退但不废掉整批主单</td></tr>
+            <tr><td><strong><code>SUPPORTS</code> / <code>NOT_SUPPORTED</code></strong></td><td>有就跟着跑没有算了 / 非事务运行</td><td>纯统计只读查询</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>3.2 事务 7 大经典失效坑（背牢！）</h3>
+      <p>① <strong>同类内部 <code>this.methodB()</code> 自调用</strong>绕过代理失效（解法：拆出去注入自身或新服务类）；② 异常被自己 <code>try-catch</code> 吃掉没抛出来；③ 默认只回滚 <code>RuntimeException</code> 不回滚检查异常（<strong>务必显式写 <code>@Transactional(rollbackFor = Exception.class)</code></strong>）；④ 方法不是 <code>public</code> 或标了 <code>final</code>；⑤ 表引擎不是 InnoDB；⑥ 新开异步线程丢失绑定在 <code>ThreadLocal</code> 的连接；⑦ <strong>长事务禁区</strong>：绝不能在事务里调远程 HTTP/支付/AI 接口（把连接池占死）。</p>
+
+      <h2>四、Spring Security + JWT 认证授权全流程 &amp; 7 模块 DDD + ArchUnit</h2>
       <ul>
-        <li><strong>7 模块依赖流向</strong>：<code>types</code>（最底无依赖） ← <code>api</code>（DTO 契约） ← <code>domain</code>（纯领域规则 + Port 端口） ← <code>application</code>（用例事务编排） &amp; <code>infrastructure</code>（实现 domain 接口连 DB/MQ/Redis） ← <code>trigger</code>（HTTP/Job） ← <code>group-buy-app</code>（启动组装）。</li>
-        <li><strong>ArchUnit 架构守护神（<code>ArchitectureTest.java</code>）</strong>：光靠口头约定架构迟早腐化！用 <code>ArchUnit</code> 写成 JUnit 单测，在打包时自动扫描所有类的字节码——只要有人在 <code>domain</code> 或 <code>application</code> 里写了哪怕一行 <code>import org.apache.ibatis...</code> 或 <code>import org.springframework.web...</code>，测试瞬间红灯挂掉，彻底治好项目后期变成“一锅大泥球”的通病。</li>
-        <li><strong>策略模式 + 责任链 + Aviator 表达式沙箱</strong>：运营配置“满 100 减 20”“8 折”等规则时，<code>DiscountStrategy</code> 按策略拆解不同玩法，责任链（人群过滤 → 限购 → 价格算费）依次处理；动态公式交给 <strong>Aviator 5.4.3</strong> 计算，而且在 <code>AviatorExprEvaluator</code> 里<strong>专门禁用了 <code>NewInstance / Module / LexicalScope</code> 特性</strong>——防止黑客在活动表达式里写 <code>new java.lang.Runtime()...</code> 执行远程命令（RCE 注入漏洞防护）！</li>
+        <li><strong>Security 过滤器链核心角色</strong>：请求进 <code>SecurityFilterChain</code> → 自定义 <strong><code>JwtAuthFilter</code>（继承 <code>OncePerRequestFilter</code> 保证每次请求只过一遍）</strong>解析 Bearer Token 校验签名和过期时间，构造 <code>UsernamePasswordAuthenticationToken</code> 塞入 <strong><code>SecurityContextHolder</code>（底层 ThreadLocal）</strong> → 后面的 <code>FilterSecurityInterceptor</code> 按 <code>SecurityConfig</code> 核验 <code>hasRole("USER/STAFF/MERCHANT")</code> → 没登录走 `AuthenticationEntryPoint`（401），角色不对走 `AccessDeniedHandler`（403）！</li>
+        <li><strong>水平越权铁律（SEC-4 ~ SEC-7）</strong>：Spring Security 只管了“你是店员角色能不能进核销接口（垂直权限）”，管不了“朝阳店店员拿券去核销海淀店的券（水平越权）”！所以业务代码必须自己硬从 JWT Subject/Claims 读取 <code>userId / merchantId / storeId</code> 并与目标资源归属做比对（且用 <code>StaffStatusGuard</code> 查库拦截已离职老 Token）。</li>
+        <li><strong>7 模块 DDD + ArchUnit + Aviator 规则沙箱</strong>：通过 `ArchitectureTest` 字节码强制检查 `domain` 与 `application` 对外部技术包的零引用；促销表达式用编译型 `Aviator` 沙箱禁用反射特权特性防 RCE 攻击。</li>
       </ul>
 
-      <h2>五、面试高频考题自测</h2>
+      <h2>五、自测思考</h2>
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：JWT 相比传统 Session 有什么优缺点？如果用户已经退出登录或被停用，旧 JWT 怎么让他立刻失效？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：A 方法（无事务）内部通过 <code>this.b()</code> 调用本类的 <code>@Transactional b()</code>，为什么事务不生效？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          <strong>优点</strong>：无状态、服务端不用存海量 Session，天然适配多机集群和微服务扩展。<br>
-          <strong>缺点</strong>：JWT 一旦签发在过期前天然一直有效，无法单靠本身提前吊销。<br>
-          <strong>实战解法</strong>：像我们项目 <code>StaffStatusGuard</code> 对高敏权限（店长/店员核销、反核销）<strong>查库实时校验在职状态和角色</strong>，或者在 Redis 维护一份短 TTL 的 Token 黑名单/版本号。
+          外界调用 A 方法走的是 Spring 生成的代理对象，但 A 没有加 `@Transactional` 代理直接放行到原始目标对象（Target）里；在原始对象内部调用 `this.b()`，这里的 `this` 指代的是<strong>原始纯对象自己而不是代理对象</strong>，所以根本没经过 CGLIB 切面织入开启事务！解法：把 `b()` 抽到另一个 Bean 里调用，或使用事务模板 `TransactionTemplate` 编程式控制。
         </div>
       </div>
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>06 · 微服务治理与调度：Nacos + Sentinel + XXL-JOB | 个人全栈学习博客</title>
+  <title>06 · 微服务治理、分布式理论与调度全解 | 个人全栈学习博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,73 +17,61 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill">Nacos 配置中心</span>
-          <span class="pill rose">Sentinel 限流熔断</span>
-          <span class="pill amber">XXL-JOB 分布式调度 &amp; Prometheus</span>
+          <span class="pill">阶段三 · 微服务与分布式基础（深入版）</span>
+          <span class="pill green">CAP / BASE / Nacos AP&amp;CP 原理</span>
+          <span class="pill rose">Sentinel / XXL-JOB / 雪花分布式 ID</span>
         </div>
-        <h1>06 · 微服务治理与调度实战：Nacos、Sentinel 限流、XXL-JOB 与可观测性</h1>
+        <h1>06 · 微服务治理、CAP 理论、Nacos/Sentinel/XXL-JOB 与分布式 ID 深度全解</h1>
         <p class="lead">
-          活动上线瞬间十万个人狂点试算接口怎么挡住？Redis 挂了怎么不重启就一键切开关降级？系统部署成 3 台机器后，为什么不能用 Spring 自带的 <code>@Scheduled</code> 定时关单和日终对账？一章理清生产级治理三剑客。
+          把分布式系统高频面经一次讲全：<strong>CAP 为什么不可能同时满足、BASE 最终一致性、Nacos 注册/配置推送底层原理（AP Distro vs CP Raft、长轮询）、OpenFeign 超时重试坑、Sentinel 熔断限流、XXL-JOB 分片广播与雪花算法（Snowflake）64 位及防时钟回拨</strong>。
         </p>
       </div>
 
-      <h2>一、Nacos：服务发现 + 动态配置中心（不重启改参数）</h2>
-      <p>Nacos 有两大核心职责：</p>
-      <ol>
-        <li><strong>服务注册与发现（通讯录）</strong>：当系统拆成多个微服务、每个服务有 5 台机器动态扩缩容时，服务启动主动向 Nacos 汇报自己 IP:Port 并每 5 秒发心跳；调用方从 Nacos 拉取最新健康机器列表，不再把 IP 写死在代码里。</li>
-        <li><strong>动态配置中心（遥控器）</strong>：把需要动态调整的开关（例如我们项目的 <code>app.cache.activity.enabled=true</code> 缓存开关、限流阈值、平台佣金率）托管在 Nacos。一旦 Redis 集群出现抖动，运维在 Nacos 后台把开关改成 <code>false</code> 推送，所有机器 1 秒内热生效直接降级放行，<strong>不用改代码、不用重启服务</strong>！
-        <br><em>本地开发技巧</em>：本机只想轻量跑通单体服务不启 Nacos 容器时，启动参数加上 <code>--spring.cloud.nacos.config.enabled=false</code> 即可关闭远端配置拉取报错。</li>
-      </ol>
+      <h2>一、分布式基石：CAP 定理与 BASE 理论</h2>
+      <ul>
+        <li><strong>CAP 定理（三选二，且分布式环境下 P 分区容错必选！）</strong>：
+          <ul>
+            <li><strong>C（Consistency 强一致性）</strong>：任意节点同时读到最新同一份数据；</li>
+            <li><strong>A（Availability 可用性）</strong>：每个非故障节点每次请求都必须给成功响应（哪怕可能是稍微旧一点的数据）；</li>
+            <li><strong>P（Partition Tolerance 分区容错性）</strong>：机器之间网线偶尔断掉丢包，系统不能直接全挂。</li>
+          </ul>
+          <br>由于机房网络不可能 100% 不断，<strong>P 必须保证</strong>，所以实际只能在 <strong>CP（牺牲部分可用性保绝对一致，如银行转账、ZooKeeper、Nacos 持久化配置）</strong> 和 <strong>AP（牺牲即时强一致保系统随时能响应，如普通服务注册表、电商商品缓存）</strong> 之间权衡。
+        </li>
+        <li><strong>BASE 理论</strong>：核心是<strong>基本可用 + 软状态 + 最终一致性</strong>（Outbox 发件箱 + RabbitMQ + 定时对账正是 BASE 落地典范）。</li>
+      </ul>
 
-      <h2>二、Sentinel：流量防卫兵（限流、熔断、降级）</h2>
-      <p>双十一或秒杀开团，入口突然涌入超出服务器承载 10 倍的请求，如果不做限流，整台机器被瞬间打死谁也用不了（级联雪崩）。本项目在试算入口 <code>MarketTrialController</code> 接入了 <code>@SentinelResource(value = "market_trial", blockHandler = "trialBlocked")</code>。</p>
+      <h2>二、Nacos 底层核心原理（AP 与 CP 双模式切换 + 长轮询）</h2>
+      <ul>
+        <li><strong>作为注册中心（为什么 Nacos 能既支持 AP 又支持 CP？）</strong>：
+          <ul>
+            <li><strong>临时实例（默认，AP 模式，Distro 协议）</strong>：微服务节点每 5 秒发一次心跳给 Nacos，15 秒没心跳标不健康，30 秒踢掉。就算两台 Nacos 间网络暂时断了依然能对外返回服务列表保可用；</li>
+            <li><strong>持久化实例（CP 模式，Raft 协议强一致选举）</strong>：不删实例，靠探测检查健康态。</li>
+          </ul>
+        </li>
+        <li><strong>作为配置中心（1.x 长轮询 vs 2.x gRPC 长连接推送）</strong>：修改配置（比如 <code>app.cache.activity.enabled=false</code>）后怎么秒级生效？Nacos 1.x 客户端每隔几秒发一个带有超时时间（30s）的 HTTP <strong>长轮询</strong>挂起等待：如果 30 秒内配置没改，服务端 Hold 住不回；只要第 3 秒运维改了配置，服务端立刻唤醒返回变更通知；Nacos 2.x 更是升级为 <strong>gRPC 双向长连接主动推（Push）</strong>，毫秒下发、开销极低！</li>
+      </ul>
 
-      <h3>2.1 三大核心流控算法（用接水桶类比）</h3>
+      <h2>三、OpenFeign、LoadBalancer 与超时重试天坑</h2>
+      <p>微服务间调用常通过声明式接口 <code>OpenFeign</code> + 客户端负载均衡（默认轮询 / 随机 / Nacos 同机房权重优先）。<br>
+      <strong>⚠️ 高频必考坑</strong>：OpenFeign 和 Ribbon 默认对某些接口超时会悄悄重试！如果下游是个 <code>POST 创建订单/扣款</code> 非幂等接口，超时重发直接产生两笔订单！<strong>铁律：非幂等写接口禁止自动重试（配 <code>Retryer.NEVER_RETRY</code>），并且接口内部务必做幂等校验。</strong></p>
+
+      <h2>四、Sentinel 限流熔断、XXL-JOB 调度与可观测性</h2>
+      <ul>
+        <li><strong>Sentinel 核心算法</strong>：滑动时间窗（解决固定窗临界双倍突刺）、令牌桶（Warm Up 预热应对突发小高峰）、漏桶（匀速排队保护下游）；注意区分 <strong><code>blockHandler</code>（规则拦截） vs <code>fallback</code>（业务异常降级）</strong>；熔断器有三大指标触发态（慢调用比例 / 异常比例 / 异常数），打开后直接快速失败，过熔断时长进半开试探恢复。</li>
+        <li><strong>XXL-JOB 中心调度原理</strong>：调度中心按 Cron 触发，靠调度中心内部基于数据库行锁 <code>FOR UPDATE</code> 保证多个调度中心节点不重复触发；支持轮询、故障转移、以及百万订单对账常用的<strong>分片广播</strong>（SQL 里 <code>MOD(order_id, shardTotal) = shardIndex</code> 并行提速且零重复）。</li>
+        <li><strong>Prometheus + Grafana</strong>：通过 Micrometer <code>BizMetrics</code> 记录 Counter（核销成功/失败/退款计数）与 Timer（锁单 P99 耗时分位直方图），暴露 <code>/actuator/prometheus</code> 拉取展示大盘告警。</li>
+      </ul>
+
+      <h2>五、高频系统设计基石：分布式唯一 ID（为什么选雪花算法？）</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>算法</th><th>直白原理</th><th>适合场景</th></tr></thead>
+          <thead><tr><th>方案</th><th>优点</th><th>缺点与解决（必背）</th></tr></thead>
           <tbody>
-            <tr><td><strong>滑动时间窗（Sentinel 默认 QPS 统计）</strong></td><td>解决固定窗口临界点翻倍突刺问题：把 1 秒切分成多个小格子向前滑动统计，确保任意连续 1 秒总和都不超限</td><td>常规接口限流（如每 1 秒最多 500 次试算）</td></tr>
-            <tr><td><strong>令牌桶（Warm Up 预热）</strong></td><td>系统按恒定速率往桶里放令牌，拿到令牌才放行；允许桶里攒一点余量应对短暂小突发</td><td>冷启动系统慢慢放量（防刚启动缓存未热就被打死）</td></tr>
-            <tr><td><strong>漏桶（匀速排队）</strong></td><td>不管外面洪水多大，水桶底下小孔永远按固定毫秒间隔往外滴水处理</td><td>削峰填谷（保护脆弱的下游支付/外部接口）</td></tr>
+            <tr><td><strong>UUID</strong></td><td>本地生成性能极快</td><td>32位字符串占空间、<strong>完全无序！</strong>做 MySQL 主键会导致 B+ 树频繁中间页分裂性能暴跌！</td></tr>
+            <tr><td><strong>数据库自增 / 美团 Leaf 号段模式</strong></td><td>绝对递增</td><td>单库自增瓶颈；Leaf 号段每次一次性向 DB 批量领 1000 个号缓存在本地内存发，吞吐高</td></tr>
+            <tr><td><strong>雪花算法（Snowflake · 64位 long）</strong></td><td><strong>趋势递增</strong>适合 B+ 树、不依赖数据库高性能</td><td><strong>结构（背下来）：1位符号(0) + 41位毫秒时间戳(可用69年) + 10位机器ID(机房+机器，1024台) + 12位毫秒内序列号(每毫秒单机4096个)</strong>。<br>⚠️ <strong>时钟回拨坑</strong>（机器时间往回跳会生成重复 ID！）：小幅回拨（几毫秒）直接自旋等时间追上；大幅回拨直接报错摘除或切换备用机器 ID，并记得传给前端 JSON 要转 <code>String</code> 防 19 位丢精度！</td></tr>
           </tbody>
         </table>
-      </div>
-
-      <div class="callout warn">
-        <div class="callout-title">⚠️ 易错点：<code>blockHandler</code> 和 <code>fallback</code> 有什么区别？</div>
-        <ul>
-          <li><strong><code>blockHandler</code></strong>：只管被 Sentinel 自己规则拦截的情况（抛出 <code>BlockException</code>，如 QPS 超了直接返回错误码 <code>9003 请求过于频繁</code>，不进全局异常处理器）；</li>
-          <li><strong><code>fallback</code></strong>：管的是你业务方法内部自己抛出了其他 Java 运行时异常（如连数据库挂了，融断后走兜底返回）。</li>
-        </ul>
-      </div>
-
-      <h2>三、XXL-JOB 分布式调度：为什么不用 Spring 原生 <code>@Scheduled</code>？</h2>
-      <p>在我们的 <code>TradeJobHandler.java</code> 里承载了关单、团到期退款、Outbox 补偿，以及 v2.0 规划的冷静期推进、门店日结算单、资金对账任务。为什么面试官特别认可把 <code>@Scheduled</code> 换成 <strong>XXL-JOB</strong>？</p>
-      <div class="compare-grid">
-        <div class="compare-box bad">
-          <div class="callout-title" style="color:var(--danger);">❌ 单机 @Scheduled 在集群下的灾难</div>
-          <p style="font-size:13.5px;">
-            部署了 3 台服务器时，凌晨 2 点 3 台机器会<strong>同时跑三次日结算任务</strong>！不仅浪费资源还可能并发插重账单；而且想临时手工重跑一次只能改代码重新发布；跑失败了连个可视化重试按钮都没有。
-          </p>
-        </div>
-        <div class="compare-box good">
-          <div class="callout-title" style="color:var(--success);">✅ XXL-JOB 中心调度 + 业务幂等</div>
-          <p style="font-size:13.5px;">
-            调度中心靠数据库锁抢占保证统一协调：多台执行器（Executor）可以选<strong>轮询、故障转移（1 台挂了自动换下 1 台跑）、或者分片广播</strong>（比如 1 号机扫单号订单，2 号机扫双号订单并行提速）；且管理后台随时能看日志、手工点“执行一次”。
-          </p>
-        </div>
-      </div>
-
-      <h2>四、可观测性：Prometheus + Grafana + Spring Boot Actuator</h2>
-      <p>系统上线后不能盲开！我们在项目中通过 Micrometer 埋点封装了 <code>BizMetrics</code>（如锁单耗时、核销成功/门店不匹配计数、退款计数），通过 Spring Boot Actuator 暴露 <code>/actuator/prometheus</code> 指标接口，由 <strong>Prometheus</strong> 定时拉取指标存成时序数据，再交给 <strong>Grafana</strong> 画出实时监控大盘（QPS 曲线、P99 响应时间、失败率突增报警）。</p>
-
-      <h2>五、面试高频考题自测</h2>
-      <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：如果用 XXL-JOB 分片广播执行百万订单对账，怎么防止两台机器扫到同一批订单？</span><span class="qa-icon">看解析 ▼</span></button>
-        <div class="qa-a">
-          执行器调用 <code>XxlJobHelper.getShardIndex()</code>（当前分片序号，如 0 或 1）和 <code>getShardTotal()</code>（总分片数 2）。SQL 里直接加上取模过滤 <code>AND MOD(order_id, #{shardTotal}) = #{shardIndex}</code>，1 号机只算偶数单，2 号机只算奇数单，天然不重不漏、吞吐翻倍！
-        </div>
       </div>
 
       <div id="chapter-footer"></div>

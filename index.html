@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Java 全栈与 AI 项目实战博客 · 从零基础到中间件与系统架构</title>
+  <title>Java 后端与 AI 校招全栈学习百科 · 19 篇深挖面经指南</title>
   <link rel="stylesheet" href="assets/style.css" />
   <script defer src="assets/app.js"></script>
 </head>
@@ -13,26 +13,27 @@
   <div class="home-wrap">
     <section class="hero-banner">
       <div class="tag-row">
-        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">从 Java 基础 → Spring 后端 → 中间件 → AI &amp; 商业项目</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">14 篇系统长文 · 完全覆盖两大项目</span>
+        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">对齐简历全部技能 · 替代网课与零散面经</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">19 篇深度长文 · 计网/OS/算法/Java/中间件/AI</span>
       </div>
-      <h1>Java 基础 · 后端生态 · 中间件与实战项目学习百科</h1>
+      <h1>Java 后端与 AI 应用开发 · 零基础到校招通关学习百科</h1>
       <p>
-        从最基础的 Java OOP、集合与 HTTP 讲起，一路推进到 Spring Boot 3 自动装配、MyBatis-Plus、Redis/MySQL/RabbitMQ/Nacos/Sentinel/XXL-JOB/Nginx/PgVector 全套中间件，最后贯通「<strong>group-buy-platform 本地生活清结算平台</strong>」与「<strong>PipeScope AI Agent 工作台</strong>」。
+        完全对齐个人简历与两大实战项目（<strong>group-buy-platform</strong> &amp; <strong>PipeScope</strong>）。从计算机网络/操作系统/算法、Java 源码集合并发 JVM、Spring 三级缓存与设计模式、全套中间件深挖，直通系统设计场景题与双项目 30 分钟口述讲稿。
       </p>
       <div class="search-box">
-        <input id="search-input" type="search" placeholder="搜索知识点（如：hashmap、自动装配、redis、mvcc、nginx、mcp、尾差）..." />
+        <input id="search-input" type="search" placeholder="全站秒搜考点（如：三次握手、epoll、lru、hashmap、三级缓存、幻读、mcp、秒杀）..." />
       </div>
       <div id="progress-summary" style="margin-top:16px;font-size:13.5px;color:#cbd5e1;"></div>
     </section>
 
     <div class="callout info" style="margin-bottom:20px;">
-      <div class="callout-title">🗺️ 零基础四阶段晋级路线（按顺序点进下面阶段标签即可专心刷完一轮）</div>
-      <div style="font-size:13.5px;color:var(--text-muted);line-height:1.75;">
-        <strong>阶段一 Java 基础与并发</strong>：基础语法/OOP/Stream → ArrayList/HashMap/ConcurrentHashMap → Java 21 并发与 JVM<br>
-        <strong>阶段二 Java 后端与 Spring</strong>：HTTP/Tomcat MVC/CORS → JDBC/MyBatis-Plus/DTO → Spring Boot 自动装配/Security JWT/DDD<br>
-        <strong>阶段三 核心中间件全家桶</strong>：Redis 全面通关 → MySQL 8 InnoDB → RabbitMQ Outbox → Nacos/Sentinel/XXL-JOB → Nginx/PgVector/Aviator<br>
-        <strong>阶段四 AI、商业实战与工程化</strong>：Spring AI Alibaba/MCP/RAG → 券包部分退款/反核销/不可变清结算 → Maven/Docker/Testcontainers/Vue 3
+      <div class="callout-title">🗺️ 五阶段体系化刷课路线（覆盖大厂与银行校招高频八股 95%+）</div>
+      <div style="font-size:13.5px;color:var(--text-muted);line-height:1.78;">
+        <strong>阶段〇 计算机基石</strong>：计算机网络（TCP/HTTPS）→ 操作系统（进程线程/epoll/Linux 排障）→ 数据结构与手撕母题<br>
+        <strong>阶段一 Java 核心源码</strong>：基础语法/反射动态代理 → HashMap 1.7/1.8 源码与集合 → 并发 CAS/AQS/虚拟线程与 JVM 调优<br>
+        <strong>阶段二 后端与架构模式</strong>：Web MVC 与 XSS/CSRF → MyBatis 架构与防注入 → Spring Boot/三级缓存/事务/Security → 设计模式<br>
+        <strong>阶段三 中间件深水区</strong>：Redis 全家桶 → MySQL 日志与分库分表 → RabbitMQ Outbox → 微服务 CAP/Nacos/雪花ID → Nginx/PgVector/Aviator<br>
+        <strong>阶段四 AI、商业与面经实战</strong>：PipeScope/RAG/MCP/HITL → 商业清结算 5 张工程图 → 高频系统设计与双项目讲稿 → Docker/Vue 全栈
       </div>
     </div>
 
@@ -81,7 +82,7 @@
         });
 
         if (!matched.length) {
-          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">当前阶段下没有找到包含「${filter}」的专题，试试切回“全部 14 大专题”或换个关键词。</div>`;
+          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">当前阶段下没有找到包含「${filter}」的专题，试试切回“全部 19 大专题”或换个关键词。</div>`;
           return;
         }
 

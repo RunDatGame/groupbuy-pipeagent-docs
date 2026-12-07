@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>04 · Java 21 并发编程与 JVM 核心 | 个人全栈学习博客</title>
+  <title>04 · Java 21 并发编程与 JVM 深度全解 | 个人全栈学习博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,106 +17,97 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill green">Java 21 LTS</span>
-          <span class="pill">JMM / volatile / 锁升级 / AQS</span>
-          <span class="pill amber">线程池 &amp; CountDownLatch 并发压测</span>
+          <span class="pill green">阶段一 · 并发与 JVM（深度全解版）</span>
+          <span class="pill">CAS / AQS / ThreadLocal / 虚拟线程</span>
+          <span class="pill rose">类加载双亲委派 / 三色标记 GC / 参数调优</span>
         </div>
-        <h1>04 · Java 21 并发编程与 JVM 核心：从内存模型到多线程压测实战</h1>
+        <h1>04 · Java 21 并发编程与 JVM 虚拟机深度全解（含真实压测与内存调优）</h1>
         <p class="lead">
-          你两个项目都统一运行在 <strong>Java 21 LTS</strong> 上，到处都是不可变 <code>record</code>、<code>switch</code> 模式匹配和多线程并发竞态。这一章把校招最爱追问的 Java 21 新特性、JVM 运行时内存与垃圾回收、JMM 可见性、<code>synchronized</code> vs <code>ReentrantLock</code>、线程池 7 大参数、以及怎么手写 <code>CountDownLatch</code> 证明你的接口抗住并发不超卖全部讲透。
+          把阿里面经最怕问的 <strong>JVM 类加载双亲委派 &amp; 三色标记 GC 收集器</strong>、字节/拼多多必问的 <strong>CAS 三大缺点 + AQS 源码队列 + ThreadLocal WeakReference 内存泄漏</strong>、2026 热点 <strong>Java 21 虚拟线程 Pinning 问题</strong>，全部一次讲深讲透。
         </p>
       </div>
 
-      <h2>一、Java 21 实用核心特性（别只停留在 Java 8 了）</h2>
+      <h2>一、线程状态机与 <code>sleep()</code> vs <code>wait()</code></h2>
       <ul>
-        <li><strong><code>record</code> 不可变数据类（本项目 DTO 与领域模型标配）</strong>：像 <code>RefundOrder</code>、<code>CopilotDraftRespDTO</code>、<code>Coupon</code> 全用 <code>record</code> 一行定义！编译器自动帮你生成 <code>final</code> 字段、全参构造、只读访问器、<code>equals/hashCode/toString</code>，天然线程安全，彻底告别冗长的 Getter/Setter 样板代码。</li>
-        <li><strong>增强 <code>switch</code> 表达式（带漏分支编译检查）</strong>：在 <code>RedeemCouponCmdExe</code> 里根据枚举返回精确错误码时，Java 21 <code>switch (coupon.status()) { case REDEEMED -&gt; ... }</code> 直接返回值，漏了枚举值直接提示。</li>
-        <li><strong>虚拟线程（Virtual Threads，Project Loom）</strong>：Java 21 王炸特性！传统平台线程和操作系统内核线程 1:1 绑定（创建 1 个占 ~1MB 栈内存，开几千个就 OOM）；虚拟线程由 JVM 在用户态轻量调度，遇网络 I/O（如等大模型 HTTP 响应或查库）自动让出载体线程——一台机器轻松跑<strong>十万级并发请求</strong>（Spring Boot 3.2+ 只需配 <code>spring.threads.virtual.enabled=true</code>，注意内部别在 <code>synchronized</code> 块里做长阻塞导致 pin 住载体线程，可用 <code>ReentrantLock</code>）。</li>
+        <li><strong>Java 线程 6 大状态（<code>Thread.State</code> 枚举）</strong>：<code>NEW</code>（刚创建未 start） → <code>RUNNABLE</code>（就绪或正在运行中） → 遇到 <code>synchronized</code> 抢不到锁进 <code>BLOCKED</code>（阻塞） / 遇到 <code>Lock/wait()/join()</code> 进 <code>WAITING</code>（无限等）或 <code>TIMED_WAITING</code>（限时等，如 <code>sleep</code>） → <code>TERMINATED</code>（执行结束）。</li>
+        <li><strong><code>Thread.sleep()</code> vs <code>Object.wait()</code> 核心区别</strong>：① <code>sleep</code> 来自 Thread，抱着锁原地睡觉（<strong>绝不释放锁</strong>），到点自动醒；② <code>wait</code> 来自 Object，必须在 <code>synchronized</code> 块里调，会<strong>立刻释放锁让别人进来</strong>，直到别人调 <code>notify/notifyAll</code>（注意防止虚假唤醒，必须在 <code>while(!条件)</code> 循环里 wait！）。</li>
       </ul>
 
-      <h2>二、JMM（Java 内存模型）与并发三大难题</h2>
-      <p>多核 CPU 每个核心都有自己的高速缓存，为了解决缓存数据不一致，Java 定义了 JMM 规范，围绕三个特性：</p>
+      <h2>二、JMM（Java 内存模型）与 <code>volatile</code> 底层原理</h2>
+      <p>CPU 高速缓存让多核并发出现可见性与乱序问题。<code>volatile</code> 靠 CPU 插入 <strong>内存屏障（Memory Barrier）</strong> 做到两条：</p>
       <ol>
-        <li><strong>可见性（<code>volatile</code>）</strong>：一个线程改了变量，另一个线程立刻能看到。<code>volatile</code> 会插入内存屏障：写操作立刻刷新回主内存，读操作作废本地缓存去主内存拿最新值。</li>
-        <li><strong>有序性（防指令重排）</strong>：CPU 和编译器为了加速可能会调换没依赖的两行代码顺序，但多线程下可能把“还没初始化完的对象半成品”暴露出去（经典案例：单例模式 DCL 双重检查锁必须加 <code>volatile</code>）。</li>
-        <li><strong>原子性（⚠️ <code>volatile</code> 不保证原子性！）</strong>：比如 <code>count++</code> 其实分三步（读、加 1、写回），两个线程各加一次最后可能只加了 1。原子性必须靠 <strong><code>AtomicInteger</code>（底层 Unsafe CAS 自旋）</strong> 或 <strong>锁（<code>synchronized</code> / <code>Lock</code>）</strong>。</li>
+        <li><strong>保证可见性</strong>：写完 <code>volatile</code> 变量强制立即刷新回主内存，并让其他核对应缓存行失效（MESI 缓存一致性协议）；</li>
+        <li><strong>禁止指令重排</strong>（比如双重检查锁单例 <code>instance = new Singleton()</code> 拆分成了“1.分配内存 → 2.初始化对象 → 3.引用赋值”，不加 <code>volatile</code> 可能把 2 和 3 重排，让另一个线程拿到还没初始化完的半成品对象！）；</li>
+        <li><strong>⚠️ 依然不保证原子性</strong>：<code>i++</code> 分三步读写，并发加加依然少计数，必须用 <code>AtomicInteger / LongAdder</code> 或锁。</li>
       </ol>
 
-      <h2>三、锁体系精讲：<code>synchronized</code> 锁升级 vs <code>ReentrantLock</code> / AQS</h2>
+      <h2>三、CAS 底层与 <code>AQS</code>（<code>ReentrantLock / CountDownLatch</code> 共同基石）</h2>
+      <h3>3.1 JVM 的 CAS 怎么实现的？有哪三大缺陷？</h3>
       <ul>
-        <li><strong>JDK 6 以后 <code>synchronized</code> 早就不是“笨重锁”了，它会随竞争激烈程度自动升级</strong>：
-          <code>无锁</code> → <code>偏向锁（仅 1 个线程反复进，只贴个标签；JDK 15+ 默认废弃）</code> → <code>轻量级锁（CAS 自旋抢锁，不挂起线程）</code> → <code>重量级锁（自旋还抢不到就交给操作系统 Mutex 阻塞队列挂起）</code>。</li>
-        <li><strong><code>ReentrantLock</code>（底层基于 AQS 抽象队列同步器）比 <code>synchronized</code> 多了哪些高级能力？</strong>
-          ① 可以设等待超时 <code>tryLock(3, TimeUnit.SECONDS)</code>；② 支持等待可中断；③ 可以选<strong>公平锁 / 非公平锁</strong>（默认非公平吞吐更高）；④ 支持多个精准唤醒条件 <code>Condition</code>。</li>
+        <li>Java 里的 <code>AtomicInteger</code> 底层调用 <code>Unsafe.compareAndSwapInt</code>，最终映射成 CPU 一条硬件原子指令（x86 上是带 `LOCK` 前缀的 <strong><code>cmpxchg</code></strong>），从硬件层面保证“比较旧值并交换新值”不可被打断。</li>
+        <li><strong>CAS 的三大缺陷（必背！）</strong>：
+          <ol>
+            <li><strong>ABA 问题</strong>：线程 1 读到值 A，中途线程 2 把它改成 B 又改回 A，线程 1 以为没变过直接 CAS 成功了（危险！）。解法：<strong>加版本号戳 <code>AtomicStampedReference</code></strong>（就像我们业务里加乐观锁 <code>version</code> 或 <code>active_verify_id</code> 锚定那一次具体核销！）；</li>
+            <li><strong>高并发空转自旋耗 CPU</strong>：碰撞极其剧烈时线程一直 while 循环重试空烧 CPU（所以并发累加计数器别用 AtomicLong，改用分段累加的 <strong><code>LongAdder</code></strong>）；</li>
+            <li><strong>只能保证单个共享变量的原子性</strong>（多个变量绑在一起还得用锁或打包成一个 <code>AtomicReference</code> 对象）。</li>
+          </ol>
+        </li>
       </ul>
 
-      <h2>四、线程池 7 大参数（背熟不如理解透！）</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>参数名</th><th>餐厅厨房比喻</th><th>实战避坑提醒</th></tr></thead>
-          <tbody>
-            <tr><td><code>corePoolSize</code></td><td>正式长期厨师人数</td><td>CPU 密集型设为 <code>N核 + 1</code>；I/O（调大模型/数据库）密集型可设 <code>2*N核</code> 或直接用虚拟线程</td></tr>
-            <tr><td><code>maximumPoolSize</code></td><td>高峰期最多临时扩招总人数</td><td>只有在“正式厨师全忙 AND 等餐区（工作队列）也放满了”才招临时工</td></tr>
-            <tr><td><code>keepAliveTime</code></td><td>闲下来多久解雇临时工</td><td>非核心线程空闲回收时间</td></tr>
-            <tr><td><code>workQueue</code></td><td>点单待炒小纸条挂架</td><td><strong>⚠️ 绝不用 <code>Executors.newFixedThreadPool</code>！</strong> 它内部队列长度是 21 亿（<code>Integer.MAX_VALUE</code>），请求一多直接内存溢出 OOM！必须手动 <code>new ThreadPoolExecutor</code> 并设<strong>有界队列</strong></td></tr>
-            <tr><td><code>threadFactory</code></td><td>给新厨师统一发工牌</td><td>一定要自定义有意义的线程名前缀（如 <code>outbox-disp-</code>），线上出事看日志一目了然</td></tr>
-            <tr><td><code>handler</code>（4 大拒绝策略）</td><td>门外排队也满了怎么办</td><td>默认 <code>AbortPolicy</code>（抛异常报警）；想不丢任务可让调用方线程自己先帮忙跑（<code>CallerRunsPolicy</code>）；千万别乱用 <code>DiscardPolicy</code> 悄悄扔掉不报警</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <h3>3.2 一图看懂 <code>AQS</code>（AbstractQueuedSynchronizer）</h3>
+      <p>为什么写并发必须懂 AQS？因为 <code>ReentrantLock</code>、<code>CountDownLatch</code>、<code>Semaphore</code>、<code>ReentrantReadWriteLock</code> 全是 AQS 的孩子！</p>
+      <ul>
+        <li><strong>AQS 核心就两样东西</strong>：一个用 <code>volatile int</code> 修饰的状态位 <strong><code>state</code></strong> + 一个由双向链表构成的 <strong>CLH 阻塞等待队列</strong>。</li>
+        <li><strong>工作流程</strong>：比如 `ReentrantLock` 初始化 `state = 0`。线程来抢锁时用 CAS 把 `0 → 1`：抢赢了就把自己设为当前持有线程（同一线程可重入直接让 `state++` 到 2、3...，释放几次减回 0）；没抢赢的线程被封装成 `Node` 挂进双向链表尾巴上调用 `LockSupport.park()` 安心睡觉，等持锁人释放时唤醒队头节点来抢锁！</li>
+        <li><strong><code>CountDownLatch</code> vs <code>CyclicBarrier</code> vs <code>Semaphore</code></strong>：<code>CountDownLatch</code> 像裁判发令枪/等 10 个人全跑完，<strong>一次性减到 0 不能复用</strong>；<code>CyclicBarrier</code> 像旅游大巴人齐发车，发完一轮可重置循环再用；<code>Semaphore</code> 是停车场 5 个车位限流通行证。</li>
+      </ul>
 
-      <h2>五、实战武器：用 <code>CountDownLatch</code> 写并发抢券/退款碰撞测试</h2>
-      <p>在你的团购项目（<code>ConcurrencyIT</code> 和即将做的部分退款并发碰撞测试）里，想验证“10 个线程同一毫秒抢同一张券，是否真的只有 1 个核销成功、其余全拦截回滚”，不能靠 <code>for</code> 循环顺序跑，必须像百米赛跑发令枪一样让线程齐刷刷起跑：</p>
+      <h2>四、<code>ThreadLocal</code> 原理与内存泄漏图解 + Java 21 虚拟线程避坑</h2>
+      <ul>
+        <li><strong>底层结构</strong>：不是 ThreadLocal 自己存了一个大 Map！正相反——每个 <code>Thread</code> 线程对象自己身上挂了一个私有 Map（<code>ThreadLocalMap</code>），Key 是那个 <code>ThreadLocal</code> 对象本身（<strong>弱引用 <code>WeakReference</code></strong>），Value 是你存的业务上下文（<strong>强引用</strong>）。</li>
+        <li><strong>为什么用完不调 <code>remove()</code> 会内存泄漏？</strong> 就算外面把 ThreadLocal 引用置 null，由于 Key 是弱引用下次 GC 被收掉了，变成一条 <code>&lt;null, 业务大对象&gt;</code> 的废 Entry；但因为线程池里的工作线程长期不死，这条强引用链 <code>Thread → ThreadLocalMap → Entry → Value</code> 永远断不了，久而久之直接 OOM！而且下个复用的请求还会读到脏数据！</li>
+        <li><strong>Java 21 虚拟线程的 <code>synchronized Pinning</code> 陷阱</strong>：如果在虚拟线程里跑 <code>synchronized { 查库/调AI }</code>，因为 JVM 监视器把虚拟线程死死钉死在底层内核载体线程上（Pinning），一旦卡住会把真正宝贵的 CPU 线程堵光！高并发 IO 阻塞块里应改用 <strong><code>ReentrantLock</code></strong>，传上下文则推荐 Java 21 <code>ScopedValue</code> 替代 <code>ThreadLocal</code>。</li>
+      </ul>
+
+      <h2>五、线程池 7 大参数、<code>CompletableFuture</code> 与 <code>CountDownLatch</code></h2>
+      <p>复习核心坑：<strong>绝不用 <code>Executors</code> 自带工厂创建线程池</strong>（<code>Fixed/Single</code> 无界队列 OOM；<code>Cached</code> 最多开 21 亿线程 OOM），一律手动 <code>new ThreadPoolExecutor(...)</code> 指定有界队列和有意义线程名。</p>
+      <p>并行编排用 <strong><code>CompletableFuture</code></strong>（如试算或调查时同时并查活动主表与门店白名单）：<code>supplyAsync(..., customPool)</code> + <code>allOf(...).orTimeout(3, SECONDS)</code>——务必传入自定义业务线程池，别全都挤占默认的 <code>ForkJoinPool.commonPool()</code>（默认核心线程数只有 CPU核数-1，跑慢 IO 会拖垮整个服务并行流！）。</p>
       <div class="code-wrap">
-        <div class="code-head"><span>并发碰撞测试标准骨架（发令枪 + 裁判等终点）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>int threads = 10;
-ExecutorService pool = Executors.newFixedThreadPool(threads);
-CountDownLatch ready = new CountDownLatch(threads); // 确保 10 个线程全部就位
-CountDownLatch gun   = new CountDownLatch(1);       // 发令枪：所有线程卡在这等一齐开跑！
-CountDownLatch done  = new CountDownLatch(threads); // 主线程等全部跑完统计战果
-AtomicInteger redeemOk = new AtomicInteger();
-AtomicInteger refundOk = new AtomicInteger();
-
-for (int i = 0; i &lt; threads; i++) {
-    final boolean isRedeem = (i % 2 == 0);
+        <div class="code-head"><span>并发碰撞测试标准骨架（发令枪 + 统计核销退款互斥）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>CountDownLatch ready = new CountDownLatch(10);
+CountDownLatch gun   = new CountDownLatch(1);
+CountDownLatch done  = new CountDownLatch(10);
+AtomicInteger successCount = new AtomicInteger();
+for (int i = 0; i &lt; 10; i++) {
+    final boolean redeem = (i % 2 == 0);
     pool.submit(() -&gt; {
         ready.countDown();
         try {
-            gun.await(); // 齐步等待发令枪响！
-            if (isRedeem) {
-                redeemCouponCmdExe.execute(code, staffId, storeId);
-                redeemOk.incrementAndGet();
-            } else {
-                applyRefundCmdExe.execute(outTradeNo, userId, List.of(couponId));
-                refundOk.incrementAndGet();
-            }
-        } catch (Exception ignored) {
-            // 被 CAS 拦截抛 AppException 属于预期安全失败
-        } finally {
-            done.countDown();
-        }
+            gun.await(); // 10个线程同时撞线开抢！
+            if (redeem) redeemCmd.execute(...); else refundCmd.execute(...);
+            successCount.incrementAndGet();
+        } catch (Exception ignored) { } finally { done.countDown(); }
     });
 }
-ready.await(); // 等 10 个全准备妥当
-gun.countDown(); // 砰！同毫秒并发撞车
-done.await();
-assertThat(redeemOk.get() + refundOk.get()).isEqualTo(1); // 铁证：绝不既吃又退！</pre>
+ready.await(); gun.countDown(); done.await();
+assertThat(successCount.get()).isEqualTo(1);</pre>
       </div>
 
-      <h2>六、JVM 内存结构与 GC（垃圾回收）简明精要</h2>
+      <h2>六、JVM 深度全解：类加载双亲委派、垃圾回收三色标记与参数调优</h2>
+      <h3>6.1 类加载 5 阶段与“双亲委派模型”</h3>
+      <p>类从磁盘 `.class` 进 JVM 经历：<code>加载 → 验证 → 准备（static 变量先赋零值，static final 常量直接赋值） → 解析 → 初始化（执行静态代码块）</code>。</p>
       <ul>
-        <li><strong>运行时内存 5 大区</strong>：
-          ① <strong>堆（Heap，最大，线程共享）</strong>：几乎所有 <code>new</code> 出来的对象都在这里，也是 GC 主战场；② <strong>元空间（Metaspace，用机器本地内存）</strong>：存类信息、常量池；③ <strong>虚拟机栈（线程私有）</strong>：存方法栈帧与局部变量（递归死循环会报 <code>StackOverflowError</code>）；④ 本地方法栈；⑤ 程序计数器。</li>
-        <li><strong>分代垃圾回收直觉</strong>：大多数对象朝生夕死（一次请求产生的 DTO 用完毫秒内变成垃圾）。堆分为<strong>新生代（Eden + S0 + S1，占 1/3）</strong>和<strong>老年代（Tenured，占 2/3）</strong>。每次 Minor GC 用<strong>复制算法</strong>清扫新生代（快且无内存碎片）；躲过默认 15 次（<code>MaxTenuringThreshold</code>）还活着的大对象/长期缓存进老年代；老年代满了触发代价高昂且会明显卡顿（STW）的 Full GC。Java 17/21 默认垃圾回收器是 <strong>G1 GC</strong>（把堆切成一个个 Region 块，优先回收垃圾最多的区域，控停顿时间）；追求亚毫秒超低延迟可用 <strong>ZGC</strong>（<code>-XX:+UseZGC -XX:+ZGenerational</code>）。</li>
+        <li><strong>双亲委派模型（从小到大层层向上甩锅）</strong>：启动类加载器（Bootstrap） ← 扩展/平台类加载器（Platform） ← 应用类加载器（AppClassLoader）。收到加载请求先不自己加载，一路甩给爸爸直到最顶层老祖宗；爸爸找不到才让儿子加载。<strong>核心意义</strong>：① 防止重复加载；② <strong>安全保护</strong>：就算黑客自己写一个恶意的 <code>java.lang.String</code>，因为最终由最顶层 Bootstrap 加载 JDK 真 String，永远无法篡改核心类库！</li>
+        <li><strong>什么时候打破双亲委派？（加分必答！）</strong> ① <strong>JDBC 驱动（SPI）</strong>：核心 <code>DriverManager</code> 在顶层加载器里，想加载下面具体 <code>mysql-connector.jar</code> 必须靠线程上下文类加载器逆向委托；② <strong>Tomcat</strong> 为了让部署在同一个 Tomcat 里的两个 Web 应用分别用不同版本 Spring 互不冲突，各自用独立 <code>WebAppClassLoader</code> 先自己加载再委派。</li>
       </ul>
 
-      <h2>七、面试高频考题自测</h2>
-      <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：<code>ThreadLocal</code> 是干嘛的？为什么用完必须 <code>remove()</code>？</span><span class="qa-icon">看解析 ▼</span></button>
-        <div class="qa-a">
-          <code>ThreadLocal</code> 给每个线程发一个私有储物格（线程独享副本，如 JWT 鉴权后把当前登录用户上下文暂存，或 Spring 事务把数据库连接绑在当前线程里）。因为线程池里的核心线程是<strong>长期复用的、不会销毁</strong>，如果用完不调 <code>remove()</code>，不仅下个用户的请求可能读到上个人的残留脏身份（越权事故！），而且 <code>ThreadLocalMap</code> 的 Key 是弱引用但 Value 是强引用，会导致<strong>内存泄漏 OOM</strong>。
-        </div>
-      </div>
+      <h3>6.2 GC Roots、三色标记与收集器对比</h3>
+      <ul>
+        <li><strong>哪些对象可以当 GC Roots（存活判断起点）？</strong> ① 虚拟机栈/本地方法栈里正在引用的局部变量；② 方法区里的类静态属性与常量引用的对象；③ 被 <code>synchronized</code> 持有的锁对象。</li>
+        <li><strong>三色标记法（CMS / G1 并发标记怎么不误杀对象？）</strong>：白（未访问，最后回收）、灰（自己活，孩子没查完）、黑（自己和孩子全查完，铁定存活）。并发标记时如果用户线程断开灰色到白色的引用，又让黑色节点指向那个白色节点，就可能发生<strong>漏标（误杀活对象！）</strong>。CMS 用增量更新（Incremental Update：记下黑节点新连出的引用重扫），<strong>G1 用 SATB（原始快照：记录灰节点断开前的老指向，保护它本轮不被误杀）</strong>，极其高效！</li>
+        <li><strong>主流 GC 收集器对比</strong>：<strong>CMS</strong>（并发标记清除，延迟低但产生内存碎片、老年代并发失败退化 Serial Old 极其卡顿，JDK 14 已移除）；<strong>G1（Java 17/21 默认推荐）</strong>（把堆划成等大 Region，混合回收 + 可预测最大停顿时间 `-XX:MaxGCPauseMillis=200`）；<strong>ZGC（Java 21 分代 ZGC）</strong>（染色指针 + 读屏障，哪怕几百 GB 大堆停顿也稳定在 <strong>1 毫秒以内</strong>！）。</li>
+        <li><strong>常用生产启动调优参数</strong>：<code>-Xms2g -Xmx2g</code>（初始堆与最大堆设为一样，防止运行时反复向操作系统申请缩放抖动）、<code>-XX:+UseG1GC -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/logs/oom.hprof</code>（一旦内存溢出自动保留现场快照，事后用 MAT / VisualVM 打开一眼看穿哪个大对象撑爆内存）。</li>
+      </ul>
 
       <div id="chapter-footer"></div>
     </main>

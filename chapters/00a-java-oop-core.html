@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>00a · Java 基础与面向对象核心 | 个人全栈学习博客</title>
+  <title>00a · Java 核心与面向对象深度全解 | 个人全栈学习博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/app.js"></script>
 </head>
@@ -17,96 +17,105 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill green">阶段一 · Java 地基</span>
-          <span class="pill">OOP / String / 异常 / 泛型</span>
-          <span class="pill amber">Lambda / Stream / Optional</span>
+          <span class="pill green">阶段一 · Java 地基（全面扩充版）</span>
+          <span class="pill">OOP / 反射 / 动态代理 / 注解</span>
+          <span class="pill amber">BigDecimal / 异常陷阱 / Stream &amp; SPI</span>
         </div>
-        <h1>00a · Java 基础与现代语法通关：看懂项目源码前必须掌握的基本功</h1>
+        <h1>00a · Java 核心与现代语法深度全解：扫清项目源码与一面基础全部障碍</h1>
         <p class="lead">
-          很多同学学完基础语法后，一打开 Spring Boot 项目还是发懵：“为什么类上写 <code>implements</code>？为什么到处传 <code>&lt;T&gt;</code>？为什么一行 <code>.stream().map(...).toList()</code> 能顶过去十行 for 循环？”这一章专门扫清阅读你两个项目源码的所有 Java 语法障碍。
+          一份能真正代替基础课程的 Java SE 通关教程。从基本类型包装类缓存池、<code>String</code> 内存模型、<code>Object</code> 与深浅拷贝、异常 <code>finally</code> 陷阱、<strong>反射与动态代理（JDK vs CGLIB）</strong>、自定义注解与 SPI 机制，到 Java 8~21 Lambda/Stream/Record 全覆盖，每一块都对照真实面经考法与项目源码讲透。
         </p>
       </div>
 
-      <h2>一、数据类型、值传递与 <code>Integer</code> / <code>String</code> 高频暗坑</h2>
-      <h3>1.1 基本类型 vs 包装类（为什么实体类 ID 全用 <code>Long</code> 而不用 <code>long</code>？）</h3>
+      <h2>一、数据类型、值传递与 <code>Integer / String / BigDecimal</code> 高频考点</h2>
+      <h3>1.1 8 大基本类型、包装类与 <code>-128~127</code> 缓存池</h3>
       <ul>
-        <li><strong>8 大基本类型</strong>：<code>byte/short/int/long/float/double/char/boolean</code>（直接存数值本身，默认值如 <code>0</code> 或 <code>false</code>，不能为 <code>null</code>）。</li>
-        <li><strong>对应包装类</strong>：<code>Integer / Long / BigDecimal / Boolean</code> 等（是对象，可以为 <code>null</code>）。
-          <br><strong>项目里怎么选？</strong> 数据库表的主键（如新建草稿或插入前还没生成自增 ID）或“可能没填的可选字段（如 <code>tagId</code>、<code>storeId</code>）”必须用包装类 <strong><code>Long</code></strong>（没传就是 <code>null</code>）；而如果业务里这个数绝对不能空、且用来做高频运算（比如 <code>userId</code> 已鉴权拿到后），用基本类型 <code>long</code> 避免反复自动拆箱空指针（<code>NullPointerException</code>）。</li>
+        <li><strong>8 大基本类型占字节</strong>：<code>byte(1) / short(2) / int(4) / long(8) / float(4) / double(8) / char(2) / boolean(约1字节)</code>。</li>
+        <li><strong>什么时候用 <code>Long</code>，什么时候用 <code>long</code>？</strong> 数据库主键、可能未传入的字段（如活动 <code>tagId</code>）必须用包装类 <code>Long</code>（允许 <code>null</code>）；已在鉴权层拿到的确定非空 ID（如 <code>userId</code>）用基本类型 <code>long</code> 防止拆箱空指针（<code>NullPointerException</code>）。</li>
+        <li><strong>面试陷阱：自动装箱缓存池</strong>：Java 对 <code>Byte / Short / Integer / Long</code> 的 <strong><code>-128 ~ 127</code></strong>（以及 <code>Character 0~127</code>、<code>Boolean</code>）提前缓存复用对象：<code>Integer a = 100, b = 100</code> 时 <code>a == b</code> 为 <code>true</code>；但换成 <code>1000</code> 时会 <code>new</code> 两个不同对象，<code>==</code> 直接变 <code>false</code>！<br><strong>铁律</strong>：包装类判等一律用 <strong><code>Objects.equals(a, b)</code></strong>！</li>
       </ul>
 
-      <div class="callout warn">
-        <div class="callout-title">⚠️ 经典坑：<code>==</code> vs <code>equals()</code> 与 <code>Integer -128~127</code> 缓存池</div>
-        <p style="margin:6px 0;">
-          对对象用 <code>==</code> 比的是<strong>内存地址是不是同一个对象</strong>；用 <code>.equals()</code>（或更安全的 <code>Objects.equals(a, b)</code>，防 <code>a == null</code> 报错！）比的才是<strong>内容值是否相等</strong>。
-        </p>
-        <p style="margin:6px 0;">
-          <code>Integer a = 100, b = 100;</code> 时 <code>a == b</code> 为 <code>true</code>（因为 Java 把 <strong>-128 到 127</strong> 提前缓存复用了）；但只要数字变成 <strong>1000</strong>，<code>Integer c = 1000, d = 1000; c == d</code> 就是 <strong><code>false</code></strong>！<br>
-          看你项目 <code>IssueCouponPackCmdExe.java</code> 第 87 行：<code>!Objects.equals(order.teamId(), msg.teamId())</code>——正是靠 <code>Objects.equals</code> 躲过了大数字 <code>==</code> 失效的坑！
-        </p>
+      <h3>1.2 <code>String</code> 不可变原理、字符串常量池与 <code>StringBuilder</code></h3>
+      <ul>
+        <li><strong>为什么把 <code>String</code> 设计成不可变的（<code>final class</code> + <code>private final byte[]</code>）？</strong>
+          ① <strong>字符串常量池安全复用</strong>：比如 <code>String s1 = "abc"; String s2 = "abc";</code> 共用同一份内存；如果可变，改 s1 会把 s2 悄悄改乱；② <strong>天然适合做 <code>HashMap</code> 的 Key</strong>（创建时缓存 <code>hash</code> 值，以后查询 O(1) 不用重算）；③ <strong>天然线程安全</strong>，密码/URL/JWT 传参不怕被篡改。</li>
+        <li><strong>面试经典小题：<code>String s = new String("abc")</code> 创建了几个对象？</strong>
+          如果之前常量池里没有 <code>"abc"</code>，答案是 <strong>2 个</strong>（1 个在字符串常量池里的 <code>"abc"</code>，1 个在堆里 <code>new</code> 出来的 String 对象）；如果常量池之前已经有了，就只创建 <strong>1 个</strong>堆对象。</li>
+        <li><strong>字符串拼接</strong>：常量折叠（<code>"a" + "b"</code> 编译期直接变成 <code>"ab"</code>）；但在 <code>for</code> 循环里写 <code>str += x</code> 每轮都会新建 <code>StringBuilder</code> 再 <code>toString()</code> 极慢，必须把 <strong><code>new StringBuilder()</code></strong> 提在循环外面！多线程共享才用加了 <code>synchronized</code> 的 <code>StringBuffer</code>。</li>
+      </ul>
+
+      <h3>1.3 财务算钱必考：<code>BigDecimal</code> 底层原理与 <code>equals</code> vs <code>compareTo</code> 大坑</h3>
+      <p>在团购交易里价格全部用 <code>BigDecimal</code>。为什么不能用 <code>new BigDecimal(0.1)</code>（double 构造）？因为会把二进制垃圾尾巴直接带进去！必须用 <strong><code>new BigDecimal("0.1")</code></strong> 或 <strong><code>BigDecimal.valueOf(0.1)</code></strong>（内部走 String）。</p>
+      <div class="callout danger">
+        <div class="callout-title">🐛 极其隐蔽的大坑：<code>BigDecimal.equals()</code> 比较 <code>1.0</code> 和 <code>1.00</code> 返回 <code>false</code>！</div>
+        <code>new BigDecimal("1.0").equals(new BigDecimal("1.00"))</code> 返回 <strong><code>false</code></strong>！因为 <code>equals</code> 不仅比数值，还比小数精度位数（<code>scale</code>：1 位 vs 2 位）！<br>
+        <strong>算账比大小必须用 <code>a.compareTo(b) == 0</code></strong>！我们在校验退款总额不超过实付金额时全是写 <code>compareTo(...) &gt; 0</code>！
       </div>
 
-      <h3>1.2 为什么 <code>String</code> 是不可变的？拼接字符串用什么？</h3>
+      <h2>二、面向对象、<code>Object</code> 通用方法与深浅拷贝</h2>
       <ul>
-        <li><code>String</code> 底层数组在 JDK 9+ 是 <code>private final byte[] value</code>，一旦创建就不能改。如果你写 <code>String s = ""; for (1000次) s += i;</code>，每次 <code>+</code> 都会在堆里新建一个废对象丢掉，极其浪费内存！</li>
-        <li><strong>正确写法</strong>：循环里拼接大量字符串用 <strong><code>StringBuilder</code></strong>（非线程安全但最快，方法内局部变量完全安全）；多线程共享才考虑 <code>StringBuffer</code>（加了 <code>synchronized</code>）。</li>
+        <li><strong>重载（Overload）vs 重写（Override）</strong>：重载在同一个类里方法名相同、参数列表（个数/类型/顺序）不同，<strong>不看返回值</strong>（编译期静态绑定）；重写是子类覆盖父类同签名方法，遵循“两同两小一大”（方法名参数同，子类返回值和抛出异常范围不大于父类，访问权限不小于父类；运行期多态动态绑定）。</li>
+        <li><strong>抽象类（<code>abstract class</code>）vs 接口（<code>interface</code>）</strong>：抽象类表示“是什么（<code>is-a</code>）”，可以有构造器和普通成员变量（如项目里的模板基类 <code>BaseDiscountStrategy</code>）；接口表示“能干什么（<code>like-a</code>）”，Java 类可多实现，JDK 8+ 接口支持 <code>default</code> 默认方法和静态方法，是 DDD 分层与面向接口编程的灵魂。</li>
+        <li><strong><code>Object</code> 类有哪些常用方法？</strong> <code>equals / hashCode / toString / getClass / clone / notify / notifyAll / wait</code>。</li>
+        <li><strong>浅拷贝 vs 深拷贝</strong>：浅拷贝只复制对象本身和基本类型字段，里面的引用字段（如订单里的 <code>List&lt;Coupon&gt;</code>）还是指向原对象的同一个列表，改一个全变；深拷贝会把引用对象里里外外全部递归新建一份彻底隔离（实现方式：重写 <code>clone()</code> 逐层拷贝、或用构造器新建不可变副本、或序列化拷贝）。</li>
       </ul>
 
-      <h2>二、面向对象三大特征 &amp; <code>接口</code> 为什么是后端解耦之王？</h2>
+      <h2>三、异常体系与 <code>try-catch-finally</code> 面试必错题</h2>
+      <p>Java 异常老祖宗是 <code>Throwable</code>，底下分两大支：</p>
+      <ul>
+        <li><strong><code>Error</code></strong>：JVM 自己扛不住的致命崩溃（如 <code>OutOfMemoryError</code> 堆满、<code>StackOverflowError</code> 递归死循环栈溢出），程序通常无法捕救。</li>
+        <li><strong><code>Exception</code></strong>：分为 <strong>受检异常</strong>（编译不过逼着你处理，如 <code>IOException</code>、<code>SQLException</code>）和 <strong>非受检运行时异常 <code>RuntimeException</code></strong>（如 <code>NullPointerException</code>、<code>AppException</code>）。</li>
+      </ul>
+      <div class="code-wrap">
+        <div class="code-head"><span>面试陷阱题：下面这方法最后 return 的到底是 1 还是 2？</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>int test() {
+    int x = 1;
+    try {
+        return x;       // 1. 先把要返回的 1 存进临时槽准备返回
+    } finally {
+        x = 2;          // 2. 改局部变量 x，但临时槽里的返回值还是 1！（基本类型返回 1）
+        // ⚠️ 如果你在 finally 里写了 return 2; 就会直接覆盖掉 try 的 return 甚至吞掉 try 里的异常！
+    }
+}</pre>
+      </div>
+      <p><strong>记住工程铁律</strong>：① 永远别在 <code>finally</code> 里写 <code>return</code>（会吞掉真实业务异常！）；② 关文件/流连接直接用 Java 7 的 <code>try (InputStream in = ...)</code> 自动关闭语法。</p>
+
+      <h2>四、框架的灵魂底座：反射、动态代理、自定义注解与 SPI</h2>
+      <p>如果不理解这三项，Spring 的 `@Autowired`、`@Transactional` 和 JDBC 驱动加载在你眼里永远是“黑魔法”：</p>
       <ol>
-        <li><strong>封装</strong>：把敏感属性藏在 <code>private</code> 里（如账户余额、券状态），只暴露受控的业务方法改状态，不让外面随便篡改。</li>
-        <li><strong>继承（<code>extends</code>）</strong>：子类复用父类共性逻辑（例如项目里 <code>BaseDiscountStrategy</code> 提取了共同的 <code>evalToPrice(...)</code> 求值方法，各子类满减/直减/折扣继承后只需关心自己那一行规则）。</li>
-        <li><strong>多态 + 接口（<code>interface</code>）—— 本项目 DDD 分层最核心的秘密！</strong>
-          <ul>
-            <li>Java 类只能单继承，但可以实现（<code>implements</code>）多个接口。接口里<strong>只定义“要干什么事”，不写“具体怎么干”</strong>。</li>
-            <li>例如 <code>domain</code> 层定义接口 <code>IStockGate.preempt(...)</code>，只规定“我需要预占库存”。具体今天用 <code>Redis Lua</code> 实现（<code>StockGateImpl</code>），明天换成别的技术实现，<strong>业务层代码一行不用动</strong>！</li>
-          </ul>
+        <li><strong>反射（Reflection）原理</strong>：正常写代码先 <code>new</code> 再调方法；反射是在运行期间直接拿着类的字节码对象 <code>Class&lt;?&gt;</code> 动态获取构造器创建对象、读取私有字段、调用方法（Spring 创建 Bean、Jackson 把 JSON 转 DTO 全靠反射！）。<strong>缺点</strong>：略微损耗性能且跳过编译期类型检查。</li>
+        <li><strong>动态代理（JDK Proxy vs CGLIB —— 面试超高频！）</strong>：
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>代理方式</th><th>实现原理</th><th>限制与缺点</th><th>Spring 默认何时用哪个？</th></tr></thead>
+              <tbody>
+                <tr><td><strong>JDK 动态代理</strong></td><td>基于目标类实现的 <strong>接口（<code>interface</code>）</strong>，在内存里动态生成实现类（<code>Proxy.newProxyInstance</code>）</td><td>要求目标类<strong>必须实现至少一个接口</strong></td><td>传统有接口时</td></tr>
+                <tr><td><strong>CGLIB 动态代理</strong></td><td>通过 ASM 字节码框架生成目标类的 <strong>子类</strong> 覆盖父类方法</td><td><strong><code>final</code> 类和 <code>final</code> 方法无法被继承覆盖</strong>，所以加了 <code>final</code> 事务代理会失效！</td><td><strong>Spring Boot 2/3 默认全面优先使用 CGLIB</strong>（哪怕没有接口如 `ApplyRefundCmdExe` 也能上事务！）</td></tr>
+              </tbody>
+            </table>
+          </div>
         </li>
+        <li><strong>注解（Annotation）与元注解</strong>：注解本身只是“贴在类/方法上的标签便利贴”（没有任何执行力！），靠 `@Target`（贴在哪）、`@Retention(RetentionPolicy.RUNTIME)`（保留到运行期让反射看见）定义。Spring 启动时扫描到 `@XxlJob` 或 `@SentinelResource` 标签，再用 AOP 代理执行真正逻辑。</li>
+        <li><strong>SPI（Service Provider Interface）机制</strong>：JDK 原生服务发现机制（在 <code>META-INF/services/接口全类名</code> 文件里写上实现类名，调用 <code>ServiceLoader.load()</code> 自动加载），典型应用就是 <strong>JDBC 驱动（引入 MySQL jar 包不用手动写 <code>Class.forName</code> 就自动注册驱动）</strong>，以及 Spring Boot <code>AutoConfiguration.imports</code> 自动装配的思想源头！</li>
       </ol>
 
-      <h2>三、异常体系、泛型与资源自动关闭</h2>
+      <h2>五、泛型、Java 8~21 现代语法速查</h2>
       <ul>
-        <li><strong>异常分类</strong>：
-          <ul>
-            <li><strong>受检异常（Checked Exception，如 <code>IOException</code>）</strong>：编译器逼着你必须 <code>try-catch</code> 或 <code>throws</code>；</li>
-            <li><strong>非受检/运行时异常（<code>RuntimeException</code>）</strong>：本项目全局业务异常 <code>AppException(ResponseCode)</code> 继承自 <code>RuntimeException</code>——一旦权限不对或库存不足直接 <code>throw new AppException(...)</code>，既触发 Spring 事务回滚，又会被全局异常处理器拦截转换成统一 JSON 返回给前端，代码干净利落！</li>
-          </ul>
-        </li>
-        <li><strong><code>try-with-resources</code></strong>：凡是打开文件流、数据库连接、Socket 等实现了 <code>AutoCloseable</code> 的资源，写进 <code>try (var in = ...) { ... }</code>，执行完自动关闭连接，绝不泄漏句柄。</li>
-        <li><strong>泛型（<code>&lt;T&gt;</code>）</strong>：就像带标签的通用收纳盒。<code>Response&lt;T&gt;</code> 只需要写一套外框代码（<code>code</code>、<code>info</code>、<code>data</code>），里面今天装 <code>Response&lt;TrialRespDTO&gt;</code>、明天装 <code>Response&lt;List&lt;Order&gt;&gt;</code>，编译时就能帮你抓出类型装错的 Bug。</li>
+        <li><strong>泛型擦除（Type Erasure）</strong>：Java 泛型只活在编译阶段，编译成字节码后 <code>List&lt;String&gt;</code> 和 <code>List&lt;Integer&gt;</code> 全变成原始 <code>List</code>（为兼容 JDK 1.5 老代码）。<code>&lt;? extends T&gt;</code> 上界只读不写（生产者 PECS 原则），<code>&lt;? super T&gt;</code> 下界只写安全（消费者）。</li>
+        <li><strong>Java 21 常用特性一览</strong>：Lambda + Stream 流（<code>filter/map/flatMap/groupingBy/toList()</code>）、<code>Optional</code> 链式判空、不可变 <code>record</code> 数据类（本项目大量使用）、<code>switch</code> 模式匹配与文本块 <code>"""SQL"""</code>、虚拟线程。</li>
       </ul>
 
-      <h2>四、现代 Java（JDK 8~21）高频写法：Lambda、Stream 流与 Optional</h2>
-      <p>打开你项目的 <code>IssueCouponPackCmdExe.java</code> 和 <code>ActivityRepositoryImpl.java</code>，几乎每 10 行就能看到一段 Stream 流，5 分钟看懂写法：</p>
-      <div class="code-wrap">
-        <div class="code-head"><span>项目中天天见到的 Stream 流 + Lambda + Optional 写法对比</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>// 需求：从订单列表里，只挑出已支付(PAID)的订单，并按 orderId 升序排好，最后收集成新列表
-
-// 1. 传统写法（啰嗦且容易改坏原集合）
-List&lt;TradeOrder&gt; paidOrders = new ArrayList&lt;&gt;();
-for (TradeOrder o : allOrders) {
-    if (o.status() == OrderStatus.PAID) {
-        paidOrders.add(o);
-    }
-}
-paidOrders.sort(Comparator.comparing(TradeOrder::orderId));
-
-// 2. 现代 Java Stream 流水线写法（像工厂传送带：筛选 -&gt; 排序 -&gt; 装盒）
-List&lt;TradeOrder&gt; paidOrders = allOrders.stream()
-        .filter(o -&gt; o.status() == OrderStatus.PAID)           // 筛选：只要 PAID
-        .sorted(Comparator.comparing(TradeOrder::orderId))      // 排序：按订单号
-        .toList();                                              // Java 16+ 直接收成不可变 List
-
-// 3. Optional 优雅判空（告别烦人的 if (order == null) throw ...）
-TradeOrder order = tradeRepository.loadByOutTradeNo(outTradeNo)
-        .orElseThrow(() -&gt; new AppException(ResponseCode.ORDER_NOT_EXISTS));</pre>
-      </div>
-
-      <h2>五、自测思考（巩固 Java 基础）</h2>
+      <h2>六、一面高频追问自测</h2>
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：Java 方法传参到底是“值传递”还是“引用传递”？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：为什么不能在 <code>final</code> 类或 <code>private/final</code> 方法上加 <code>@Transactional</code>？</span><span class="qa-icon">看解析 ▼</span></button>
         <div class="qa-a">
-          <strong>Java 永远只有“值传递”！</strong> 传基本类型（如 <code>int x</code>）时拷贝数值本身，方法里改 <code>x</code> 外面不变；传对象（如 <code>List</code> 或实体）时，本质上是<strong>把“对象内存地址（引用）”的值拷贝了一份</strong>传进去——所以在方法里 <code>list.add(...)</code> 外面能看到变化，但如果写 <code>list = new ArrayList&lt;&gt;()</code> 重新指向新对象，外面的原变量依然指向旧对象不会变！
+          因为 Spring Boot 默认用 <strong>CGLIB 动态代理</strong>，原理是运行时生成一个继承你业务类的“代理子类”来重写方法并织入开启/提交事务代码。如果类是 <code>final</code>（不可继承）或方法是 <code>final/private</code>（不可被子类重写），CGLIB 根本无法拦截该方法，事务就会悄无声息地失效！
+        </div>
+      </div>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q2：重写 <code>equals()</code> 为什么一定要重写 <code>hashCode()</code>？只写一个会怎样？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          Java 契约规定：两个对象 <code>equals</code> 返回 true，它们的 <code>hashCode</code> 必须相等（反之不等也不强制，尽量减少哈希碰撞）。<code>HashMap/HashSet</code> 查找时先比 <code>hashCode</code> 找桶，再进桶用 <code>equals</code> 比对；只重写 <code>equals</code> 不改 <code>hashCode</code> 会导致两个逻辑相同的对象进不同桶里，<code>HashMap.get()</code> 返回 null、<code>HashSet</code> 去重彻底失效！
         </div>
       </div>
 

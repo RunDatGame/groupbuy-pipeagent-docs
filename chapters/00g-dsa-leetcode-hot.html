@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>00g · 常用数据结构与校招高频算法母题 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="00g-dsa">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill rose">阶段〇 · 简历技能：数据结构与算法</span>
+          <span class="pill">八大结构 / 快排归并堆排</span>
+          <span class="pill green">面经必考手撕代码模板</span>
+        </div>
+        <h1>00g · 常用数据结构原理与校招高频手撕算法通解</h1>
+        <p class="lead">
+          你简历写着“掌握常用数据结构与算法”，还有蓝桥杯省级奖项。在真实技术面试里，手撕代码占一票否决权重（大约 20% 分数）——<strong>刷题不用盲目背 500 道偏题，把基础数据结构的底层性质 + 高频 12 类母题套路彻底吃透，90% 一二面手撕都能稳稳 AC！</strong>
+        </p>
+      </div>
+
+      <h2>一、核心数据结构速览（别只用会 ArrayList 和 HashMap）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>数据结构</th><th>核心特点与 Java 对应类</th><th>它到底解决什么问题？</th></tr></thead>
+          <tbody>
+            <tr><td><strong>栈（Stack）</strong></td><td>先进后出（<code>ArrayDeque</code> 推荐代替老 <code>Stack</code>）</td><td>括号匹配、浏览器后退、函数调用栈、<strong>单调栈（找右边第一个比我大的数）</strong></td></tr>
+            <tr><td><strong>队列 / 双端队列</strong></td><td>先进先出（<code>LinkedList / ArrayDeque</code>）</td><td>广度优先搜索（BFS 层序遍历）、<strong>单调队列（滑动窗口最大值）</strong></td></tr>
+            <tr><td><strong>堆（优先队列）</strong></td><td>完全二叉树数组实现（Java <code>PriorityQueue</code> 默认小顶堆）</td><td>动态维护极值！<strong>Top K 最大/最小 K 个数 O(N log K)</strong>、合并 K 个有序链表</td></tr>
+            <tr><td><strong>二叉树 / BST</strong></td><td>前中后序遍历；BST 左小右大（中序是有序数组）</td><td>递归分治思想、B+ 树的前身</td></tr>
+            <tr><td><strong>字典树（Trie）</strong></td><td>按字符拆分成树分支</td><td>搜索框前缀自动补全、敏感词过滤</td></tr>
+            <tr><td><strong>并查集（Union-Find）</strong></td><td>路径压缩 + 按秩合并</td><td>判断社交图谱/集群节点连不连通</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>二、面试必问排序算法对比 + 手写高频快排 / 归并</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>排序算法</th><th>平均时间</th><th>最坏时间</th><th>空间复杂度</th><th>稳定性</th><th>面试考察点</th></tr></thead>
+          <tbody>
+            <tr><td><strong>快速排序</strong></td><td>O(N logN)</td><td>O(N²)（有序时退化）</td><td>O(logN) 栈</td><td>不稳定</td><td>手撕频率第 1！加<strong>随机选主元 pivot</strong> 防退化</td></tr>
+            <tr><td><strong>归并排序</strong></td><td>O(N logN)</td><td>O(N logN)</td><td>O(N)</td><td><strong>稳定</strong></td><td>排序链表、逆序对、外部海量数据磁盘归并首选</td></tr>
+            <tr><td><strong>堆排序</strong></td><td>O(N logN)</td><td>O(N logN)</td><td><strong>O(1) 原地</strong></td><td>不稳定</td><td>适合流式数据求 Top K，不用把全量装进内存</td></tr>
+            <tr><td><strong>冒泡 / 插入</strong></td><td>O(N²)</td><td>O(N²)</td><td>O(1)</td><td>稳定</td><td>数据量极小（如 JDK `Arrays.sort` 小数组分片用插入排序极快）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>高频手撕 1：快速排序（带随机主元防 O(N²) 退化 · 背熟版）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>void quickSort(int[] nums, int left, int right) {
+    if (left &gt;= right) return;
+    // 随机挑一个下标交换到最左端当基准 pivot，防止遇到已排好序数组退化成 O(n^2)
+    int randIdx = left + ThreadLocalRandom.current().nextInt(right - left + 1);
+    swap(nums, left, randIdx);
+    int pivot = nums[left], i = left, j = right;
+    while (i &lt; j) {
+        while (i &lt; j &amp;&amp; nums[j] &gt;= pivot) j--; // 先从右边找严格小于 pivot 的
+        while (i &lt; j &amp;&amp; nums[i] &lt;= pivot) i++; // 再从左边找严格大于 pivot 的
+        if (i &lt; j) swap(nums, i, j);
+    }
+    swap(nums, left, i); // 把基准放回最终落点 i
+    quickSort(nums, left, i - 1);
+    quickSort(nums, i + 1, right);
+}</pre>
+      </div>
+
+      <h2>三、大厂手撕高频第 1 名：手写 LRU 缓存（<code>HashMap + 双向链表</code>）</h2>
+      <p><strong>为什么这题被字节/美团/阿里考烂了？</strong> 因为它直接考的就是 Redis 内存淘汰策略 `allkeys-lru` 的底层实现！要求 <code>get</code> 和 <code>put</code> 全是 <strong>O(1)</strong>：靠 <code>HashMap</code> O(1) 定位节点，靠自带虚拟头尾哨兵的<strong>双向链表</strong> O(1) 把刚访问的节点挪到头部或把最老的尾巴删掉！（偷懒解法可继承 <code>LinkedHashMap</code>，但面试官通常会让你纯手写节点类！）</p>
+      <div class="code-wrap">
+        <div class="code-head"><span>LeetCode 146 · 手写 O(1) LRU Cache 标准 Java 实现</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>class LRUCache {
+    static class Node {
+        int key, val; Node prev, next;
+        Node(int k, int v) { key = k; val = v; }
+    }
+    private final int cap;
+    private final Map&lt;Integer, Node&gt; map = new HashMap&lt;&gt;();
+    private final Node head = new Node(0, 0), tail = new Node(0, 0); // 哨兵防判空
+
+    public LRUCache(int capacity) {
+        this.cap = capacity;
+        head.next = tail; tail.prev = head;
+    }
+    public int get(int key) {
+        Node node = map.get(key);
+        if (node == null) return -1;
+        moveToHead(node);
+        return node.val;
+    }
+    public void put(int key, int value) {
+        Node node = map.get(key);
+        if (node != null) {
+            node.val = value; moveToHead(node); return;
+        }
+        Node cur = new Node(key, value);
+        map.put(key, cur); addFirst(cur);
+        if (map.size() &gt; cap) {
+            Node oldest = tail.prev; remove(oldest);
+            map.remove(oldest.key);
+        }
+    }
+    private void addFirst(Node n) {
+        n.next = head.next; n.prev = head;
+        head.next.prev = n; head.next = n;
+    }
+    private void remove(Node n) { n.prev.next = n.next; n.next.prev = n.prev; }
+    private void moveToHead(Node n) { remove(n); addFirst(n); }
+}</pre>
+      </div>
+
+      <h2>四、校招必刷 12 道高频手撕母题清单与秒杀套路</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>题型套路</th><th>代表原题（LeetCode）</th><th>一句话核心口诀</th></tr></thead>
+          <tbody>
+            <tr><td><strong>链表操作</strong></td><td>206 反转链表 / 25 K个一组翻转 / 141·142 环形链表</td><td>三指针 <code>prev / curr / next</code>；判环用<strong>快慢指针</strong>，相遇后一个放回表头同步走必在入环口重逢</td></tr>
+            <tr><td><strong>双指针</strong></td><td>15 三数之和 / 11 盛最多水 / 283 移动零</td><td>先排序固定一个数，剩下两个左右夹逼 + <strong>遇到重复数跳过防重复解</strong></td></tr>
+            <tr><td><strong>滑动窗口</strong></td><td>3 无重复字符最长子串 / 76 最小覆盖子串</td><td>右指针不断吃进来扩大窗口，一旦违反条件就让左指针吐出去收缩（全用 <code>HashMap/数组</code> 记频次）</td></tr>
+            <tr><td><strong>二分查找</strong></td><td>704 标准二分 / 33 搜索旋转排序数组</td><td>只要数组能分成两段具有“单调判断特性”，闭区间 <code>left &lt;= right</code> + 算 <code>mid = left + (right-left)/2</code>（防整数溢出！）</td></tr>
+            <tr><td><strong>二叉树</strong></td><td>102 层序遍历 / 236 最近公共祖先</td><td>层序用队列记每层 <code>size</code>；祖先用后序递归自底向上汇报</td></tr>
+            <tr><td><strong>DFS / BFS</strong></td><td>200 岛屿数量 / 46 全排列回溯</td><td>网格泛洪遇到 `'1'` 立刻沉没改成 `'0'`；全排列用 <code>used[]</code> 回溯记得<strong>选了又撤销</strong></td></tr>
+            <tr><td><strong>动态规划</strong></td><td>53 最大子数组和 / 322 零钱兑换 / 300 最长递增子序列</td><td>定义清楚 <code>dp[i]</code> 含义：前 `i` 个或者以 `i` 结尾的最优值，写出状态转移方程与边界初始化</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>五、自测思考</h2>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：从 10 亿条订单里快速找出金额最大的前 100 名（Top K），用快排还是堆？为什么？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          用<strong>大小为 100 的小顶堆（<code>PriorityQueue</code>）</strong>！<br>
+          理由：① 10 亿条数据根本装不进单机内存做全量快排；② 维护一个只有 100 个元素的小顶堆，流式扫一遍数据——新订单如果比堆顶（当前前 100 里最小的那个）还大，就把堆顶踢掉塞进去重调整；时间复杂度 <strong>O(N log 100) ≈ O(N)</strong>，空间永远只有 100 个对象 <strong>O(K)</strong>！
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

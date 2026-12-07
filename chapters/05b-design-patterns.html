@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>05b · 设计模式与面向对象原则实战 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="05b-patterns">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill">阶段二 · 简历技能：设计模式实战</span>
+          <span class="pill green">单例 / 策略 / 责任链 / 状态机</span>
+          <span class="pill amber">模板 / 代理 / 适配器 / SOLID 原则</span>
+        </div>
+        <h1>05b · 设计模式与 SOLID 原则：告别面条式 <code>if-else</code>，用真实项目案例学透 10 大核心模式</h1>
+        <p class="lead">
+          你简历里明确写着“能运用策略模式、责任链、状态机组织业务代码”。面试官最怕你只会死背 GOF 23 种模式名字——这一章紧扣你的团购平台与 PipeScope，把大厂最高频考到的 <strong>10 大设计模式 + 6 大设计原则</strong> 结合代码落点彻底讲透。
+        </p>
+      </div>
+
+      <h2>一、先懂思想：面向对象六大设计原则（SOLID）</h2>
+      <ul>
+        <li><strong>单一职责原则（SRP）</strong>：一个类只管一件事（比如 <code>CouponAllocator</code> 只算尾差，不连库不发 MQ）。</li>
+        <li><strong>开闭原则（OCP — 最核心！）</strong>：<strong>对扩展开放，对修改关闭</strong>。新增一个优惠玩法（如“第 2 件半价”），只新增一个策略实现类，绝不改原来已经稳定跑着的试算主流程！</li>
+        <li><strong>依赖倒置原则（DIP）</strong>：高层模块（<code>domain/application</code>）不应依赖底层实现（<code>MyBatis/Redis/SpringAI</code>），两者都应依赖抽象端口接口（例如 <code>IStockGate</code>）——这正是 7 模块 DDD + ArchUnit 的核心！</li>
+        <li><strong>接口隔离 / 里氏替换 / 迪米特法则（最少知道原则）</strong>：接口拆分细粒度（读写隔离）、子类能安全顶替父类不破坏约定、减少跨层乱调。</li>
+      </ul>
+
+      <h2>二、创建型必考 3 大模式</h2>
+      <h3>2.1 单例模式（重点：手写 DCL 双重检查锁 + 为什么加 <code>volatile</code>？）</h3>
+      <div class="code-wrap">
+        <div class="code-head"><span>面试手写频率最高：双重检查锁（DCL）线程安全单例</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>public class Singleton {
+    // 必须加 volatile！防止 new Singleton() 指令重排把未初始化完毕的半成品对象暴露出去
+    private static volatile Singleton instance;
+    private Singleton() {}
+
+    public static Singleton getInstance() {
+        if (instance == null) {               // 第1次判空：大部分情况不为空直接无锁返回，性能极高
+            synchronized (Singleton.class) {
+                if (instance == null) {       // 第2次判空：防止两个线程同时通过第1次检查后重复创建
+                    instance = new Singleton();
+                }
+            }
+        }
+        return instance;
+    }
+}
+// 补充更优雅写法：静态内部类（利用 JVM 类加载线程安全且懒加载）或 枚举单例（Effective Java 推荐，天然防反射和反序列化破坏！）</pre>
+      </div>
+      <ul>
+        <li><strong>工厂模式 &amp; 建造者（Builder）模式</strong>：工厂根据优惠类型 <code>MJ / ZK / ZJ</code> 路由出对应策略（或 Spring 直接注入 <code>Map&lt;String, DiscountStrategy&gt;</code> 自动装配）；Builder 模式解决构造参数太多乱序传错（如 `OpenAiEmbeddingOptions.builder().model(...).dimensions(...).build()`）。</li>
+      </ul>
+
+      <h2>三、结构型与行为型必考 7 大模式（全部在你项目里有真代码！）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>设计模式</th><th>它解决什么坏味道？</th><th>你两个项目里的真实落点</th></tr></thead>
+          <tbody>
+            <tr><td><strong>策略模式<br>(Strategy)</strong></td><td>消灭几十行 <code>if (type=="MJ") ... else if (type=="ZK") ...</code> 膨胀</td><td><code>DiscountStrategy</code> 体系：<code>FullReductionStrategy / DiscountRateStrategy / DirectReduceStrategy / FixedPriceStrategy</code>，新增玩法零侵入！</td></tr>
+            <tr><td><strong>模板方法<br>(Template Method)</strong></td><td>各子类有共同固定骨架，只有其中某几步细微差异</td><td><code>BaseDiscountStrategy</code> 固定封装了 <code>evalToPrice(...)</code> Aviator 求值与价格保护底线，子类只需关注各自规则差异</td></tr>
+            <tr><td><strong>责任链模式<br>(Chain of Responsibility)</strong></td><td>请求需要经过一连串前置关卡校验且未来可能增删顺序</td><td>① 活动试算链（时间窗校验 → 人群标签校验 → 限购次数 → 优惠计价）；② <strong>Spring Security 过滤器链</strong>（JWT 认证 → 角色鉴权）</td></tr>
+            <tr><td><strong>状态机模式<br>(State Machine)</strong></td><td>订单/券有几十种状态，防止乱跳状态导致逻辑错乱</td><td><code>OrderStatus</code>（<code>CREATED→PAID→COMPLETED→REDEEMED</code>）与 <code>CouponStatus</code>（<code>ISSUED↔REDEEMED / REFUNDING→REVOKED</code>），配合条件更新 CAS 守死合法流转路径！</td></tr>
+            <tr><td><strong>适配器模式<br>(Adapter)</strong></td><td>把外部接口（如第三方支付/大模型/Redis）包装成自家领域统一语言</td><td><code>IStockGate → StockGateImpl</code>、<code>SpringAI ChatClient → Domain Port</code>，屏蔽外部 SDK 版本变更对核心业务的影响</td></tr>
+            <tr><td><strong>代理模式<br>(Proxy)</strong></td><td>不改核心代码给方法增强日志、权限、事务或限流</td><td>Spring AOP（<code>@Transactional</code> 事务代理、<code>@SentinelResource</code> 限流代理）</td></tr>
+            <tr><td><strong>观察者 / 事件驱动<br>(Observer / Pub-Sub)</strong></td><td>主动作干完后要通知一堆下游，不能硬耦合在一起</td><td>成团或核销后发事件到 RabbitMQ，下游独立消费发券或异步记账，新增通知渠道主链路不用动！</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>四、自测思考</h2>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：在 Spring Boot 项目里，怎么用策略模式 + Spring 容器彻底干掉大串 <code>if-else</code> 甚至不需要手写工厂 <code>switch</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          每个策略实现类都标成 <code>@Component("MJ")</code>、<code>@Component("ZK")</code>，或者实现接口方法 `supportType()`；在使用方类里直接通过构造器让 Spring 注入 <strong><code>Map&lt;String, DiscountStrategy&gt; strategyMap</code></strong>（或 `List&lt;DiscountStrategy&gt;` 启动时转成 Map）！以后新增“阶梯满减”策略只需新建一个类标好 Bean 名，调用处 `strategyMap.get(type).calculate(...)` 一行代码都不用改，完美符合开闭原则！
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>
