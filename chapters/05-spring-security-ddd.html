@@ -23,9 +23,24 @@
         </div>
         <h1>05 · Spring Boot 3、Security + JWT 鉴权与 7 模块 DDD 架构治理</h1>
         <p class="lead">
-          为什么 Spring 会自动帮你管理对象？<code>@Transactional</code> 为什么经常悄悄失效？为什么接口加了 JWT 还是会被水平越权攻击？为什么用 <strong>ArchUnit</strong> 守死 7 个模块边界？以及京东同款的 <strong>策略 + 责任链 + Aviator 沙箱</strong> 在项目里怎么跑的？一章全打通。
+          为什么 Spring Boot 引入一个 Starter 依赖就能直接开箱即用？Spring 怎么帮你管理对象？<code>@Transactional</code> 为什么经常悄悄失效？接口加了 JWT 还是会被水平越权攻击吗？为什么用 <strong>ArchUnit</strong> 守死 7 个模块边界？一章全打通。
         </p>
       </div>
+
+      <h2>〇、Spring Boot 3 核心原理：为什么加个依赖就能直接跑？（自动装配）</h2>
+      <p>以前用老式 Spring MVC 配 Tomcat、数据源、JSON 解析要写几百行 XML 文件。Spring Boot 只靠 <strong><code>@SpringBootApplication</code></strong> 注解和 Starter 依赖彻底消灭了繁琐配置：</p>
+      <ol>
+        <li><strong>三大核心合体注解</strong>：<code>@SpringBootApplication</code> 本质上是三个注解打包：
+          <ul>
+            <li><code>@SpringBootConfiguration</code>：声明当前类是一个配置类；</li>
+            <li><code>@ComponentScan</code>：自动扫描当前启动类所在包及其子包下的所有 <code>@Component / @Service / @RestController / @Repository</code> 并装进 Spring 容器；</li>
+            <li><strong><code>@EnableAutoConfiguration</code>（自动装配核心！）</strong>：启动时去扫描所有引入 jar 包里的 <code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code>（Spring Boot 2.x 叫 <code>spring.factories</code>），把 Redis、RabbitMQ、MyBatis 等自动配置类统统按条件加载进来！</li>
+          </ul>
+        </li>
+        <li><strong>怎么做到“按需加载而不冲突”？—— <code>@Conditional</code> 条件注解</strong>：
+          <br>例如你引入了 <code>redisson-spring-boot-starter</code> 并在 <code>application.yml</code> 配了地址，Spring Boot 看到类路径下有 Redisson 类且用户没有自己自定义冲突 Bean（<code>@ConditionalOnMissingBean</code>），才自动帮你创建好 <code>RedissonClient</code>；而我们在项目里写的 <code>XxlJobConfig</code> 上挂着 <code>@ConditionalOnProperty(name = "xxl.job.executor.enabled", havingValue = "true")</code>——本地启动传 <code>false</code> 就不加载，完美隔离！</li>
+        <li><strong>多环境配置文件（<code>application.yml</code> + Profile）</strong>：公共配置放 <code>application.yml</code>，开发环境放 <code>application-dev.yml</code>、线上生产放 <code>application-prod.yml</code>，启动加 <code>--spring.profiles.active=dev</code> 一键切换整套数据库与密钥。</li>
+      </ol>
 
       <h2>一、Spring 核心机制：IoC、AOP 与 Bean 生命周期（白话速通）</h2>
       <ul>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>个人全栈学习博客 · 从零吃透两大实战项目</title>
+  <title>Java 全栈与 AI 项目实战博客 · 从零基础到中间件与系统架构</title>
   <link rel="stylesheet" href="assets/style.css" />
   <script defer src="assets/app.js"></script>
 </head>
@@ -13,27 +13,30 @@
   <div class="home-wrap">
     <section class="hero-banner">
       <div class="tag-row">
-        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">完全离线可用 · 无需网课东拼西凑</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">Java 21 + Spring Boot 3 + AI Agent</span>
+        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">从 Java 基础 → Spring 后端 → 中间件 → AI &amp; 商业项目</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">14 篇系统长文 · 完全覆盖两大项目</span>
       </div>
-      <h1>个人实战技术学习博客：两大核心项目全景精讲</h1>
+      <h1>Java 基础 · 后端生态 · 中间件与实战项目学习百科</h1>
       <p>
-        面向零/弱基础打牢内功与 2027 校招冲刺而建的专属学习站。把「<strong>本地生活团购与清结算平台（group-buy-platform）</strong>」与「<strong>管道三维巡检 AI Agent 工作台（PipeScope）</strong>」背后的每一块硬核技术掰开讲透，附真实踩坑代码与面试解答。
+        从最基础的 Java OOP、集合与 HTTP 讲起，一路推进到 Spring Boot 3 自动装配、MyBatis-Plus、Redis/MySQL/RabbitMQ/Nacos/Sentinel/XXL-JOB/Nginx/PgVector 全套中间件，最后贯通「<strong>group-buy-platform 本地生活清结算平台</strong>」与「<strong>PipeScope AI Agent 工作台</strong>」。
       </p>
       <div class="search-box">
-        <input id="search-input" type="search" placeholder="输入关键词瞬时检索专题（如：redis、lua、看门狗、mvcc、mcp、尾差、outbox）..." />
+        <input id="search-input" type="search" placeholder="搜索知识点（如：hashmap、自动装配、redis、mvcc、nginx、mcp、尾差）..." />
       </div>
       <div id="progress-summary" style="margin-top:16px;font-size:13.5px;color:#cbd5e1;"></div>
     </section>
 
-    <div class="callout info" style="margin-bottom:26px;">
-      <div class="callout-title">🗺️ 推荐学习顺序（建议每天吃透 1~2 章，并在每章底部打勾打卡）</div>
-      <div style="font-size:14px;color:var(--text-muted);">
-        <strong>第 1 周（打牢 Java 后端三板斧）</strong>：<code>01 Redis 全面通关</code> → <code>02 MySQL &amp; 算账 SQL</code> → <code>03 RabbitMQ &amp; Outbox</code> → <code>04 Java 并发与压测</code><br>
-        <strong>第 2 周（吃透架构与业务亮点）</strong>：<code>05 Spring Security &amp; DDD</code> → <code>06 微服务治理调度</code> → <code>08 真实商业清结算蓝图</code><br>
-        <strong>第 3 周（AI 应用加分与工程验收）</strong>：<code>07 AI Agent / MCP / RAG</code> → <code>09 全栈排障与 Docker/Vue</code>
+    <div class="callout info" style="margin-bottom:20px;">
+      <div class="callout-title">🗺️ 零基础四阶段晋级路线（按顺序点进下面阶段标签即可专心刷完一轮）</div>
+      <div style="font-size:13.5px;color:var(--text-muted);line-height:1.75;">
+        <strong>阶段一 Java 基础与并发</strong>：基础语法/OOP/Stream → ArrayList/HashMap/ConcurrentHashMap → Java 21 并发与 JVM<br>
+        <strong>阶段二 Java 后端与 Spring</strong>：HTTP/Tomcat MVC/CORS → JDBC/MyBatis-Plus/DTO → Spring Boot 自动装配/Security JWT/DDD<br>
+        <strong>阶段三 核心中间件全家桶</strong>：Redis 全面通关 → MySQL 8 InnoDB → RabbitMQ Outbox → Nacos/Sentinel/XXL-JOB → Nginx/PgVector/Aviator<br>
+        <strong>阶段四 AI、商业实战与工程化</strong>：Spring AI Alibaba/MCP/RAG → 券包部分退款/反核销/不可变清结算 → Maven/Docker/Testcontainers/Vue 3
       </div>
     </div>
+
+    <div id="stage-tabs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;"></div>
 
     <section class="grid-cards" id="chapter-grid"></section>
   </div>
@@ -43,8 +46,25 @@
       const grid = document.getElementById('chapter-grid');
       const input = document.getElementById('search-input');
       const summary = document.getElementById('progress-summary');
+      const tabsWrap = document.getElementById('stage-tabs');
+      let currentStage = 'all';
 
-      function render(filter) {
+      function renderTabs() {
+        const stages = window.COURSE_STAGES || [];
+        tabsWrap.innerHTML = stages.map(st => {
+          const active = st.id === currentStage ? 'btn-primary' : '';
+          return `<button type="button" class="btn ${active}" data-stage="${st.id}">${st.name}</button>`;
+        }).join('');
+        tabsWrap.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            currentStage = btn.getAttribute('data-stage');
+            renderTabs();
+            renderCards(input.value);
+          });
+        });
+      }
+
+      function renderCards(filter) {
         const q = (filter || '').trim().toLowerCase();
         const chapters = window.COURSE_CHAPTERS || [];
         let doneCount = 0;
@@ -54,13 +74,14 @@
         summary.innerHTML = `📊 当前学习进度：<b>${doneCount} / ${chapters.length}</b> 个专题已打勾掌握（进度自动保存在本机浏览器）`;
 
         const matched = chapters.filter(c => {
+          if (currentStage !== 'all' && c.stage !== currentStage) return false;
           if (!q) return true;
           const hay = (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase();
           return hay.includes(q);
         });
 
         if (!matched.length) {
-          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">没有找到包含「${filter}」的专题，换个词（比如 redis、事务、mcp、对账）试试。</div>`;
+          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">当前阶段下没有找到包含「${filter}」的专题，试试切回“全部 14 大专题”或换个关键词。</div>`;
           return;
         }
 
@@ -91,8 +112,9 @@
         }).join('');
       }
 
-      render('');
-      input.addEventListener('input', e => render(e.target.value));
+      renderTabs();
+      renderCards('');
+      input.addEventListener('input', e => renderCards(e.target.value));
     });
   </script>
 </body>

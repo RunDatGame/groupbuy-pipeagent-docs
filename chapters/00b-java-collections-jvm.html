@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>00b · Java 集合框架全解 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="00b-collections">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill green">阶段一 · Java 核心集合</span>
+          <span class="pill">ArrayList / HashMap / ConcurrentHashMap</span>
+          <span class="pill amber">时间复杂度与并发安全选型</span>
+        </div>
+        <h1>00b · Java 集合框架全解：ArrayList、HashMap 底层原理与并发集合</h1>
+        <p class="lead">
+          不管去大厂还是银行面试，Java 基础里 70% 的提问都围绕集合——尤其是 <strong><code>ArrayList</code> 怎么扩容</strong>、<strong><code>HashMap</code> 为什么会转换成红黑树</strong>、以及 <strong>多线程高并发下为什么不能用 <code>HashMap</code> 而必须用 <code>ConcurrentHashMap</code></strong>。这一章一次性给你讲透！
+        </p>
+      </div>
+
+      <h2>一、一张表选对所有常用集合</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>接口派系</th><th>常用实现类</th><th>底层数据结构</th><th>核心特点与使用场景</th></tr></thead>
+          <tbody>
+            <tr><td><strong>List</strong><br>(有序可重复)</td><td><code>ArrayList</code></td><td>动态数组（<code>Object[]</code>）</td><td>按下标查极快 <strong>O(1)</strong>，尾部追加快；中间插删要整体挪元素慢 O(n)。95% 列表场景首选</td></tr>
+            <tr><td><strong>List</strong></td><td><code>LinkedList</code></td><td>双向链表</td><td>头尾增删快 O(1)，随机查第 1000 个元素要从头数极慢 O(n)</td></tr>
+            <tr><td><strong>List</strong></td><td><code>CopyOnWriteArrayList</code></td><td>写时复制数组</td><td>读完全不加锁；每次写都整份拷贝新数组再替换指针——适合<strong>读多写极少</strong>的白名单/监听器列表</td></tr>
+            <tr><td><strong>Set</strong><br>(无序去重)</td><td><code>HashSet</code> / <code>LinkedHashSet</code></td><td>底层包了一层 <code>HashMap</code></td><td>O(1) 判重（如去重 <code>couponIds</code>、白名单门店 ID 集合）；<code>LinkedHashSet</code> 额外记住插入顺序</td></tr>
+            <tr><td><strong>Map</strong><br>(键值对)</td><td><code>HashMap</code></td><td>数组 + 链表 + 红黑树</td><td>最常用键值对映射（线程不安全！多线程别共用写它）</td></tr>
+            <tr><td><strong>Map</strong></td><td><code>ConcurrentHashMap</code></td><td>数组 + 链表/红黑树 + <strong>CAS/synchronized</strong></td><td><strong>多线程并发必备！</strong> 比如本地内存缓存、策略工厂路由表、计数统计</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>二、<code>ArrayList</code> 扩容机制（3 句话秒懂）</h2>
+      <ol>
+        <li><code>new ArrayList&lt;&gt;()</code> 刚创建时，底层其实是空数组（懒加载，省内存）；第一次 <code>add</code> 元素才分配默认容量 <strong><code>10</code></strong>；</li>
+        <li>装满 10 个后再加第 11 个触发扩容：按原容量的 <strong><code>1.5 倍</code></strong>（位运算 <code>oldCapacity + (oldCapacity &gt;&gt; 1)</code>）申请一个新数组（10 → 15 → 22 ...），用 <code>Arrays.copyOf</code> 搬家过去；</li>
+        <li><strong>优化习惯</strong>：像 <code>IssueCouponPackCmdExe</code> 已知一个券包确定有 <code>N</code> 张券，直接写 <code>new ArrayList&lt;&gt;(N)</code> 指定初始容量，省掉中途反复搬家扩容拷贝开销！</li>
+      </ol>
+
+      <h2>三、必考之王：<code>HashMap</code> 底层原理全拆解（JDK 8 版本）</h2>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 820 195" style="max-width:780px;width:100%;height:auto;">
+          <rect x="8" y="8" width="804" height="179" rx="12" fill="#fff" stroke="#cbd5e1"/>
+          <text x="26" y="34" font-size="13" font-weight="700" fill="#0f172a">HashMap (JDK 8+) 底层结构 = 哈希桶数组（默认长度16）+ 拉链（尾插法）+ 红黑树</text>
+          <!-- Buckets -->
+          <g font-family="Consolas,monospace" font-size="12" text-anchor="middle">
+            <rect x="30" y="54" width="52" height="28" fill="#eff6ff" stroke="#3b82f6"/><text x="56" y="73" fill="#1d4ed8">0</text>
+            <rect x="30" y="82" width="52" height="28" fill="#f1f5f9" stroke="#cbd5e1"/><text x="56" y="101" fill="#64748b">1</text>
+            <rect x="30" y="110" width="52" height="28" fill="#ecfdf5" stroke="#10b981"/><text x="56" y="129" fill="#059669">2</text>
+            <rect x="30" y="138" width="52" height="28" fill="#f1f5f9" stroke="#cbd5e1"/><text x="56" y="157" fill="#64748b">...</text>
+          </g>
+          <!-- Chain -->
+          <line x1="82" y1="68" x2="122" y2="68" stroke="#2563eb" stroke-width="2"/>
+          <rect x="122" y="54" width="110" height="28" rx="6" fill="#eff6ff" stroke="#2563eb"/>
+          <text x="177" y="73" text-anchor="middle" font-size="11.5" fill="#1e40af" font-weight="700">Node K1:V1</text>
+          <line x1="232" y1="68" x2="272" y2="68" stroke="#2563eb" stroke-width="2"/>
+          <rect x="272" y="54" width="125" height="28" rx="6" fill="#eff6ff" stroke="#2563eb"/>
+          <text x="334" y="73" text-anchor="middle" font-size="11.5" fill="#1e40af" font-weight="700">Node K2:V2(尾插)</text>
+
+          <!-- Treeify note -->
+          <line x1="82" y1="124" x2="122" y2="124" stroke="#059669" stroke-width="2"/>
+          <rect x="122" y="106" width="320" height="58" rx="8" fill="#ecfdf5" stroke="#10b981"/>
+          <text x="282" y="127" text-anchor="middle" font-size="12" fill="#065f46" font-weight="700">红黑树化条件（防哈希碰撞退化成慢查找）</text>
+          <text x="282" y="148" text-anchor="middle" font-size="11.5" fill="#047857">单个桶链表长度 &gt; 8 且 数组总容量 &ge; 64 → 转红黑树 O(logN)</text>
+
+          <!-- Right rules -->
+          <rect x="468" y="52" width="322" height="114" rx="10" fill="#fffbeb" stroke="#fcd34d"/>
+          <text x="484" y="75" font-size="12.5" font-weight="700" fill="#92400e">put(key, value) 关键三步与扩容因子</text>
+          <text x="484" y="98" font-size="11.5" fill="#475569">1. 算哈希并扰动高低位：(h = k.hashCode()) ^ (h &gt;&gt;&gt; 16)</text>
+          <text x="484" y="118" font-size="11.5" fill="#475569">2. 定位桶下标：(n - 1) &amp; hash（要求容量 n 必是 2 的幂！）</text>
+          <text x="484" y="138" font-size="11.5" fill="#475569">3. 负载因子 0.75：元素超 16×0.75=12 就 2 倍扩容重排</text>
+          <text x="484" y="156" font-size="11.5" fill="#b45309" font-weight="700">⚠️ 为什么自定义对象当 Key 必重写 hashCode + equals？</text>
+        </svg>
+        <div class="figure-cap">图：JDK 8 HashMap 结构与四个高频追问底层原因</div>
+      </div>
+
+      <ul>
+        <li><strong>为什么容量必须是 2 的幂（16, 32, 64...）？</strong> 因为取余数 <code>hash % n</code> 很慢，而当 <code>n</code> 是 2 的幂时，<code>(n - 1) &amp; hash</code> 这种极快的二进制按位与运算结果完全等价于取模，而且能把位置均匀打散！</li>
+        <li><strong>为什么 JDK 8 把链表插入改成“尾插法”，而且要满足 <code>&gt; 8</code> 和 <code>&ge; 64</code> 才树化？</strong>
+          ① JDK 7 用头插法在多线程扩容时容易把链表拧成死循环环链导致 CPU 100%，JDK 8 改尾插解决了死循环（但多线程依然可能数据覆盖丢失，并发还是得用 <code>ConcurrentHashMap</code>！）；② 正常哈希下链表达到 8 的概率不到千万分之一，如果数组才 16 就树化不划算，先扩容打散往往就解决冲突了；③ 退化回链表阈值为 <code>6</code>（留了 7 的缓冲防止在 8 附近反复震荡转换）。</li>
+      </ul>
+
+      <h2>四、多线程必备：<code>ConcurrentHashMap</code> 怎么做到既安全又快？</h2>
+      <ul>
+        <li><strong>远古 <code>Hashtable</code></strong>：给整张表加一把大 <code>synchronized</code> 锁，多线程全堵在门口一个一个进，性能极差；</li>
+        <li><strong>JDK 7 <code>ConcurrentHashMap</code></strong>：分段锁（<code>Segment</code>），把表切分成 16 段，最多同时 16 个线程并发写；</li>
+        <li><strong>JDK 8 <code>ConcurrentHashMap</code>（现在用这个）</strong>：锁粒度精细到<strong>每一个桶的头节点</strong>！如果新桶为空，直接用无锁 <strong><code>CAS</code></strong> 塞进去；如果桶已经有元素发生碰撞，才用 <code>synchronized</code> 仅锁住这一个桶的头节点——其他几百个桶完全不阻塞，读方法 <code>get</code> 全程用 <code>volatile</code> 保证可见性不用加锁！</li>
+      </ul>
+
+      <h2>五、自测思考</h2>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：如果一个类的 <code>equals()</code> 相等但没重写 <code>hashCode()</code>，放进 <code>HashMap</code> 会发生什么？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <code>HashMap</code> 找元素<strong>先算 <code>hashCode()</code> 定位去哪个桶，再去桶里用 <code>equals()</code> 逐个比对</strong>。不重写 <code>hashCode()</code> 会默认按内存地址算，导致两个逻辑内容一模一样的对象被放进了两个不同的桶里——你刚放进去一个新对象 Key，用另一个值相同的对象去 <code>map.get()</code> 却返回 <code>null</code>！在用 Java 21 <code>record</code> 时编译器已经自动为你规范生成好了两者。
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

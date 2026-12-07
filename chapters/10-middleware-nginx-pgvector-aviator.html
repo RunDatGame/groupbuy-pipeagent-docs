@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>10 · Nginx、PgVector 与 Aviator 规则引擎专题 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="10-middleware">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill amber">阶段三 · 中间件扩展</span>
+          <span class="pill">Nginx 网关 / 负载均衡</span>
+          <span class="pill green">PgVector 向量库 &amp; Aviator 引擎</span>
+        </div>
+        <h1>10 · 中间件全景补齐：Nginx 反向代理、PgVector 向量检索与 Aviator 规则引擎</h1>
+        <p class="lead">
+          除了最常用的 Redis、MySQL、RabbitMQ 和 Nacos/Sentinel/XXL-JOB，现代 Java 后端与 AI 应用还离不开这三大轻量却极关键的中间件利器——<strong>Nginx 流量入口网关</strong>、<strong>PgVector 向量检索引擎</strong>，以及你拼团项目正在用的 <strong>Aviator 动态规则表达式引擎</strong>。
+        </p>
+      </div>
+
+      <h2>一、Nginx：互联网高并发系统的“第一道门面”</h2>
+      <p>如果把后端 Java 集群比作一家银行里的 5 个柜员窗口，用户从不直接跑进柜台找 3 号柜员，而是统一先到大厅取号机——<strong>Nginx</strong> 就是那台每秒能轻松扛住 5 万并发连接（同样基于 <strong>epoll 多路复用</strong>）的大堂总入口。</p>
+
+      <h3>1.1 四大核心作用（学会以后自己部署云服务器也能直接写！）</h3>
+      <ol>
+        <li><strong>正向代理 vs 反向代理（最常问概念）</strong>：
+          <ul>
+            <li><strong>正向代理</strong>：代理<strong>客户端</strong>去访问外面（例如你本机的科学上网代理 <code>127.0.0.1:7897</code>，目标服务器不知道真正的你是谁）。</li>
+            <li><strong>反向代理</strong>：代理<strong>服务端</strong>接收外面请求（用户访问 <code>https://your-site.com/api/...</code>，Nginx 在背后悄悄转发给内网 <code>127.0.0.1:8092</code> 的 Spring Boot，客户端根本不知道后端真实 IP 和几台机器）。</li>
+          </ul>
+        </li>
+        <li><strong>静态资源托管与动静分离</strong>：HTML/CSS/JS/PNG 直接由 Nginx 从硬盘高效吐出（完全不打扰珍贵的 Java 线程），只把 <code>/api/**</code> 动态接口转给后端 Spring Boot！</li>
+        <li><strong>负载均衡 4 大策略（<code>upstream</code> 集群分发）</strong>：
+          <ul>
+            <li><strong>轮询（默认）</strong>：1 号机、2 号机、3 号机依次接单；</li>
+            <li><strong>加权轮询（<code>weight</code>）</strong>：性能强的 16 核服务器设 <code>weight=3</code>，老机器设 <code>weight=1</code>；</li>
+            <li><strong>IP Hash</strong>：同一个用户 IP 永远打到同一台后端（早期存本机 Session 时常用，现多用 JWT 无状态替代）；</li>
+            <li><strong>最少连接（<code>least_conn</code>）</strong>：谁手里正在处理的请求最少就派给谁（处理长耗时/大模型请求最合适）。</li>
+          </ul>
+        </li>
+        <li><strong>终结跨域（CORS）与 HTTPS</strong>：Nginx 对外统一暴露 443 HTTPS 端口，<code>/</code> 返回 Vue 前端，<code>/api/</code> 转发后端 Java，浏览器眼里的域名端口一模一样，彻底消灭跨域问题！</li>
+      </ol>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>极简实战：云服务器部署前后端分离 / 私人加密学习博客的 Nginx 配置</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre>server {
+    listen 80;
+    server_name your-domain.com;
+
+    # 1. 静态网站托管（也可加 auth_basic 实现私有密码访问）
+    location / {
+        root /var/www/learning-blog;
+        index index.html;
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 2. 反向代理后端 Java 接口（解决跨域）
+    location /api/ {
+        proxy_pass http://127.0.0.1:8092;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        # 若支持 AI SSE 流式响应，必须关闭代理缓冲！
+        proxy_buffering off;
+    }
+}</pre>
+      </div>
+
+      <h2>二、PostgreSQL + PgVector：轻量级 RAG 向量检索中间件</h2>
+      <p>你第二个项目 <code>PipeScope</code> 没有盲目去引入独立运维极其繁重的 Milvus 集群，而是用 <strong>PostgreSQL 16 + pgvector 扩展</strong> 既做业务表又做 AI 规范文档向量检索，这是中小团队和企业内部 RAG 非常主流的务实架构：</p>
+      <ul>
+        <li><strong>它存了什么？</strong> 在 <code>StandardVectorConfiguration</code> 里建了一张 <code>standard_clause_vectors</code> 表，既有普通的 <code>metadata</code>（如国标规范号、条款号），又有 <code>embedding VECTOR(1024)</code> 高维浮点数组列；</li>
+        <li><strong>怎么加速查询？</strong> 普通文本靠 <code>LIKE</code> 或倒排索引，向量靠 <strong>HNSW</strong>（分层图索引，速度快召回高）或 <strong>IVFFlat</strong>（倒排乘积聚类索引，省内存）做近似最近邻（ANN）检索，一条 SQL 直接实现“先按规范编号过滤 + 再按语义距离（<code>&lt;=&gt;</code> 余弦距离）排序 Top 5”！</li>
+      </ul>
+
+      <h2>三、Aviator：轻量级动态规则引擎（京东同款营销算价引擎）</h2>
+      <p>在团购业务里，今天运营想搞“满 100 减 20”，明天想改成“2 级 VIP 打 75 折，最高减 50”。如果把规则全写死在 Java <code>if-else</code> 里，每次调价都要发版重启！</p>
+      <ul>
+        <li><strong>为什么选 Aviator 而不是重型 Drools？</strong> Drools 规则语法复杂、吃内存且热更新维护成本高；<strong>Google Aviator（本项目用 5.4.3）</strong> 极其轻量——把数据库 <code>discount_plan.market_expr</code> 里存的字符串公式（比如 <code>price &gt;= 100 ? price - 20 : price</code>）直接编译成 JVM 字节码缓存在本地执行，性能接近原生 Java 代码！</li>
+        <li><strong>安全第一（<code>AviatorExprEvaluator.java</code> 源码必看点）</strong>：
+          <ol>
+            <li>强制开启 <code>ALWAYS_PARSE_FLOATING_POINT_NUMBER_INTO_DECIMAL</code>，保证公式里的 <code>price * 0.8</code> 全按精确 <code>BigDecimal</code> 算，不产生浮点误差；</li>
+            <li><strong>沙箱禁用危险特性</strong>：调用 <code>disableFeature(Feature.NewInstance)</code>、<code>Module</code>、<code>LexicalScope</code>，彻底封死有人往公式里传 <code>new java.util.Date()</code> 或执行系统命令的 RCE 漏洞！</li>
+          </ol>
+        </li>
+      </ul>
+
+      <h2>四、自测思考</h2>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：为什么给大模型 SSE 流式输出套上 Nginx 反向代理后，前端经常卡住十几秒然后“噗”地一次性吐出整段字？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          因为 Nginx 默认开启了 <strong><code>proxy_buffering on</code>（响应缓冲）</strong>——它会傻傻攒够几 KB 数据才打包转发给浏览器，把“流式”活生生攒成了“批处理”！解决方法就是在对应 <code>location</code> 里加上 <strong><code>proxy_buffering off;</code></strong> 和 <strong><code>proxy_cache off;</code></strong>，让后端每吐出一个字块，Nginx 就立刻原样推给前端！
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

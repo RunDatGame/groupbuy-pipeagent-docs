@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>00c · Java Web 基础、HTTP 与 RESTful 后端入口 | 个人全栈学习博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="00c-web-http">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill">阶段二 · Java 后端入口</span>
+          <span class="pill green">HTTP/HTTPS / TCP / Tomcat MVC</span>
+          <span class="pill amber">RESTful / 统一响应 / CORS 跨域</span>
+        </div>
+        <h1>00c · Java Web 基础、HTTP 协议与后端请求处理全链路</h1>
+        <p class="lead">
+          前端 Vue 页面点一下“立即下单”或“退款”，这串数据是怎么穿过网络飞到 Java Controller 方法里的？状态码 200/401/403/500 代表什么？为什么本地开发会碰到“跨域报错”？一章理清后端入门核心脉络。
+        </p>
+      </div>
+
+      <h2>一、HTTP 请求从浏览器到 Java Controller 的完整旅程</h2>
+      <ol>
+        <li><strong>DNS 解析 &amp; TCP 三次握手</strong>：浏览器把域名（如 <code>rundatgame.github.io</code>）翻译成服务器 IP，然后和服务器之间发三次确认包（<code>SYN → SYN+ACK → ACK</code>）建立可靠通道；如果是 <code>HTTPS</code>，还会多一步 TLS 加密协商把传输内容锁起来防窃听。</li>
+        <li><strong>到达嵌入式 Tomcat（Servlet 容器）</strong>：Spring Boot 默认内置了 Tomcat 服务器监听端口（比如我们项目 <code>8092</code>）。Tomcat 收到原始 HTTP 报文文本后，按约定交给 Spring MVC 的总调度器——<strong><code>DispatcherServlet</code></strong>。</li>
+        <li><strong>Spring MVC 请求分发（记住这几站！）</strong>：
+          <code>Filter 过滤器（如 JwtAuthFilter 解析登录身份）</code> → <code>HandlerMapping 找路由映射（根据 @RequestMapping 匹配到具体 Controller 方法）</code> → <code>参数解析与反序列化（Jackson 把请求 JSON 变成 Java DTO，并用 @Valid 做字段非空校验）</code> → <strong>执行你的 Controller 方法</strong> → <code>把返回的 Response&lt;T&gt; 序列化成 JSON 写回浏览器</code>。</li>
+      </ol>
+
+      <h2>二、读懂 HTTP 报文：方法、常见状态码与 Header</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>HTTP 要素</th><th>常见值</th><th>在项目里的真实含义</th></tr></thead>
+          <tbody>
+            <tr><td><strong>常用方法</strong></td><td><code>GET / POST / PUT / DELETE</code></td><td><code>GET</code> 只查不改且参数放 URL（如查订单列表）；<code>POST</code> 提交业务动作或JSON载荷（如锁单、核销、反核销）；<code>PUT/PATCH</code> 修改；<code>DELETE</code> 删除</td></tr>
+            <tr><td><strong>Header 请求头</strong></td><td><code>Authorization</code> / <code>Content-Type</code></td><td><code>Authorization: Bearer &lt;JWT&gt;</code> 带身份令牌；<code>Content-Type: application/json</code> 告诉后端我发的是 JSON 数据</td></tr>
+            <tr><td><strong>状态码 2xx</strong></td><td><code>200 OK</code></td><td>网络通道与框架成功处理（⚠️ 注意：我们业务错误如“余额/库存不足”常返回 HTTP 200 + 业务 JSON <code>code: "2007"</code>）</td></tr>
+            <tr><td><strong>状态码 4xx<br>(客户端错)</strong></td><td><code>400 / 401 / 403 / 404</code></td><td><code>400</code> 参数缺字段/格式错；<code>401</code> <strong>没登录或令牌过期</strong>；<code>403</code> <strong>登录了但权限不够</strong>（比如顾客去调店长接口）；<code>404</code> URL 路径写错找不到</td></tr>
+            <tr><td><strong>状态码 5xx<br>(服务端炸了)</strong></td><td><code>500 / 502 / 504</code></td><td><code>500</code> Java 抛出了没接住的空指针或 SQL 异常；<code>502</code> Nginx 连不上后面的 Java 进程；<code>504</code> Java 跑太久网关等超时了</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>三、后端统一封装规范：为什么不直接返回 List 或把异常甩给前端？</h2>
+      <ul>
+        <li><strong>统一返回壳子 <code>Response&lt;T&gt;</code></strong>：不论成功还是失败，后端一律返回统一格式 <code>{"code": "0000", "info": "成功", "data": ...}</code>。前端 Axios 拦截器只需要写一份判断逻辑（<code>if (res.code !== '0000') 弹提示</code>），不用每个页面猜格式！</li>
+        <li><strong>分段式错误码 <code>ResponseCode</code></strong>：<code>1xxx</code> 参数问题、<code>2xxx</code> 活动规则、<code>3xxx</code> 交易订单、<code>4xxx</code> 券核销、<code>5xxx</code> 鉴权、<code>9xxx</code> 系统异常——一看错误码第一位就知道属于哪个模块。</li>
+        <li><strong>全局异常处理器（<code>@RestControllerAdvice</code>）</strong>：在业务代码里安心 <code>throw new AppException(ResponseCode.COUPON_EXPIRED)</code>，全局处理器统一接住转成友好 JSON（绝不把满屏数据库报错和表名暴露给用户造成安全泄露）。</li>
+      </ul>
+
+      <h2>四、本地联调高频问题：什么叫 CORS 跨域？</h2>
+      <p>浏览器有个安全防线叫<strong>同源策略</strong>：协议 + 域名 + 端口只要有一个不同，就算“跨域”。</p>
+      <p>你本地开发时，Vue 前端跑在 <code>http://localhost:5173</code>，Java 后端跑在 <code>http://localhost:8092</code>——端口不一样，浏览器默认禁止前端 JS 直接调 <code>8092</code>！</p>
+      <p><strong>两种常见解决方式</strong>：① 开发期利用 Vite <code>proxy</code>（前端同源请求 <code>/api</code>，由 Vite 服务器在背后转发给 <code>8092</code>，浏览器看不出来跨域）；② 生产或直连时后端 Spring Security 配置 CORS 允许白名单来源，或者上 <strong>Nginx 统一把前后端挂在同一域名端口下</strong>（彻底无跨域）。</p>
+
+      <h2>五、自测思考</h2>
+      <div class="qa-card">
+        <button class="qa-q" type="button"><span>Q1：Filter（过滤器）和 Interceptor（拦截器）有什么区别？<code>JwtAuthFilter</code> 为什么写在 Filter 层？</span><span class="qa-icon">看解析 ▼</span></button>
+        <div class="qa-a">
+          <code>Filter</code> 属于 Servlet 容器规范（请求进门最外层，甚至在 Spring MVC 和 Spring Security 之前/之中）；<code>Interceptor</code> 属于 Spring MVC 框架（在 DispatcherServlet 分发给 Controller 前后）。因为 Spring Security 的整条鉴权认证链是由一系列 Servlet Filter 构成的，所以解析 Token 并放入 <code>SecurityContextHolder</code> 的 <code>JwtAuthFilter</code> 必须注册在 Spring Security Filter 链里面，这样后面的 URL 权限校验才能读到身份！
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本页大纲目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>
