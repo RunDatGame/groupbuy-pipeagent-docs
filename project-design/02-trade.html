@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>追一笔团购订单 · 团购项目设计读本</title>
+  <title>从试算到锁单 · 团购项目设计读本</title>
   <link rel="stylesheet" href="../assets/style.css">
   <link rel="stylesheet" href="reader.css">
+  <script src="reader.js" defer></script>
 </head>
 <body>
   <main class="article design-reader">
-    <nav aria-label="当前位置"><a href="index.html">团购项目设计读本</a> / 追一笔团购订单</nav>
+    <nav aria-label="当前位置"><a href="index.html">开发路线</a> / 第 3 篇</nav>
     <header class="article-hero">
-      <h1>追一笔团购订单</h1>
-      <p class="lead">现有源码练习。追踪顾客试算、占名额、模拟支付、成团、领券和到店使用。</p>
+      <h1>从试算到锁单</h1>
+      <p class="lead">现有源码实操。用一次点击跟到 Redis 缓存，再用一笔锁单观察 MySQL 的订单、库存账户和预占记录。</p>
     </header>
 
     <h2>第一步 打开活动并试算价格</h2>
@@ -23,6 +24,25 @@
       <li><code>ActivityRepositoryImpl</code> 在 <code>infrastructure</code>，能看到缓存、回源和协调逻辑。Redis 适合临时保存经常读的数据。缓存没命中时回源读数据库，过期时间决定缓存何时失效。Redisson 是 Java 访问 Redis 的客户端。</li>
     </ol>
     <p>在 <code>MarketTrialController.trial()</code> 中，<code>@RequestBody</code> 把请求里的 JSON 转成 <code>TrialReqDTO</code>，<code>@Valid</code> 让框架先检查 DTO 声明的校验规则。进到 <code>TrialQryExe</code> 后，再检查活动是否存在、当时的优惠规则是否适用。这部分需要读到业务数据。</p>
+    <h3>第一次查和第二次查有什么不同</h3>
+    <p>在 <code>ActivityRepositoryImpl.loadActivityAggregate()</code> 打断点，连续触发同一个活动的试算。缓存已启用时，先看 Redis 里是否有这项活动数据。命中时将 JSON 还原为 Java 对象；未命中时尝试获取对应活动的缓存锁，拿到后再查一次缓存，因为等锁期间可能已有另一个线程把数据库结果写进 Redis。这一步叫<strong>二次检查</strong>。</p>
+    <p>如果数据库里也没有该活动，代码可以短暂缓存一个「不存在」标记，避免无效编号次次打到数据库。活动数据还会加一个小范围随机过期时间，减少一批键同一时刻失效。缓存关闭或 Redis 连接出了问题，聚合查询会按仓储的降级路径查 MySQL。用这些分支在 IDEA 里定位你看到的行为。</p>
+    <p>可以把 Redis 的一次读取先想成查一张字典。键由活动 ID 生成，值是活动、商品规格和已启用优惠计划组成的 JSON。<strong>TTL</strong> 表示这份值还能留在缓存多久。在 IDEA 中观察同一个 ID 的两次请求，找下面这些行。这里是按源码顺序摘出的关键分支，锁等待、异常处理和空值占位逻辑继续在原文件里查看。</p>
+    <pre>// dataKey 从活动 ID 生成。get 返回 null 表示缓存中暂时没有这个键。
+String cached = redis.opsForValue().get(dataKey);
+if (cached != null) {
+    // 将 Redis 中的 JSON 文本还原为活动对象，供试算使用。
+    return deserialize(cached);
+}
+
+// 拿到该活动的锁并再次确认没有缓存后，才会走下面这段。
+ActivityAggregate aggregate = loadFromDb(activityId);
+if (aggregate != null) {
+    // 第三个参数是缓存有效期。不同活动的过期时间会略有浮动。
+    redis.opsForValue().set(dataKey, objectMapper.writeValueAsString(aggregate), jitteredTtl());
+}
+return aggregate;</pre>
+    <div class="reader-checkpoint"><strong>断点练习</strong><p>记录两次请求用的同一活动 ID。看是否经过 <code>loadFromDb()</code>，以及是否经过 JSON 反序列化。若两次都查库，先检查当前是否启用了活动缓存，以及这个请求有没有进入聚合读取分支。</p></div>
 
     <h2>第二步 锁单，把名额和订单写进 MySQL</h2>
     <p>顾客点开团或参团后，请求 <code>POST /api/v1/trade/lock</code>。<code>TradeController</code> 把请求交给 <code>TradeLockCmdExe</code>。你可以先跟开团分支，记下它如何读取活动、准备订单，然后走 <code>TradeRepositoryImpl</code> 和 <code>StockLedger</code> 看真正的库存操作。</p>
@@ -46,28 +66,31 @@ WHERE activity_id = #{activityId} AND sku_id = #{skuId}
       </table>
     </div>
     <p>数据库定义都在 <code>group-buy-app/src/main/resources/db/migration/</code>。Flyway 按版本执行脚本，从 V1 建起基线，再按后续版本修改。启动步骤和数据库配置见仓库 <code>docs/dev/启动与验收指南.md</code>。对 Mapper 还不熟，可以先读<a href="../chapters/00d-mybatis-data-access.html">博客的 MyBatis 数据访问基础</a>。</p>
+    <h3>用一条预占记录判断锁单有没有成功</h3>
+    <p>锁单成功后，从本地接口或订单页记下自己的订单 ID，用下面的只读查询确认它。在刚锁单且未付款、未过期时，预占应为 <code>RESERVED</code>。支付确认和关单释放后可对照 <code>StockLedger.confirm()</code>、<code>release()</code> 看状态变更。</p>
+    <pre>-- 将 12345 替换成自己刚创建的本地订单 ID。
+SELECT order_id, activity_id, sku_id, team_id, status, deadline
+FROM order_reservation
+WHERE order_id = 12345;</pre>
+    <p>再试着读同一用户、同一外部订单号的重试测试。幂等键的意义是请求重到时找回原订单。库存还有余量，也不能因此给同一请求写出第二笔预占。</p>
 
-    <h2>第三步 模拟支付，等成团后看券</h2>
-    <p>当前演示从 <code>PaymentController</code> 的 <code>POST /api/v1/payments/mock</code> 开始。<code>PaymentCreateCmdExe</code> 编排创建支付，<code>MockPaymentGateway</code> 是本地模拟适配器。支付结果处理看 <code>PayCallbackCmdExe</code>。它在满足目标人数时尝试推进团状态，并在同一事务保存 <code>TEAM_COMPLETED</code> 的 Outbox 记录。</p>
-    <p><strong>Outbox</strong> 是数据库里待发的事件记录。保存它以后，<code>OutboxDispatcher</code> 把消息投递给 RabbitMQ。<code>TeamCompletedConsumer</code> 接收消息，后续发券可以跟到 <code>IssueCouponPackCmdExe</code>。这样支付处理和发券之间有可追踪的事件。再读 <code>InboxRepositoryImpl</code> 和发券唯一键，观察重复消息如何被识别。<code>TradeJobHandler</code> 里还能找到 Outbox 补偿、关单和退款查询任务。</p>
-    <p>RabbitMQ 像一个收发通知的中转站。<strong>生产者</strong>发送成团通知，<strong>消费者</strong>接到通知后发券。触发入口可以来自 HTTP、消息或定时任务，所以 Controller、消息消费者和 JobHandler 都能在 <code>trigger</code> 找到。具体发券步骤仍由 <code>application</code> 的用例组织。</p>
-
-    <h2>第四步 用店员身份核销，认识现有退款边界</h2>
-    <p>顾客持券到店，店员从 <code>RedeemController</code> 进入 <code>RedeemCouponCmdExe</code>。打开 <code>execute</code> 看它按什么顺序校验门店、券状态与有效期，再看 <code>CouponCasMapper</code> 如何更新为已核销，最后写入 <code>redeem_record</code>。</p>
-    <p>现有退款入口是 <code>POST /api/v1/trade/refund</code>，看 <code>RefundController</code> 和 <code>ApplyRefundCmdExe</code>。V1 的 <code>refund_order</code> 对 <code>order_id</code> 有唯一约束，这能帮你理解当前一单一退款单的边界。v3.1 会进一步让顾客在同一订单中选券、分多次退款。</p>
+    <h2>锁单成功后去哪里</h2>
+    <p>记下订单号和团号，带到<a href="02b-payment.html">第 4 篇的两人团练习</a>。在那里用同一个团观察付款、成团和发券分别何时发生。到店使用看<a href="03b-redeem.html">核销流程</a>，整单退款与按券退款的入口差异看<a href="03c-refund.html">退款流程</a>。</p>
 
     <h2>动手验收</h2>
     <ol>
       <li>在本地演示中记录某个团的 <code>teamId</code> 和一张订单的 <code>orderId</code>。在锁单前后观察订单或团详情，把变化写成两行。</li>
-      <li>按活动要求凑足已支付人数，再看顾客「我的券」。把「付款成功」和「券已出现」的时间顺序写下来。</li>
-      <li>在 IDEA 搜 <code>ConcurrencyIT</code>、<code>ConsumerOutboxRecoveryTest</code> 和 <code>RedeemDeadlineTest</code>，每个挑一个方法，读清安排的输入与验证的结果。</li>
+      <li>找到这个订单的预占记录，读出库存账户和预占状态。确认触发支付之前它仍处于 <code>RESERVED</code>。</li>
+      <li>在 IDEA 搜 <code>ConcurrencyIT</code>，找库存竞争或锁单重试的测试，写下结果需要验证哪些记录。</li>
     </ol>
     <details class="qa-card"><summary class="qa-q">为什么看 Redis 读到了活动，仍然要去 MySQL 看库存？</summary><div class="qa-a">活动读取和库存预占属于两个步骤。活动仓储可能从缓存返回配置，真正可用的库存和预占结果由交易仓储的数据库写入决定。</div></details>
     <details class="qa-card"><summary class="qa-q">已付款却没看到券，从哪里查？</summary><div class="qa-a">先查订单和团是否到达成团条件，再查成团事件是否写入 Outbox、是否投递和消费，最后查券记录。团还缺人时，可以用订单、团两个状态解释原因。</div></details>
     <details class="qa-card"><summary class="qa-q">先读到还有一个名额，为什么写入时仍要检查？</summary><div class="qa-a">读和写之间，另一个请求可能已经占走名额。事务内行锁或带条件的数据库更新，让两个请求竞争同一份真实库存。判断写入是否成功要看 SQL 的结果。</div></details>
     <details class="qa-card"><summary class="qa-q">消息收到两次，为什么券应该只发一份？</summary><div class="qa-a">发生重复投递时，两次消息可以拥有同一个事件标识。项目用消费记录和券表唯一约束防止重复写入。可在 V1 搜 <code>uk_event_order</code>，观察为何券包内还要带 <code>seq_in_pack</code>。</div></details>
+    <details class="qa-card"><summary class="qa-q">同一个活动的缓存刚过期，为什么拿到锁还要再查一次？</summary><div class="qa-a">另一请求可能先拿到锁，并已经把查询结果写回。再次查 Redis 可以复用它，避免等待结束后每个请求轮流查数据库。</div></details>
+    <details class="qa-card"><summary class="qa-q">缓存穿透、击穿和雪崩有什么区别？这里各怎么处理？</summary><div class="qa-a">穿透是反复查询数据库里也不存在的活动，用短期空值键挡住同一编号的后续请求。击穿是一个热门活动过期时大量请求同时查库，用按活动加锁和拿锁后的二次检查减少回源。雪崩是许多键同时过期，用 <code>jitteredTtl()</code> 分散过期时间。三个分支都能在 <code>ActivityRepositoryImpl</code> 找到。</div></details>
 
-    <nav class="reader-next" aria-label="章节导航"><a href="01-start.html">← 上一篇 请求是怎么进入 Java 的</a><a href="03-fulfillment.html">下一篇 履约与部分退款 →</a></nav>
+    <nav class="reader-next" aria-label="章节导航"><a href="01b-environment.html">← 上一篇 配好环境与数据库</a><a href="02b-payment.html">下一篇 模拟支付、成团与发券 →</a></nav>
   </main>
 </body>
 </html>

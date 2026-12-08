@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>门店账单和对账 · 团购项目设计读本</title>
+  <title>算清门店该收多少钱 · 团购项目设计读本</title>
   <link rel="stylesheet" href="../assets/style.css">
   <link rel="stylesheet" href="reader.css">
+  <script src="reader.js" defer></script>
 </head>
 <body>
   <main class="article design-reader">
-    <nav aria-label="当前位置"><a href="index.html">团购项目设计读本</a> / 门店账单和对账</nav>
+    <nav aria-label="当前位置"><a href="index.html">开发路线</a> / 第 8 篇</nav>
     <header class="article-hero">
-      <h1>门店账单和对账</h1>
+      <h1>算清门店该收多少钱</h1>
       <p class="lead">v3.1 目标设计。继续上一笔订单，看 B 店该结多少钱、在哪天出账，以及如何找出差一分钱的原因。</p>
     </header>
 
@@ -21,6 +22,13 @@
 平台服务费    200 分 = 四舍五入(3333 × 600 ÷ 10000)
 B 店应结净额 3133 分 = 3333 - 200</pre>
     <p>「应结」表示系统计算出的门店金额。日账单汇总金额和明细，设计的交付范围到这里为止。线下打款有不同的业务和系统流程。撤销后追加一条 <code>-3333 / -200 / -3133</code> 的冲正分录，金额取自原记录，保留发生过的核销与撤销。</p>
+    <p>Java 中可以先用 <code>BigDecimal</code> 实现费用规则，清楚指定保留 0 位小数和舍入方式。输入依次是券毛额与费率基点。反核销取原分录的相反数，避免商家修改费率后冲正金额发生变化。</p>
+    <pre>// 3333 分 × 600 基点 ÷ 10000，结果按分四舍五入。
+long feeCents = BigDecimal.valueOf(3333)
+    .multiply(BigDecimal.valueOf(600))
+    .divide(BigDecimal.valueOf(10000), 0, RoundingMode.HALF_UP)
+    .longValueExact();
+// feeCents = 200，券的门店净额为 3333 - 200 = 3133。</pre>
 
     <h2>第二步 到了哪个日期才能入账</h2>
     <p>北京时间 12 月 8 日 23:30 核销，撤销窗口到 12 月 9 日 00:30。数据库存储 UTC 时间，出账按北京时间业务日换算。窗口结束时间记作 <code>available_at</code>。12 月 8 日账单的业务截止是 12 月 9 日 00:00，任务在次日 02:00 运行。</p>
@@ -42,6 +50,9 @@ WHERE store_id = #{storeId}
 
   -- 等于截止点的记录留给后续账期，应用先把截止点转为 UTC。
   AND available_at &lt; #{cutoffUtc}</pre>
+    <h3>从临时预览做到固定账单</h3>
+    <p>预览是按当前符合条件的分录实时求和，可以变化。真正封账时把清单固定下来。设门店上次结到 12 月 8 日；这次只允许生成 12 月 9 日账单。先锁定 <code>store_billing_cursor</code>，确认账期，然后按稳定顺序锁定合格分录。写账单头、保存分录与账单的关联，再推进游标，三步在同一个提交里。发生异常时下次仍能从同一位置重跑。</p>
+    <p>举例用一个空店验证游标的策略，再补一张有迟到分录的旧日期。重跑已经封账的日期时要先检查游标和账单唯一键。将两个店放进同一次测试，确认一个店的封账不会把另一店的分录吸进去。</p>
 
     <h2>第三步 用两组不同的证据核对</h2>
     <p><strong>内部核验</strong>回答本地订单的钱有没有在不同状态里算重或算漏。已支付金额分成四块。尚未发券金额、仍有效或退款冻结中的券金额、有效消费所对应的正反分录净额、已成功退款金额。</p>
@@ -72,12 +83,14 @@ WHERE store_id = #{storeId}
       <li>验收时至少比较两次重跑的账单号和明细，检查跨日分录归期，并分别构造本地单边、渠道单边和金额差异。</li>
     </ol>
     <p>按拟议接口，商家从 <code>GET /api/v1/merchant/settlement/bills</code> 看日账单列表，从 <code>/api/v1/merchant/settlement/bills/{billId}</code> 看明细。试着把查账单请求、出账任务和数据库写入分开画。定时任务入口在 <code>trigger</code>，出账与对账用例在 <code>application</code>，读取分录、写账单和导入渠道记录的实现放在 <code>infrastructure</code>。</p>
+    <h2>复习与追问</h2>
     <details class="qa-card"><summary class="qa-q">为什么不能按「核销日期等于账单日期」筛分录？</summary><div class="qa-a">窗口可能跨到次日，系统也可能晚跑。按未出账状态和可入账截止时间筛选，前几天遗漏或延后的合格记录仍然能进入合适批次。</div></details>
     <details class="qa-card"><summary class="qa-q">内部算得平，为什么还要渠道对账？</summary><div class="qa-a">内部数据可能一起遗漏了某次渠道成功。拿独立记录从两个方向查，可以发现本地和渠道各自多出或缺失了哪一笔。</div></details>
     <details class="qa-card"><summary class="qa-q">凌晨 02:00 运行，为什么不把 02:00 当账单截止？</summary><div class="qa-a">02:00 是任务启动时间，账期截止是固定的北京时间午夜。即使任务提前、迟到或补跑，固定截止点仍能给同一批分录确定归属。</div></details>
     <details class="qa-card"><summary class="qa-q">两次出账同时开始，门店游标起什么作用？</summary><div class="qa-a">同一家店只有一条游标。锁住后才能计算下一个账期，另一个执行者要等前一笔提交，再读取最新游标。账单头、分录绑定和游标推进要在同一事务完成。</div></details>
+    <details class="qa-card"><summary class="qa-q">为什么账单同时保留毛额、服务费和净额？</summary><div class="qa-a">商家能解释一笔消费中什么归平台、什么归门店。保留分项也便于校验毛额等于费加净额，再按原快照数据复核。</div></details>
 
-    <nav class="reader-next" aria-label="章节导航"><a href="03-fulfillment.html">← 上一篇 履约与部分退款</a><a href="05-merchant.html">下一篇 商家、发布与 AI 草稿 →</a></nav>
+    <nav class="reader-next" aria-label="章节导航"><a href="03c-refund.html">← 上一篇 部分退款与异常恢复</a><a href="04b-reconcile.html">下一篇 对账差异怎么处理 →</a></nav>
   </main>
 </body>
 </html>

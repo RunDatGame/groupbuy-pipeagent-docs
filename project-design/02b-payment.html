@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模拟支付、成团与发券 · 团购项目设计读本</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <link rel="stylesheet" href="reader.css">
+  <script src="reader.js" defer></script>
+</head>
+<body>
+  <main class="article design-reader">
+    <nav aria-label="当前位置"><a href="index.html">开发路线</a> / 第 4 篇</nav>
+    <header class="article-hero">
+      <h1>模拟支付、成团与发券</h1>
+      <p class="lead">现有源码实操。开一个两人团，故意在付款、成团和发券之间停下来，弄清每一步是谁写数据库、谁来通知下一步。</p>
+    </header>
+
+    <h2>先分清支付请求、支付回调和成团</h2>
+    <p>顾客点「去支付」时，业务应用先向渠道创建支付请求。有渠道流水或支付凭据，代表这笔付款被发起。<strong>回调</strong>是渠道随后主动把付款结果通知给业务应用。项目用本地模拟渠道演示这两步。支付成功后还得看团是否凑够人数，发券又是后一件事。</p>
+    <ol class="reader-chain" aria-label="支付发券的四个步骤">
+      <li><strong>创建支付</strong>把业务订单与渠道支付标识关联。</li>
+      <li><strong>确认到账</strong>核对通知归属和金额，推进订单及团。</li>
+      <li><strong>成团通知</strong>同事务写 Outbox，再投递给 RabbitMQ。</li>
+      <li><strong>发放券包</strong>消费者受理成团事件，发券并推进订单。</li>
+    </ol>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">第一站</th><th scope="col">下一站</th><th scope="col">在断点里确认</th></tr></thead>
+        <tbody>
+          <tr><td><code>PaymentController</code></td><td><code>PaymentCreateCmdExe</code> → <code>MockPaymentGateway</code></td><td>创建时关联的是哪笔业务订单与渠道记录。接口有 <code>POST /api/v1/payments/mock</code>。</td></tr>
+          <tr><td>渠道结果进入应用</td><td><code>PayCallbackCmdExe.execute()</code></td><td>身份和金额都对得上后才推进付款，团达到阈值才写成团事件。</td></tr>
+          <tr><td><code>OutboxDispatcher</code></td><td><code>TeamCompletedConsumer.onMessage()</code></td><td>投递时带的稳定事件号是什么，消费者从哪里读到它。</td></tr>
+          <tr><td><code>TeamCompletedConsumer</code></td><td><code>IssueCouponPackCmdExe.handle()</code></td><td>先检查重复事件和订单资格，再发券并把相应订单从 <code>PAID</code> 推进到 <code>COMPLETED</code>。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>跟着付款回调画事务</h2>
+    <p>打开 <code>PayCallbackCmdExe</code>，先找 <code>@Transactional</code>，再找写入 <code>TEAM_COMPLETED</code> 的地方。按正常成团路径，把同一次事务内的数据库操作概括成这段教学伪代码。</p>
+    <pre>// 回调可能重复送达。先核对订单、渠道流水与金额。
+verifyPaymentIdentityAndAmount(notification);
+
+// 订单只从预期的状态推进一次，随后处理这次有效付款。
+advancePaidOrderAndTeam(notification);
+
+// 如果刚好达到了成团条件，把通知内容也保存到同一数据库。
+if (teamJustCompleted) {
+    insertOutboxEvent("TEAM_COMPLETED", eventId);
+}
+// 数据库提交成功后，才尝试向 RabbitMQ 发送该事件。</pre>
+    <p>若在数据库提交前就发消息，消费者可能先收到一条还没有完整业务数据的通知。提交后若应用刚好退出，Outbox 记录仍在，补偿任务可以再发。事件号代表这件业务事实，某一次发送的标识可以不同。打开 <code>OutboxDispatcherTest</code>，读「稳定事件号和发送尝试标识」的那条测试。</p>
+
+    <h2>消息发出之后，还有三个不同的结果</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">发生了什么</th><th scope="col">证明了什么</th><th scope="col">沿着哪一层查</th></tr></thead>
+        <tbody>
+          <tr><td>数据库已保存事件</td><td>之后能找到待发送工作。</td><td><code>outbox_message</code> 与 <code>OutboxCompensateCmdExe</code>。</td></tr>
+          <tr><td>Broker 确认发送</td><td>消息系统给了发布确认。后续业务还有自己的消费动作。</td><td><code>OutboxDispatcher</code> 与 RabbitMQ 队列。</td></tr>
+          <tr><td>消费业务成功</td><td>发券写入成功后，消费者记录成功并给 Broker 消费确认（ACK）。</td><td><code>TeamCompletedConsumer</code>、<code>IssueCouponPackCmdExe</code> 和 <code>ConsumerOutboxRecoveryTest</code>。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>Inbox</strong>是消费侧记录事件的地方。代码在 <code>IssueCouponPackCmdExe.handle()</code> 开头用 <code>inbox.claim(...)</code> 尝试认领事件。即使网络导致同一事件再次到达，数据层的消费记录、订单状态和券的唯一键仍能限制最终写入。这个特性叫<strong>幂等</strong>。</p>
+
+    <h2>练一次两人团，再读两个失败测试</h2>
+    <ol>
+      <li>在本地应用选一个目标人数为 2 的活动。用顾客 A 开团并模拟付款，记下团号、订单号，以及订单和团各自的状态。</li>
+      <li>顾客 B 参同一个团并付款。观察团进度和顾客 A 的「我的券包」，对照 <code>PayCallbackCmdExe</code> 与 <code>IssueCouponPackCmdExe</code> 的断点。等待队列完成后，两位顾客的券都应可查。</li>
+      <li>读 <code>PayCallbackIdentityTest.mismatchedAmountIsRejectedBeforeCallbackIsLoggedOrOrderIsChanged</code>。记下测试安排了什么金额，以及它检查了哪些写入没有发生。</li>
+      <li>读 <code>ConsumerOutboxRecoveryTest.failedCouponConsumerReopensOutboxBeforeDeadLetteringDelivery</code>。验证消费者失败时先做事件补偿记录，再拒绝当前投递。死信是在消息无法正常处理时保留下来的记录。</li>
+    </ol>
+    <pre>.\mvnw.cmd -pl group-buy-app -am "-Dtest=PayCallbackIdentityTest,OutboxDispatcherTest,ConsumerOutboxRecoveryTest" "-Dsurefire.failIfNoSpecifiedTests=false" test</pre>
+
+    <h2>复习与追问</h2>
+    <details class="qa-card"><summary class="qa-q">一个人支付成功，为什么他的券包还没出现？</summary><div class="qa-a">先查团是否达标，达标后再看 Outbox 和消费。支付记录、团状态和券记录需要逐个核对。</div></details>
+    <details class="qa-card"><summary class="qa-q">支付回调一进来，为什么查金额和渠道流水？</summary><div class="qa-a">业务库必须确认到账的是正确订单和正确金额。先通过校验才能推进订单、增加团的已付款人数。</div></details>
+    <details class="qa-card"><summary class="qa-q">为什么 Outbox 要在支付事务内写入？</summary><div class="qa-a">支付和成团事实提交时同时留下后续工作的可靠记录。提交前失败可以一起回滚，提交后发送失败还能重发。</div></details>
+    <details class="qa-card"><summary class="qa-q">Broker 确认了，为什么还要看消费确认？</summary><div class="qa-a">发布确认和消费确认发生在两个环节。发券结果要结合消费者处理、订单推进和券记录来判断。</div></details>
+    <details class="qa-card"><summary class="qa-q">同一个事件重发时为什么要保留原事件号？</summary><div class="qa-a">消费端用稳定标识认出业务事实的重复投递。每次改事件号会让去重记录失去对应关系。</div></details>
+    <nav class="reader-next" aria-label="章节导航"><a href="02-trade.html">← 上一篇 试算与锁单</a><a href="03-fulfillment.html">下一篇 一笔订单发三张券 →</a></nav>
+  </main>
+</body>
+</html>

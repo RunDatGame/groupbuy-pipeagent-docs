@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>对账差异怎么发现和处理 · 团购项目设计读本</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <link rel="stylesheet" href="reader.css">
+  <script src="reader.js" defer></script>
+</head>
+<body>
+  <main class="article design-reader">
+    <nav aria-label="当前位置"><a href="index.html">开发路线</a> / 第 9 篇</nav>
+    <header class="article-hero">
+      <h1>对账差异怎么发现和处理</h1>
+      <p class="lead">v3.1 开发练习。先查本地金额能否加回 100 元，再造两份账单，故意漏一单、差一分，看看对账程序应写出什么。</p>
+    </header>
+
+    <h2>先给内部核验一个可以失败的例子</h2>
+    <p>B 店核销了券 1，顾客成功退了券 2、3。本地应当记录 <strong>3,333 分消费毛额 + 6,667 分成功退款 = 10,000 分实付</strong>。如果券 3 已经被吊销，但成功退款单只记了券 2 的 3,333 分，本地结果就少了 3,334 分。</p>
+    <p>先让拟新增的 <code>InternalReconcileCmdExe</code> 检查这类金额守恒，再检查结构。例如三张券总金额没变，但一条正向分录被重复记下，另一条恰好同额分录丢了，总数也可能对上。还要针对每次当前有效核销核对其唯一有效分录，再对每张账单核对绑定明细。</p>
+
+    <h2>为渠道对账准备两份独立的数据</h2>
+    <p>内部核验使用本地数据。渠道对账要有另一套独立记录，否则账单与本地业务表来自同一个读源，整个系统一起漏单时，对账也会漏掉。v3.1 模拟渠道有独立的支付和退款记录，业务用例通过渠道适配器查询，账单由渠道账单提供者读取。不要从业务退款表复制一份当渠道账单。</p>
+    <p>下面是手工练习数据。假设账单范围和渠道一致，几笔都属于同一类退款记录。键是渠道范围内的业务退款号，金额单位是分。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">退款号</th><th scope="col">本地</th><th scope="col">独立渠道</th><th scope="col">预期</th></tr></thead>
+        <tbody>
+          <tr><td><code>R101</code></td><td>成功 6,667</td><td>成功 6,667</td><td>记录一致。</td></tr>
+          <tr><td><code>R102</code></td><td>成功 3,333</td><td>成功 3,334</td><td>金额差 1 分，留存差异。</td></tr>
+          <tr><td><code>R103</code></td><td>缺失</td><td>成功 1,200</td><td>渠道单边。查原单及归属，再决定如何处理。</td></tr>
+          <tr><td><code>R104</code></td><td>成功 900</td><td>缺失</td><td>本地单边。核对账期、账单完整性与渠道原单。</td></tr>
+          <tr><td><code>R105</code></td><td>仍待确认</td><td>成功 2,000</td><td>本地未收口。原号主动查证后交给结果用例。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>如果渠道账单只列成功记录，像 <code>R105</code> 这样的单子可以先被渠道侧扫描发现，再查本地的非终态详情。账单范围、支付与退款类型、状态和唯一键都要在实现前定下来。导入发现同一键重复时，记录异常，避免用 Map 后写入的值悄悄盖掉第一条。</p>
+
+    <h2>把比对和业务修复拆成两步</h2>
+    <p><strong>比对</strong>负责发现差异。对结束的账期固定好比较范围，在 <code>ChannelReconcileCmdExe</code> 中从两边查键。账单适配器与落库 Mapper 在 <code>infrastructure</code>；应用层通过端口拿数据，归并结果再写对账任务与差异记录。</p>
+    <pre>输入：本地记录、渠道记录、账期与渠道
+
+对每条本地记录：
+  查不到对应渠道记录 → 保存本地单边差异
+  找得到但状态或金额不同 → 保存对比前后的值
+
+对每条渠道记录：
+  查不到对应本地记录 → 保存渠道单边差异
+
+输出：任务标识、每条差错的业务键、两边证据和处理状态</pre>
+    <p><strong>复核</strong>需要凭原业务号调渠道查询，在确认身份、金额和状态后，调用原业务收口用例。以 <code>R105</code> 为例，用 <code>refundNo</code> 查证渠道成功，由 <code>ApplyRefundResultCmdExe</code> 办理退款成功和券吊销。渠道单边且无法定位原订单时留下待人工处理记录。对账代码从数据库直接改券，会绕过终态、冻结归属及审计要求。</p>
+
+    <h2>按一张差错单完成重跑练习</h2>
+    <ol>
+      <li>用上表造样本。先只录两份账单，各自数一遍条数和合计。</li>
+      <li>跑一次比对，记下任务号以及三类差异，标出 <code>R105</code> 需要原号复查。</li>
+      <li>安排查询确认 <code>R105</code>，原用例处理完以后再核对券和退款单。检查没有重复退钱。</li>
+      <li>重新跑同一账期，<code>R105</code> 的待确认差异应消失或标记已闭环，仍未解释的差错保留处理依据。核对历史已封账单。</li>
+    </ol>
+    <details class="qa-card"><summary class="qa-q">为什么总金额相同，还要逐笔对账？</summary><div class="qa-a">一笔多一分和另一笔少一分可能互相抵消。逐笔核对业务键、状态和金额能定位具体问题。</div></details>
+    <details class="qa-card"><summary class="qa-q">为什么既从本地找渠道，又从渠道找本地？</summary><div class="qa-a">只遍历本地时，没有本地记录的渠道成功单不会被看到。另一个方向可以补齐这类差异。</div></details>
+    <details class="qa-card"><summary class="qa-q">发现渠道已经退钱，本地还在冻结，先做什么？</summary><div class="qa-a">持原退款号、渠道范围和金额去查单核实，再调用统一退款结果用例。处理留下差错闭环证据。</div></details>
+    <details class="qa-card"><summary class="qa-q">渠道账单为什么要等准备好再跑？</summary><div class="qa-a">账单正在生成时可能缺一部分记录。先确认账期和完整性，避免把尚未到齐误标为真实缺单。</div></details>
+    <details class="qa-card"><summary class="qa-q">发现旧账单有疑点，要覆写旧账吗？</summary><div class="qa-a">已封账的头和明细保持当时证据。复查结果进入差错处理记录，并按业务规则处理需要更正的部分。</div></details>
+    <nav class="reader-next" aria-label="章节导航"><a href="04-settlement.html">← 上一篇 门店应结与出账</a><a href="05-merchant.html">下一篇 商家和 AI 草稿 →</a></nav>
+  </main>
+</body>
+</html>

@@ -6,10 +6,11 @@
   <title>请求是怎么进入 Java 的 · 团购项目设计读本</title>
   <link rel="stylesheet" href="../assets/style.css">
   <link rel="stylesheet" href="reader.css">
+  <script src="reader.js" defer></script>
 </head>
 <body>
   <main class="article design-reader">
-    <nav aria-label="当前位置"><a href="index.html">团购项目设计读本</a> / 请求是怎么进入 Java 的</nav>
+    <nav aria-label="当前位置"><a href="index.html">开发路线</a> / 第 1 篇</nav>
     <header class="article-hero">
       <h1>请求是怎么进入 Java 的</h1>
       <p class="lead">现有源码练习。先让项目返回系统信息，你就有了一条能在 IDEA 里跟到底的调用链。</p>
@@ -66,18 +67,35 @@ public Response&lt;ServiceInfoDTO&gt; info() {
     <p>构造器里的 <code>ServiceInfoQryExe</code> 表示控制器创建时需要一个查询对象。Spring 启动时管理这些对象并把它传进来，这就叫<strong>依赖注入</strong>。控制器返回 <code>Response&lt;ServiceInfoDTO&gt;</code>，尖括号中的类型约束 <code>data</code> 可以装什么。Spring MVC 再让 Jackson 把 Java 对象写为 JSON。</p>
     <p>还有一个模块 <code>groupbuy-infrastructure</code>，负责与 MySQL、Redis、RabbitMQ 等打交道。系统信息这条链很短。后面读活动和订单时，才会经常进入仓储实现、Mapper 和数据库。</p>
 
-    <h2>第三步 做一次小验证</h2>
+    <h2>第三步 把第一条请求跟到底</h2>
+    <ol class="reader-chain" aria-label="系统信息调用链">
+      <li><strong>匹配路径</strong>Spring MVC 根据方法和 URL 找到 <code>info()</code>。</li>
+      <li><strong>执行用例</strong><code>ServiceInfoQryExe</code> 调用系统服务。</li>
+      <li><strong>包装对象</strong><code>ServiceInfoDTO</code> 成为 <code>Response.data</code>。</li>
+      <li><strong>写成 JSON</strong>浏览器收到 HTTP 响应及 JSON 文本。</li>
+    </ol>
+    <p>在 IDEA 里打开 <code>SystemController.java</code>，点 <code>return</code> 左边的行号设断点。使用 Debug 启动后发送 <code>/info</code>。停住时用 <kbd>F7</kbd> 进入方法，看看运行时的 <code>systemService</code> 实际是哪个实现。<kbd>F8</kbd> 走到下一行，适合已经看懂、不准备深入的方法。</p>
+    <h3>怎样读 API 测试</h3>
+    <pre>// MockMvc 通过 MVC 处理这个 GET 请求。
+mockMvc.perform(get("/api/v1/system/info"))
+       // 第一条检查 HTTP 响应本身。
+       .andExpect(status().isOk())
+       // 第二条检查 JSON 里 data 下的 application 字段。
+       .andExpect(jsonPath("$.data.application").value("group-buy-platform"));</pre>
+    <p>这是对照现有断言缩写的教学片段。<code>jsonPath</code> 中的 <code>$</code> 指整份 JSON，<code>.data.application</code> 表示逐层找字段。先故意把本地测试预期改成别的字符串，看看错误信息能否告诉你实际值，再恢复并重跑。</p>
     <ol>
       <li>先打开 <code>SystemEndpointTest.java</code>，找 <code>perform</code> 看它发了什么请求，找 <code>andExpect</code> 看它检查了哪些字段。</li>
       <li>应用起得来时，用 IDEA Debug 访问 <code>/info</code>，按进入方法的快捷键跟过 Controller、用例和服务，记录一个 <code>data</code> 字段的来源。</li>
       <li>在本地练习中临时改一项展示值，先说出预期 JSON，再重启或重跑验证。练完撤回自己的改动。</li>
     </ol>
+    <h2>复习与追问</h2>
     <details class="qa-card"><summary class="qa-q">我访问 /info 得到 404，第一眼看哪里？</summary><div class="qa-a">核对请求方法、端口和完整 URL，再看控制器两处路径注解。连接失败时先看应用是否在该端口启动。能进入 Controller 后再排查用例和 JSON。</div></details>
     <details class="qa-card"><summary class="qa-q">为什么用例应该放在 application 里？</summary><div class="qa-a">它描述一次业务动作的执行步骤。HTTP 入口变化时，Controller 仍可以调用相同用例。后面遇到锁单、退款或定时任务时，这个分工会更明显。</div></details>
     <details class="qa-card"><summary class="qa-q">Spring Boot 和 Spring MVC 在这个接口里分别做什么？</summary><div class="qa-a">Spring Boot 负责启动和装配应用。Spring MVC 负责把 HTTP 请求交给匹配的 Controller 方法，再将方法结果写回 HTTP 响应。</div></details>
     <details class="qa-card"><summary class="qa-q">MockMvc 的断言通过，可以说明 Redis 也连通了吗？</summary><div class="qa-a">这个用例检查的是 HTTP 路由和响应内容。要判断 Redis 是否连通，需另外检查连接，或运行确实会读取活动缓存的业务链路。</div></details>
+    <details class="qa-card"><summary class="qa-q">HTTP 200 和业务码 0000 各是谁定义的？</summary><div class="qa-a">HTTP 200 是协议的响应状态。<code>0000</code> 是这个项目在响应体中定义的业务成功码。排查时两个都看。</div></details>
 
-    <nav class="reader-next" aria-label="章节导航"><a href="index.html">返回目录</a><a href="02-trade.html">下一篇 追一笔团购订单 →</a></nav>
+    <nav class="reader-next" aria-label="章节导航"><a href="index.html">返回开发路线</a><a href="01b-environment.html">下一篇 配好环境与数据库 →</a></nav>
   </main>
 </body>
 </html>

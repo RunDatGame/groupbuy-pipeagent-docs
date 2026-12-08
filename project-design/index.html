@@ -8,23 +8,56 @@
   <link rel="stylesheet" href="reader.css">
 </head>
 <body>
-  <main class="article design-reader">
+  <main class="article design-reader reader-home">
     <nav aria-label="当前位置"><a href="../index.html">学习博客</a> / 团购项目设计读本</nav>
-    <header class="article-hero">
-      <h1>团购项目设计读本</h1>
-      <p class="lead">从访问一个 Java 接口，到弄懂一笔团购订单的钱去了哪里。</p>
+    <header class="reader-hero">
+      <div>
+        <p class="reader-kicker">Java 后端实战连载</p>
+        <h1>从零读懂一个<br>团购后端</h1>
+        <p>先让本地程序接收一次 HTTP 请求，再追一笔订单从占库存到发券。接着按 v3.1 设计，把这笔订单扩展到核销、部分退款和门店日结。</p>
+        <div class="reader-actions"><a class="reader-primary" href="01-start.html">从第 1 篇开始 <span aria-hidden="true">→</span></a><a href="#lessons">查看全部 11 篇</a></div>
+      </div>
+      <div class="reader-hero-example">
+        <p class="reader-kicker">贯穿后半程的练习</p>
+        <strong>100 元，3 张到店券</strong>
+        <dl>
+          <div><dt>B 店核销 1 张</dt><dd>¥33.33</dd></div>
+          <div><dt>顾客退回其余 2 张</dt><dd>¥66.67</dd></div>
+          <div><dt>B 店应结净额</dt><dd>¥31.33</dd></div>
+        </dl>
+        <small>示例服务费 ¥2.00。跟完三张券，你就能解释每一分钱的去向。</small>
+      </div>
     </header>
-    <p>一家火锅店在后台创建活动。顾客选好套餐、开团或参团，付了款，团达标后收到券。店员扫码，记录这张券在哪家店被使用。业务再往前一步，顾客可能要退掉券包中一部分没用过的券，店长也可能要撤销扫错的一次核销。商家每天还可以看各门店应该结多少钱。</p>
-    <p>第一次读时，按顺序看每篇的操作和源码入口。Java、Spring Boot 或 Redis 不熟，就在遇到它的那一步停下来。后面的复习题可以点开答案，先试着用自己的话讲一遍。</p>
-
-    <h2>从哪里开始</h2>
-    <ol class="design-lessons">
-      <li><a href="01-start.html">起步：请求是怎么进入 Java 的</a><span>跑起来，跟一次 <code>/info</code>，认识七个模块。</span></li>
-      <li><a href="02-trade.html">交易：追一笔订单从锁单到发券</a><span>试算、缓存、库存、模拟支付、消息队列和现有核销。</span></li>
-      <li><a href="03-fulfillment.html">履约升级：一单多券、反核销和部分退款</a><span>用 100 元三张券学会金额分摊、事务、状态与超时恢复。</span></li>
-      <li><a href="04-settlement.html">清结算：一张券怎样进入门店账单</a><span>手算一份日账单，分别用本地数据和渠道账单找差错。</span></li>
-      <li><a href="05-merchant.html">商家：从建活动到售卖版本与 AI 草稿</a><span>看现在的商家工作台，再理解发布快照和人工确认。</span></li>
-    </ol>
+    <h2 id="lessons">开发路线</h2>
+    <p>第一遍每篇只做一个验证。先说出预期，再跑命令、打断点或手推状态。练完用页面底部的题目复述一次。</p>
+    <div class="reader-curriculum">
+      <section>
+        <h3>跑通现有项目</h3>
+        <ol>
+          <li><a href="01-start.html">从 Controller 跟到 JSON</a><span>首次跑 Java 接口，认识七个模块。</span></li>
+          <li><a href="01b-environment.html">配好环境，读懂数据库变更</a><span>定位启动错误，查 Flyway 历史和实际表结构。</span></li>
+          <li><a href="02-trade.html">试算与锁单</a><span>分清 Redis 缓存、MySQL 库存、订单和预占。</span></li>
+          <li><a href="02b-payment.html">模拟支付、成团与发券</a><span>跟支付回调、Outbox、RabbitMQ 与消费幂等。</span></li>
+        </ol>
+      </section>
+      <section>
+        <h3>实现 v3.1 履约升级</h3>
+        <ol start="5">
+          <li><a href="03-fulfillment.html">让一笔订单发出三张券</a><span>冻结规则、按分计算、把金额随券存下来。</span></li>
+          <li><a href="03b-redeem.html">扫码、记账与反核销</a><span>画事务边界，测试并发核销和过期撤销。</span></li>
+          <li><a href="03c-refund.html">部分退款与异常恢复</a><span>用原退款号查单，理解六种状态和三条写入防线。</span></li>
+        </ol>
+      </section>
+      <section>
+        <h3>做门店出账、对账和发布</h3>
+        <ol start="8">
+          <li><a href="04-settlement.html">算清门店该收多少钱</a><span>从服务费算到跨日批次，再做金额守恒核验。</span></li>
+          <li><a href="04b-reconcile.html">对账差异怎么发现和处理</a><span>造一份渠道账单，找漏记、重复和差一分钱。</span></li>
+          <li><a href="05-merchant.html">从商家建活动到 AI 草稿</a><span>理解门店授权、发布快照和人工确认。</span></li>
+          <li><a href="06-review.html">从测试到项目复盘</a><span>按验收清单演示，并回答关于库存、消息和退款的追问。</span></li>
+        </ol>
+      </section>
+    </div>
 
     <h2>正在读哪一版</h2>
     <div class="table-wrap">
@@ -48,9 +81,9 @@
         <thead><tr><th scope="col">设计阶段</th><th scope="col">先做哪几件事</th><th scope="col">看到什么才继续</th></tr></thead>
         <tbody>
           <tr><td>Phase 0 核对基线</td><td>跑一次接口测试，追现有订单，核对 Flyway 脚本、表约束与现有退款测试。<a href="01-start.html">跟第 1 篇开始</a></td><td>能指出当前的发券、核销和退款分别会写哪些表，再确定如何改表。</td></tr>
-          <tr><td>Phase 1 做券包和部分退款</td><td>先写整数分摊和订单快照，再接发券和核销同步记账，最后接退款六状态、模拟渠道及恢复任务。<a href="03-fulfillment.html">看第 3 篇</a></td><td>三个金额加回原实付。渠道超时后券继续冻结，查到成功才吊销，查到关闭后能再申请。</td></tr>
+          <tr><td>Phase 1 做券包和部分退款</td><td>先写整数分摊和订单快照，再接发券和核销同步记账，最后接退款六状态、模拟渠道及恢复任务。<a href="03-fulfillment.html">从第 5 篇开始</a></td><td>三个金额加回原实付。渠道超时后券继续冻结，查到成功才吊销，查到关闭后能再申请。</td></tr>
           <tr><td>Phase 2 加店长撤销</td><td>校验原门店在职店长身份、窗口和当前流水，再用同一事务恢复券状态并冲正。</td><td>同一张券撤销后能重核销，旧请求不会误撤重核销。任一项写入出错时整笔操作回滚。</td></tr>
-          <tr><td>Phase 3 出账、对账和演示</td><td>按单店游标出日账单，做本地金额核验和渠道双向对账，最后接必要的商家和运营页面。<a href="04-settlement.html">看第 4 篇</a></td><td>跨日归期、补跑、重跑、单边记录与金额差错都有可复验的结果。</td></tr>
+          <tr><td>Phase 3 出账、对账和演示</td><td>按单店游标出日账单，做本地金额核验和渠道双向对账，最后接必要的商家和运营页面。<a href="04-settlement.html">从第 8 篇开始</a></td><td>跨日归期、补跑、重跑、单边记录与金额差错都有可复验的结果。</td></tr>
         </tbody>
       </table>
     </div>

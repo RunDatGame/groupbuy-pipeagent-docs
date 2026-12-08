@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>从测试到项目复盘 · 团购项目设计读本</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <link rel="stylesheet" href="reader.css">
+  <script src="reader.js" defer></script>
+</head>
+<body>
+  <main class="article design-reader">
+    <nav aria-label="当前位置"><a href="index.html">开发路线</a> / 第 11 篇</nav>
+    <header class="article-hero">
+      <h1>从测试到项目复盘</h1>
+      <p class="lead">把一路跟过的代码连成一次演示。给每个关键结论配一个可观察的结果，面试追问时就能顺着讲下去。</p>
+    </header>
+
+    <h2>第一轮 用现有代码演示一笔团购交易</h2>
+    <ol>
+      <li>从商家视角找出活动、适用门店和目标人数。切成顾客，试算一次，记录应付金额。</li>
+      <li>顾客 A 开团锁单，记录团号和订单号。演示订单预占，并指出 <code>stock_account</code> 和 <code>order_reservation</code> 要如何核对。</li>
+      <li>A 支付，B 参团再支付，等团达标。把付款已处理、团已成、发券成功三个结果分别记下来。</li>
+      <li>进「我的券包」，在允许的门店核销。用 <code>RedeemCouponCmdExe</code> 说明店员、门店、有效期分别在哪里校验。</li>
+    </ol>
+    <p>源码查找顺序可以写成 <code>入口 → 用例 → 领域模型或端口 → Mapper / 渠道适配器</code>。找不到时先看入口调用的是哪个接口，再用 IDEA 的「转到实现」查看运行时实现。只追一条路径，记录刚好够你解释结果的字段和表。</p>
+
+    <h2>按一个操作找项目里的文件</h2>
+    <p>表中 Java 路径写成「模块 + 包内文件」。在对应模块打开 <code>src/main/java/com/fanjingzhi/groupbuy/</code>，接上文件路径即可。优先在 IDEA 用 <kbd>Ctrl</kbd>+<kbd>N</kbd> 搜文件中的类名，然后按表里的问题读。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">想追的操作</th><th scope="col">真正打开的文件</th><th scope="col">它负责什么，为什么放这里</th></tr></thead>
+        <tbody>
+          <tr><td>请求能进入 Java 吗</td><td><code>group-buy-app</code> 的 <code>Application.java</code>，<code>groupbuy-trigger</code> 的 <code>trigger/http/SystemController.java</code></td><td>前者装配并启动整个应用，后者匹配请求路径并返回对象。排查 404 时先比对入口。</td></tr>
+          <tr><td>试算时读了哪些活动数据</td><td><code>groupbuy-application</code> 的 <code>application/activity/TrialQryExe.java</code>，<code>groupbuy-infrastructure</code> 的 <code>infrastructure/repository/ActivityRepositoryImpl.java</code></td><td>用例组织一次试算，活动仓储负责从 Redis 或 MySQL 取数据。业务层调用仓储接口，具体连接和序列化留在仓储实现。</td></tr>
+          <tr><td>谁决定最后一个名额给谁</td><td><code>groupbuy-application</code> 的 <code>application/trade/TradeLockCmdExe.java</code>，<code>groupbuy-infrastructure</code> 的 <code>infrastructure/repository/trade/StockLedger.java</code> 和 <code>infrastructure/dao/mapper/trade/StockLedgerMapper.java</code></td><td>锁单用例准备订单。库存账本安排锁和预占写入，Mapper 把「名额还够」编进 SQL，让数据库在同一次更新里判断。</td></tr>
+          <tr><td>哪里把成团通知变成券</td><td><code>groupbuy-infrastructure</code> 的 <code>infrastructure/mq/TeamCompletedConsumer.java</code>，<code>groupbuy-application</code> 的 <code>application/entitlement/IssueCouponPackCmdExe.java</code></td><td>消费者处理 RabbitMQ 投递和确认，发券用例处理认领事件和写券。要看发了多少张，进入用例。要看失败如何处理消息，回到消费者。</td></tr>
+          <tr><td>核销时怎样防止同一张券用两次</td><td><code>groupbuy-application</code> 的 <code>application/entitlement/RedeemCouponCmdExe.java</code>，<code>groupbuy-infrastructure/src/main/resources/mapper/entitlement/CouponCasMapper.xml</code></td><td>用例校验门店、期限等业务条件，映射文件给出带旧状态条件的 SQL。找 Java 如何处理数据库更新 0 行的情况。</td></tr>
+          <tr><td>退款结果从哪里确认</td><td><code>groupbuy-trigger</code> 的 <code>trigger/http/RefundController.java</code>，<code>groupbuy-application</code> 的 <code>application/trade/RefundQueryCmdExe.java</code></td><td>入口接收退款请求，查询用例从渠道确认未处理完的退款。后续的按券方案从<a href="03c-refund.html">第 7 篇</a>接着看。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>给现有代码选最小的测试</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">要证明的结论</th><th scope="col">源码测试</th><th scope="col">结果看哪里</th></tr></thead>
+        <tbody>
+          <tr><td>HTTP 路由和统一 JSON 打通</td><td><code>SystemEndpointTest</code></td><td>HTTP 状态、业务码和 <code>data</code> 字段。</td></tr>
+          <tr><td>回调身份或金额不一致时拒绝</td><td><code>PayCallbackIdentityTest</code></td><td>拒绝在写支付日志、改订单之前发生。</td></tr>
+          <tr><td>发券消费者失败还有恢复路径</td><td><code>ConsumerOutboxRecoveryTest</code></td><td>应检查重新打开 Outbox 的调用和拒绝原投递的顺序。</td></tr>
+          <tr><td>过期券即使没有被任务扫描也不会核销</td><td><code>RedeemDeadlineTest</code></td><td>用例当场比较有效期，并检查门店归属。</td></tr>
+          <tr><td>并发请求不超占，重试同一订单能认出来</td><td><code>ConcurrencyIT</code></td><td>打开 Docker 才能运行 Testcontainers 场景，检查报告里的实际执行数和跳过数。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <pre># PowerShell，在项目根目录运行这组选定的用例测试。
+.\mvnw.cmd -pl group-buy-app -am "-Dtest=SystemEndpointTest,PayCallbackIdentityTest,RedeemDeadlineTest" "-Dsurefire.failIfNoSpecifiedTests=false" test</pre>
+    <p>在报告里找到测试类和方法名，再逐个问「预置了什么数据、触发了哪个方法、断言了什么」。单元测试可以用模拟对象稳定复现规则，集成测试用真实数据库和消息组件验证事务与并发。读真实结果时还要确认执行的是本次修改后的版本。</p>
+
+    <h2>第二轮 给 v3.1 做一次设计验收</h2>
+    <p>当前源码基线是 V1～V8。下面可以先手推，待 v3.1 功能实现后再做成实际演示与集成测试。</p>
+    <ol>
+      <li>一笔 10,000 分的订单发三张券，并写入 <code>3333 / 3333 / 3334</code>。改一下活动门店和费率，回读旧订单快照。</li>
+      <li>B 店核销券 1，看到正向应结 3,333 分，服务费 200 分，净额 3,133 分。让分录写失败一次，验证券状态回滚。</li>
+      <li>由原核销门店店长撤销，然后重新核销。重放旧撤销请求，检查当前核销流水与分录。</li>
+      <li>退券 2 和 3，令渠道成功但回调丢失。查原退款号，确认两券最终吊销，退款共 6,667 分。</li>
+      <li>推进时钟跨过撤销窗口和午夜，按游标封账，重跑一次。另造一条渠道差错，核对差异和专用收口用例。</li>
+    </ol>
+
+    <h2>面试时先答一遍再展开</h2>
+    <details class="qa-card"><summary class="qa-q">用一分钟讲这套项目，你会从哪笔业务开始？</summary><div class="qa-a">「顾客选团购活动，先试算，再锁单占一个名额，支付后看团是否达标。成团时写 Outbox，让消费者完成发券。门店店员扫描券码核销。我用 MySQL 约束和事务保护库存与券状态，用消息机制衔接支付和发券。v3.1 在这条链上设计按券退款和门店清结算。」接着说自己实际跑过的一个测试。</div></details>
+    <details class="qa-card"><summary class="qa-q">为什么不靠一个 Redis 计数器独立管库存？</summary><div class="qa-a">库存预占和订单写入需要保持一致。现有实现让 MySQL 条件更新、约束和事务保护真实数据；Redis 可服务活动查询，也可按代码中的具体路径承担辅助职责。</div></details>
+    <details class="qa-card"><summary class="qa-q">哪种关单或回调竞争值得先测？</summary><div class="qa-a">安排付款结果和关单同时到达。预置订单和截止时间，检查只有符合状态条件的路径能推进，并检查已付但关单的场景怎样记录并处理逆向结果。</div></details>
+    <details class="qa-card"><summary class="qa-q">消息系统会重复投递时，你如何让后果只发生一次？</summary><div class="qa-a">给事件持久化稳定 ID，消费端按事件认领，并使去重、发券和业务状态推进处于正确事务边界。数据库券唯一键也提供独立兜底。</div></details>
+    <details class="qa-card"><summary class="qa-q">讲一个最容易被误判为失败的退款场景。</summary><div class="qa-a">渠道已成功但请求响应超时。退款状态先记未知并继续冻结，定时用原退款号查单。确认成功后同事务吊销券，慢工作器的旧结果由状态和凭证条件拦住。</div></details>
+    <details class="qa-card"><summary class="qa-q">怎样解释交易里那笔 100 元实际去了哪里？</summary><div class="qa-a">设计例子里已退款 66.67 元，实际消费毛额 33.33 元。后者拆成平台服务费 2.00 元和 B 店应结 31.33 元。每项都能追到券、退款单或分录。</div></details>
+    <details class="qa-card"><summary class="qa-q">如何说明一个功能已经做完？</summary><div class="qa-a">先说对应提交和可运行入口，再给成功、失败及并发的实际证据。处于设计阶段的功能可以讲模块、状态和验收办法，并说明计划的验证范围。</div></details>
+    <nav class="reader-next" aria-label="章节导航"><a href="05-merchant.html">← 上一篇 商家和 AI 草稿</a><a href="index.html">回到开发路线</a></nav>
+  </main>
+</body>
+</html>
