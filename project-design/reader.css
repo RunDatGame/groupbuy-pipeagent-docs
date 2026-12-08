@@ -1,0 +1,74 @@
+.design-reader {
+  max-width: 960px;
+  margin: 24px auto 56px;
+  overflow-wrap: anywhere;
+}
+
+.design-reader nav {
+  margin-bottom: 18px;
+}
+
+.design-reader .design-lessons li > span {
+  display: block;
+  color: var(--text-muted);
+}
+
+.design-reader figure {
+  margin: 20px 0;
+}
+
+.design-reader figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.design-reader figcaption {
+  margin-top: 8px;
+  color: var(--text-muted);
+}
+
+.design-reader pre {
+  overflow-x: auto;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--code-border);
+  border-radius: 8px;
+  padding: 14px;
+  line-height: 1.6;
+  overflow-wrap: normal;
+}
+
+.design-reader .qa-card > summary {
+  display: list-item;
+  list-style-position: inside;
+}
+
+.design-reader .qa-card > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+
+.design-reader .qa-card[open] > .qa-a {
+  display: block;
+}
+
+.design-reader .reader-next {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+@media (max-width: 1008px) {
+  .design-reader {
+    margin-inline: 14px;
+  }
+}
+
+@media (max-width: 600px) {
+  .design-reader table {
+    min-width: 32rem;
+  }
+}

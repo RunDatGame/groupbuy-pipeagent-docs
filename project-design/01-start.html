@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>请求是怎么进入 Java 的 · 团购项目设计读本</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <main class="article design-reader">
+    <nav aria-label="当前位置"><a href="index.html">团购项目设计读本</a> / 请求是怎么进入 Java 的</nav>
+    <header class="article-hero">
+      <h1>请求是怎么进入 Java 的</h1>
+      <p class="lead">现有源码练习。先让项目返回系统信息，你就有了一条能在 IDEA 里跟到底的调用链。</p>
+    </header>
+
+    <h2>第一步 在 IDEA 打开工程</h2>
+    <p>打开包含根 <code>pom.xml</code> 的 <code>group-buy-platform</code> 目录。JDK 21 提供 Java 编译器和运行环境。Maven 按 <code>pom.xml</code> 下载依赖、安排子模块编译顺序和执行测试。仓库的 <code>mvnw.cmd</code> 是 Windows 下的 Maven Wrapper，负责用项目指定的 Maven 版本启动构建。</p>
+    <pre>.\mvnw.cmd -v
+.\mvnw.cmd -pl group-buy-app -am "-Dtest=SystemEndpointTest" "-Dsurefire.failIfNoSpecifiedTests=false" test</pre>
+    <p>第一条看 Java 版本。第二条在项目根目录运行，<code>-pl</code> 选启动模块，<code>-am</code> 把它依赖的项目内模块一起构建，<code>-Dtest</code> 指定接口测试。测试用 MockMvc 构造请求并检查响应，项目当前有六个这类检查。先跑测试就能看到请求怎么进入 Java 方法。</p>
+    <p>要跟一次真正从浏览器进来的请求，按仓库 <code>docs/dev/启动与验收指南.md</code> 启动中间件和应用。Windows 可以在项目根目录开 Git Bash，依次执行以下命令。Docker Compose 负责按项目配置启动一组容器，MySQL、Redis 和 RabbitMQ 都在其中。</p>
+    <pre>docker compose -f docs/dev-ops/docker-compose.yml up -d --wait
+bash scripts/start.sh</pre>
+    <p>应用健康后，在 PowerShell 发实际 HTTP 请求。</p>
+    <pre>curl.exe -i http://127.0.0.1:8092/api/v1/system/ping
+curl.exe -i http://127.0.0.1:8092/api/v1/system/info</pre>
+    <p><code>GET</code> 表示读取信息，<code>8092</code> 是本地应用端口，<code>-i</code> 让 curl 连 HTTP 状态和响应头一起显示。响应体里的 <code>code</code> 是项目自己的业务码。先看到 HTTP 响应，再从响应体找 <code>data</code>。</p>
+    <p>正常情况下两个接口都返回 HTTP 200。<code>/ping</code> 的 <code>data</code> 是字符串 <code>"pong"</code>，<code>/info</code> 的 <code>data</code> 是下面这样的 JSON 对象。版本、运行环境名称和启动时间会随本地配置与运行情况变化。</p>
+    <pre>{
+  "code": "0000",
+  "info": "成功",
+  "data": {
+    "application": "group-buy-platform",
+    "version": "1.0.0-SNAPSHOT",
+    "javaVersion": "21.0.8",
+    "activeProfiles": "dev",
+    "startedAt": "2026-12-08 09:00:00"
+  }
+}</pre>
+
+    <h2>第二步 从 Controller 跟到返回对象</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">IDEA 搜这个文件</th><th scope="col">为什么在这个模块</th><th scope="col">手上做什么</th></tr></thead>
+        <tbody>
+          <tr><td><code>Application.java</code></td><td><code>group-buy-app</code> 启动应用，加载配置、创建对象并启动 Web 服务。</td><td>找 <code>main</code> 和 <code>SpringApplication.run</code>。</td></tr>
+          <tr><td><code>SystemController.java</code></td><td><code>groupbuy-trigger</code> 接收 HTTP 请求，知道 URL、方法和响应结构。</td><td>把类上的 <code>/api/v1/system</code> 和方法上的 <code>/info</code> 拼起来，在 <code>info()</code> 打断点。</td></tr>
+          <tr><td><code>ServiceInfoQryExe.java</code></td><td><code>groupbuy-application</code> 表达这一次查询用例，并调用系统服务。</td><td>跟进去看 <code>execute()</code> 从谁那里拿到结果。</td></tr>
+          <tr><td><code>ISystemService.java</code>、<code>SystemService.java</code></td><td>两者都在 <code>groupbuy-domain</code>。接口声明可以查询系统信息，实现负责从配置和 JVM 读取具体值。</td><td>跳到实现，找到 <code>System.getProperty("java.version")</code>。</td></tr>
+          <tr><td><code>ServiceInfoDTO.java</code></td><td><code>groupbuy-api</code> 保存对外数据结构。DTO 是用于传输数据的对象，这里用 Java <code>record</code> 声明其字段。</td><td>把五个字段和 JSON 的 <code>data</code> 对照。</td></tr>
+          <tr><td><code>Response.java</code></td><td><code>groupbuy-types</code> 保存多个业务模块通用的响应结构。</td><td>看 <code>Response.success(...)</code> 如何把 DTO 放进 <code>data</code>。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>打开 <code>SystemController.info()</code>，把这一行返回语句拆成两步来读。下面只拆解了写法，调用顺序和返回结果与源码相同。</p>
+    <pre>@GetMapping("/info")
+public Response&lt;ServiceInfoDTO&gt; info() {
+    // 先请查询用例读取应用名称、Java 版本等信息。
+    ServiceInfoDTO serviceInfo = serviceInfoQryExe.execute();
+
+    // 再用项目通用格式包装查询结果，serviceInfo 会成为 data。
+    return Response.success(serviceInfo);
+}</pre>
+    <p>构造器里的 <code>ServiceInfoQryExe</code> 表示控制器创建时需要一个查询对象。Spring 启动时管理这些对象并把它传进来，这就叫<strong>依赖注入</strong>。控制器返回 <code>Response&lt;ServiceInfoDTO&gt;</code>，尖括号中的类型约束 <code>data</code> 可以装什么。Spring MVC 再让 Jackson 把 Java 对象写为 JSON。</p>
+    <p>还有一个模块 <code>groupbuy-infrastructure</code>，负责与 MySQL、Redis、RabbitMQ 等打交道。系统信息这条链很短。后面读活动和订单时，才会经常进入仓储实现、Mapper 和数据库。</p>
+
+    <h2>第三步 做一次小验证</h2>
+    <ol>
+      <li>先打开 <code>SystemEndpointTest.java</code>，找 <code>perform</code> 看它发了什么请求，找 <code>andExpect</code> 看它检查了哪些字段。</li>
+      <li>应用起得来时，用 IDEA Debug 访问 <code>/info</code>，按进入方法的快捷键跟过 Controller、用例和服务，记录一个 <code>data</code> 字段的来源。</li>
+      <li>在本地练习中临时改一项展示值，先说出预期 JSON，再重启或重跑验证。练完撤回自己的改动。</li>
+    </ol>
+    <details class="qa-card"><summary class="qa-q">我访问 /info 得到 404，第一眼看哪里？</summary><div class="qa-a">核对请求方法、端口和完整 URL，再看控制器两处路径注解。连接失败时先看应用是否在该端口启动。能进入 Controller 后再排查用例和 JSON。</div></details>
+    <details class="qa-card"><summary class="qa-q">为什么用例应该放在 application 里？</summary><div class="qa-a">它描述一次业务动作的执行步骤。HTTP 入口变化时，Controller 仍可以调用相同用例。后面遇到锁单、退款或定时任务时，这个分工会更明显。</div></details>
+    <details class="qa-card"><summary class="qa-q">Spring Boot 和 Spring MVC 在这个接口里分别做什么？</summary><div class="qa-a">Spring Boot 负责启动和装配应用。Spring MVC 负责把 HTTP 请求交给匹配的 Controller 方法，再将方法结果写回 HTTP 响应。</div></details>
+    <details class="qa-card"><summary class="qa-q">MockMvc 的断言通过，可以说明 Redis 也连通了吗？</summary><div class="qa-a">这个用例检查的是 HTTP 路由和响应内容。要判断 Redis 是否连通，需另外检查连接，或运行确实会读取活动缓存的业务链路。</div></details>
+
+    <nav class="reader-next" aria-label="章节导航"><a href="index.html">返回目录</a><a href="02-trade.html">下一篇 追一笔团购订单 →</a></nav>
+  </main>
+</body>
+</html>

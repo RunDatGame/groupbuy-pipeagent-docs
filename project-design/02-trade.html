@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>追一笔团购订单 · 团购项目设计读本</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <main class="article design-reader">
+    <nav aria-label="当前位置"><a href="index.html">团购项目设计读本</a> / 追一笔团购订单</nav>
+    <header class="article-hero">
+      <h1>追一笔团购订单</h1>
+      <p class="lead">现有源码练习。追踪顾客试算、占名额、模拟支付、成团、领券和到店使用。</p>
+    </header>
+
+    <h2>第一步 打开活动并试算价格</h2>
+    <p>从 <code>frontend/src/views/ActivityDetailView.vue</code> 看顾客点了什么。浏览器开发者工具的「网络」面板可以看到请求方法、路径和响应。活动列表走 <code>GET /api/v1/market/activities</code>，试算走 <code>POST /api/v1/market/trial</code>。试算是先根据商品、活动、用户和优惠规则算出结果，之后才会锁定名额。</p>
+    <ol>
+      <li><code>MarketTrialController</code> 在 <code>trigger</code>，把前端请求转换为用例需要的输入。</li>
+      <li><code>TrialQryExe</code> 在 <code>application</code>，读活动配置、组装试算上下文，再给规则逐个处理。初读时先记录返回原价、优惠和应付金额的来源。</li>
+      <li><code>ActivityRepositoryImpl</code> 在 <code>infrastructure</code>，能看到缓存、回源和协调逻辑。Redis 适合临时保存经常读的数据。缓存没命中时回源读数据库，过期时间决定缓存何时失效。Redisson 是 Java 访问 Redis 的客户端。</li>
+    </ol>
+    <p>在 <code>MarketTrialController.trial()</code> 中，<code>@RequestBody</code> 把请求里的 JSON 转成 <code>TrialReqDTO</code>，<code>@Valid</code> 让框架先检查 DTO 声明的校验规则。进到 <code>TrialQryExe</code> 后，再检查活动是否存在、当时的优惠规则是否适用。这部分需要读到业务数据。</p>
+
+    <h2>第二步 锁单，把名额和订单写进 MySQL</h2>
+    <p>顾客点开团或参团后，请求 <code>POST /api/v1/trade/lock</code>。<code>TradeController</code> 把请求交给 <code>TradeLockCmdExe</code>。你可以先跟开团分支，记下它如何读取活动、准备订单，然后走 <code>TradeRepositoryImpl</code> 和 <code>StockLedger</code> 看真正的库存操作。</p>
+    <p>MySQL 里的<strong>事务</strong>把相关写入作为一组处理。锁单需要让占库存和保存订单保持一致。名额不足时要返回失败，已写入的相关变更也要按事务边界处理。<strong>唯一约束</strong>由数据库检查指定键能否重复，<strong>条件更新</strong>只对符合条件的行生效。读到 Mapper 时，先找 SQL 的 <code>WHERE</code>，再看 Java 怎样使用受影响的行数。现有代码同时使用数据库行锁、条件更新和约束处理不同的竞争。</p>
+    <p>Mapper 是 Java 代码执行 SQL 的入口。下面是 <code>StockLedgerMapper.occupy()</code> 中的更新语句，按行拆开以便阅读。先在 <code>StockLedger</code> 找调用它的位置，看看影响行数为 1 和 0 时分别会走到哪边。</p>
+    <pre>-- occupied 表示已占名额，quota 表示总配额。
+UPDATE stock_account
+SET occupied = occupied + 1
+-- 用活动 ID 和商品规格 ID 找到对应库存账户。
+WHERE activity_id = #{activityId} AND sku_id = #{skuId}
+  AND occupied &lt; quota</pre>
+    <p>最后一个条件把「还有名额」放到更新发生的同一步。若总配额为 100、已占 99，成功更新会把已占数变为 100，随后请求命中同一行时，条件失败，影响行数为 0。测试时把这个结果与新写入的预占记录一起核对。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">表</th><th scope="col">要从实验里看清什么</th></tr></thead>
+        <tbody>
+          <tr><td><code>trade_order</code></td><td>顾客的订单、价格和状态。V7 增补了支付截止时间。</td></tr>
+          <tr><td><code>team</code></td><td>多个订单参加同一个团。团的状态与单个顾客订单的状态各自推进。</td></tr>
+          <tr><td><code>stock_account</code>、<code>order_reservation</code></td><td>V2 引入的库存账户和订单预占。顺着 <code>StockLedgerMapper</code> 看 SQL。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>数据库定义都在 <code>group-buy-app/src/main/resources/db/migration/</code>。Flyway 按版本执行脚本，从 V1 建起基线，再按后续版本修改。启动步骤和数据库配置见仓库 <code>docs/dev/启动与验收指南.md</code>。对 Mapper 还不熟，可以先读<a href="../chapters/00d-mybatis-data-access.html">博客的 MyBatis 数据访问基础</a>。</p>
+
+    <h2>第三步 模拟支付，等成团后看券</h2>
+    <p>当前演示从 <code>PaymentController</code> 的 <code>POST /api/v1/payments/mock</code> 开始。<code>PaymentCreateCmdExe</code> 编排创建支付，<code>MockPaymentGateway</code> 是本地模拟适配器。支付结果处理看 <code>PayCallbackCmdExe</code>。它在满足目标人数时尝试推进团状态，并在同一事务保存 <code>TEAM_COMPLETED</code> 的 Outbox 记录。</p>
+    <p><strong>Outbox</strong> 是数据库里待发的事件记录。保存它以后，<code>OutboxDispatcher</code> 把消息投递给 RabbitMQ。<code>TeamCompletedConsumer</code> 接收消息，后续发券可以跟到 <code>IssueCouponPackCmdExe</code>。这样支付处理和发券之间有可追踪的事件。再读 <code>InboxRepositoryImpl</code> 和发券唯一键，观察重复消息如何被识别。<code>TradeJobHandler</code> 里还能找到 Outbox 补偿、关单和退款查询任务。</p>
+    <p>RabbitMQ 像一个收发通知的中转站。<strong>生产者</strong>发送成团通知，<strong>消费者</strong>接到通知后发券。触发入口可以来自 HTTP、消息或定时任务，所以 Controller、消息消费者和 JobHandler 都能在 <code>trigger</code> 找到。具体发券步骤仍由 <code>application</code> 的用例组织。</p>
+
+    <h2>第四步 用店员身份核销，认识现有退款边界</h2>
+    <p>顾客持券到店，店员从 <code>RedeemController</code> 进入 <code>RedeemCouponCmdExe</code>。打开 <code>execute</code> 看它按什么顺序校验门店、券状态与有效期，再看 <code>CouponCasMapper</code> 如何更新为已核销，最后写入 <code>redeem_record</code>。</p>
+    <p>现有退款入口是 <code>POST /api/v1/trade/refund</code>，看 <code>RefundController</code> 和 <code>ApplyRefundCmdExe</code>。V1 的 <code>refund_order</code> 对 <code>order_id</code> 有唯一约束，这能帮你理解当前一单一退款单的边界。v3.1 会进一步让顾客在同一订单中选券、分多次退款。</p>
+
+    <h2>动手验收</h2>
+    <ol>
+      <li>在本地演示中记录某个团的 <code>teamId</code> 和一张订单的 <code>orderId</code>。在锁单前后观察订单或团详情，把变化写成两行。</li>
+      <li>按活动要求凑足已支付人数，再看顾客「我的券」。把「付款成功」和「券已出现」的时间顺序写下来。</li>
+      <li>在 IDEA 搜 <code>ConcurrencyIT</code>、<code>ConsumerOutboxRecoveryTest</code> 和 <code>RedeemDeadlineTest</code>，每个挑一个方法，读清安排的输入与验证的结果。</li>
+    </ol>
+    <details class="qa-card"><summary class="qa-q">为什么看 Redis 读到了活动，仍然要去 MySQL 看库存？</summary><div class="qa-a">活动读取和库存预占属于两个步骤。活动仓储可能从缓存返回配置，真正可用的库存和预占结果由交易仓储的数据库写入决定。</div></details>
+    <details class="qa-card"><summary class="qa-q">已付款却没看到券，从哪里查？</summary><div class="qa-a">先查订单和团是否到达成团条件，再查成团事件是否写入 Outbox、是否投递和消费，最后查券记录。团还缺人时，可以用订单、团两个状态解释原因。</div></details>
+    <details class="qa-card"><summary class="qa-q">先读到还有一个名额，为什么写入时仍要检查？</summary><div class="qa-a">读和写之间，另一个请求可能已经占走名额。事务内行锁或带条件的数据库更新，让两个请求竞争同一份真实库存。判断写入是否成功要看 SQL 的结果。</div></details>
+    <details class="qa-card"><summary class="qa-q">消息收到两次，为什么券应该只发一份？</summary><div class="qa-a">发生重复投递时，两次消息可以拥有同一个事件标识。项目用消费记录和券表唯一约束防止重复写入。可在 V1 搜 <code>uk_event_order</code>，观察为何券包内还要带 <code>seq_in_pack</code>。</div></details>
+
+    <nav class="reader-next" aria-label="章节导航"><a href="01-start.html">← 上一篇 请求是怎么进入 Java 的</a><a href="03-fulfillment.html">下一篇 履约与部分退款 →</a></nav>
+  </main>
+</body>
+</html>
