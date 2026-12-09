@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>团购项目实战剖析 &amp; Java 后端知识库</title>
+  <title>团购项目从 0 到 1 实战教学 &amp; Java 后端全栈知识库</title>
   <link rel="stylesheet" href="assets/style.css" />
   <script defer src="assets/app.js"></script>
 </head>
@@ -13,15 +13,15 @@
   <div class="home-wrap">
     <section class="hero-banner">
       <div class="tag-row">
-        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">group-buy-platform &amp; PipeScope 实战基地</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">三大清晰板块 · 源码精讲 (12) · 设计读本 (11) · 技术百科 (22)</span>
+        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">group-buy-platform &amp; PipeScope 零基础到精通</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">两大核心板块 · 从 0 到 1 项目实战与源码精讲 (12) · 基础与八股百科 (22)</span>
       </div>
-      <h1>团购项目源码深度剖析 &amp; Java 全栈知识库</h1>
+      <h1>团购项目从 0 到 1 逐行源码教学 &amp; Java 后端知识库</h1>
       <p>
-        通用入门基础推荐直接看小林 coding / 二哥 / JavaGuide；本站聚焦外部公开博客永远没有的 <strong><code>group-buy-platform</code> 真实源码、高并发坑、审查修复与压测实证</strong>，并配套 11 篇端到端设计读本与 22 篇校招技术百科。
+        面向<strong>零 Java 与零技术栈基础</strong>、想彻底吃透 <code>group-buy-platform</code> 真实项目与背后全部技术的学习者：站内融合顶级博客的<strong>基础扫盲与深度八股</strong>，配套<strong>从 0 到 1 项目开发全过程 + 每一行源码的清晰注释与逐行精读表</strong>。
       </p>
       <div class="search-box">
-        <input id="search-input" type="search" placeholder="全站 45 篇秒搜（如：责任链、Aviator、位图分片、部分退款、对账、MVCC、虚拟线程）..." />
+        <input id="search-input" type="search" placeholder="全站 34 篇秒搜（如：零基础、构造器注入、责任链、Aviator、位图分片、部分退款、对账、MVCC、虚拟线程）..." />
       </div>
       <div id="progress-summary" style="margin-top:14px;font-size:13px;color:#cbd5e1;"></div>
     </section>
@@ -29,29 +29,20 @@
     <div class="track-bar" id="track-bar">
       <button type="button" class="track-card devlog" data-track="devlog">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill purple">🔥 核心主打 · 源码与踩坑</span>
-          <span style="font-size:12px;font-weight:700;color:var(--accent);">12 篇（含 M2+M8）</span>
+          <span class="pill purple">🔥 核心主打 · 零基础到真实源码</span>
+          <span style="font-size:12px;font-weight:700;color:var(--accent);">12 篇（全站精工重构中）</span>
         </div>
-        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">项目源码深度剖析</div>
-        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">直插仓库真实代码：M2 聚合快照与责任链、Aviator 防 RCE 沙箱、640MB→2MB 位图分片、P1-06 降级修复及 M1 骨架。</div>
-      </button>
-
-      <button type="button" class="track-card reader" data-track="reader">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill green">📖 业务全貌 · 端到端读本</span>
-          <span style="font-size:12px;font-weight:700;color:var(--success);">11 篇完整闭环</span>
-        </div>
-        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">团购项目设计读本</div>
-        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">用“100 元 3 张券”一笔订单串起拼团、支付、发券、核销，以及 v3.1 部分退款、反核销、门店日结与双边对账。</div>
+        <div style="font-size:17px;font-weight:800;margin-bottom:4px;">从 0 到 1 项目开发教学与源码逐行精讲</div>
+        <div style="font-size:13.5px;color:var(--text-muted);line-height:1.6;">按 M1 → M2 → M3 → M4 → v3.1 真实开发顺序推进：每课先讲零基础前置语法，再逐行精读真实仓库源码，附断点实操与对应八股。</div>
       </button>
 
       <button type="button" class="track-card wiki" data-track="wiki">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill">📚 八股速查 · 已完结</span>
-          <span style="font-size:12px;font-weight:700;color:var(--primary);">22 篇体系课</span>
+          <span class="pill">📚 基础与八股体系 · 22 篇</span>
+          <span style="font-size:12px;font-weight:700;color:var(--primary);">22 篇完整百科</span>
         </div>
-        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">Java 后端与 AI 技术百科</div>
-        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">计网/OS/计组/算法、Java 源码 JVM、Spring/设计模式、SQL+InnoDB、Redis/MQ、Spring AI RAG 与 30 分钟面试讲稿。</div>
+        <div style="font-size:17px;font-weight:800;margin-bottom:4px;">Java 后端基础、中间件与面试八股百科</div>
+        <div style="font-size:13.5px;color:var(--text-muted);line-height:1.6;">计算机网络/OS/计组/算法、Java 语法与并发 JVM、Spring/MyBatis/设计模式、MySQL/Redis/RabbitMQ、v3.1 履约清结算与 AI RAG。</div>
       </button>
     </div>
 
@@ -70,7 +61,7 @@
 
       const params = new URLSearchParams(window.location.search);
       let currentTrack = params.get('track') || 'devlog';
-      if (!['devlog', 'reader', 'wiki'].includes(currentTrack)) currentTrack = 'devlog';
+      if (!['devlog', 'wiki'].includes(currentTrack)) currentTrack = 'devlog';
       let currentStage = 'all';
 
       function renderTracks() {
@@ -91,18 +82,11 @@
       });
 
       function renderTabs() {
-        if (currentTrack === 'reader') {
-          tabsWrap.innerHTML = `
-            <a class="btn btn-primary" href="project-design/index.html">📖 进入沉浸式《团购项目设计读本》总览 →</a>
-            <span style="font-size:13px;color:var(--text-faint);">下方可直接点开全部 11 篇读本章节，或上方搜索框跨全站检索</span>
-          `;
-          return;
-        }
         const stages = (window.COURSE_STAGES || []).filter(st => st.id === 'all' || st.track === currentTrack);
         tabsWrap.innerHTML = stages.map(st => {
           const active = st.id === currentStage ? 'btn-primary' : '';
           const label = st.id === 'all'
-            ? (currentTrack === 'devlog' ? '全部 12 篇源码精讲' : '全部 22 篇技术百科')
+            ? (currentTrack === 'devlog' ? '全部 12 篇实战与源码课' : '全部 22 篇基础与八股百科')
             : st.name;
           return `<button type="button" class="btn ${active}" data-stage="${st.id}">${label}</button>`;
         }).join('');
@@ -119,62 +103,22 @@
         const q = (filter || '').trim().toLowerCase();
         const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         const chapters = window.COURSE_CHAPTERS || [];
-        const readerPages = window.DESIGN_READER_PAGES || [];
 
         let doneCount = 0;
         chapters.forEach(c => {
           if (localStorage.getItem('study_done_' + c.id) === '1') doneCount++;
         });
-        summary.innerHTML = `📊 源码与百科打卡进度：<b>${doneCount} / ${chapters.length}</b> 篇已掌握 · 另有 <b>${readerPages.length}</b> 篇端到端设计读本（进度自动保存在本机）`;
+        summary.innerHTML = `📊 全站打卡进度：<b>${doneCount} / ${chapters.length}</b> 篇已掌握（进度自动保存在本机）`;
 
-        // When user types a search keyword, search seamlessly across ALL 3 pillars (45 pages)!
         if (q) {
           const matchedChapters = chapters.filter(c =>
             (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase().includes(q)
           );
-          const matchedReader = readerPages.filter(r =>
-            (r.title + ' ' + r.desc + ' ' + r.group + ' ' + r.keywords).toLowerCase().includes(q)
-          );
-          if (!matchedChapters.length && !matchedReader.length) {
-            grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">全站 45 篇中没有找到包含「${esc(filter)}」的内容，换个关键词试试。</div>`;
+          if (!matchedChapters.length) {
+            grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">全站 ${chapters.length} 篇中没有找到包含「${esc(filter)}」的内容，换个关键词试试。</div>`;
             return;
           }
-          const readerHtml = matchedReader.map(r => `
-            <article class="chapter-card">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <span class="pill green">设计读本 · ${r.group}</span>
-                  <span style="font-size:12px;font-weight:700;color:var(--text-faint);">${r.num}</span>
-                </div>
-                <h3><a href="project-design/${r.file}" style="text-decoration:none;color:inherit;">${r.title}</a></h3>
-                <p>${r.desc}</p>
-              </div>
-              <div class="card-foot">
-                <a class="btn btn-primary" href="project-design/${r.file}">打开设计读本 →</a>
-              </div>
-            </article>
-          `).join('');
-          const chHtml = matchedChapters.map(renderChapterCard).join('');
-          grid.innerHTML = chHtml + readerHtml;
-          return;
-        }
-
-        if (currentTrack === 'reader') {
-          grid.innerHTML = readerPages.map(r => `
-            <article class="chapter-card">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <span class="pill green">${r.group}</span>
-                  <span style="font-size:12px;font-weight:700;color:var(--text-faint);">${r.num}</span>
-                </div>
-                <h3><a href="project-design/${r.file}" style="text-decoration:none;color:inherit;">${r.title}</a></h3>
-                <p>${r.desc}</p>
-              </div>
-              <div class="card-foot">
-                <a class="btn btn-primary" href="project-design/${r.file}">开始阅读 →</a>
-              </div>
-            </article>
-          `).join('');
+          grid.innerHTML = matchedChapters.map(renderChapterCard).join('');
           return;
         }
 
@@ -185,12 +129,7 @@
           return true;
         });
 
-        // In devlog "all" view, put newest Stage 3 (p3) featured at the top while keeping tabs chronological
-        const ordered = (currentTrack === 'devlog' && currentStage === 'all')
-          ? [...matched.filter(c => c.stage === 'p3'), ...matched.filter(c => c.stage !== 'p3')]
-          : matched;
-
-        grid.innerHTML = ordered.map(renderChapterCard).join('');
+        grid.innerHTML = matched.map(renderChapterCard).join('');
       }
 
       function renderChapterCard(c) {
@@ -209,21 +148,19 @@
               <p>${c.desc}</p>
             </div>
             <div>
-              <div style="font-size:12px;color:var(--text-faint);background:var(--surface-alt);padding:6px 10px;border-radius:8px;margin-bottom:12px;">
-                🔗 ${c.projectTag}
-              </div>
+              <div style="font-size:12px;color:var(--primary);font-weight:600;margin-bottom:10px;">🔗 ${c.projectTag}</div>
               <div class="card-foot">
-                <a class="btn btn-primary" href="chapters/${c.file}">开始阅读 →</a>
+                <a class="btn btn-primary" href="chapters/${c.file}">进入学习 →</a>
               </div>
             </div>
           </article>
         `;
       }
 
+      input.addEventListener('input', () => renderCards(input.value));
       renderTracks();
       renderTabs();
       renderCards('');
-      input.addEventListener('input', e => renderCards(e.target.value));
     });
   </script>
 </body>
