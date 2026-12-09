@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 02 课 · 开发环境一次配齐：JDK 21、Maven Wrapper、国内镜像与 .gitignore | 从 0 到 1 实战教学博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p01b-env">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 1 · 第 02 课</span>
+          <span class="pill">零踩坑开发环境准备</span>
+        </div>
+        <h1>第 02 课 · 开发环境一次配齐：JDK 21、Maven Wrapper、国内镜像与 <code>.gitignore</code></h1>
+        <p class="lead">
+          新手跟着做项目，最打击信心的不是算法不会写，而是第一天就被环境卡死：终端明明显示 Java 21，IDEA 一点运行却报“不支持发行版本 21”；敲个 <code>mvn compile</code> 卡在下载依赖转圈半小时；不小心把 <code>target/</code> 和密钥文件提交到了 Git。这一课我们把环境准备独立出来，用 4 个清晰步骤把电脑调教到“零红线、秒下包、规范提代码”的最佳状态。
+        </p>
+        <div class="meta-bar">
+          <span>⏱️ 实操约 12 分钟</span>
+          <span>📊 难度：零基础必做</span>
+          <span>🏷️ 本课八股：JDK/JRE/JVM 区别 · Java 21 LTS 特性 · Maven Wrapper · Git 工作区与 .gitignore</span>
+        </div>
+      </div>
+
+      <div class="lesson-goal">
+        <div class="lesson-goal-title">🎯 本课操作与知识目标</div>
+        <ul>
+          <li>彻底理清 <code>JAVA_HOME</code>、IDEA Project SDK、IDEA Maven Runner JRE 三处设置，杜绝版本错位。</li>
+          <li>学会用 <code>.\mvnw.cmd</code>（Maven Wrapper）统一构建版本，配好阿里云镜像让拉包速度提升 10 倍。</li>
+          <li>新建项目根仓库并写好工业级 <code>.gitignore</code>，保护编译产物与本地密码不入库。</li>
+          <li>掌握 3 道常考基础八股题：JDK/JRE/JVM 区别、Java 21 核心进化、Git 误提交文件的补救。</li>
+        </ul>
+      </div>
+
+      <h2>一、动手前扫盲：为什么总遇到“命令行是 21，IDEA 却报 17”？</h2>
+      <div class="term-box">
+        <strong>💡 小林式排雷：Windows 开发机里藏着 3 个互不干扰的 JDK 开关！</strong><br>
+        很多同学装完 JDK 21 后以为万事大吉，其实有三个地方各自独立读取 JDK 路径，<strong>必须三处全部指向 JDK 21</strong>：<br>
+        1. <strong>系统环境变量 <code>JAVA_HOME</code></strong>：控制你在 PowerShell / CMD 里直接执行 <code>java</code> 或 <code>.\mvnw.cmd</code> 时用哪个版本。<br>
+        2. <strong>IDEA Project SDK &amp; Language Level</strong>（<code>File → Project Structure → Project</code>）：控制代码编辑器语法检查（认不认识 Java 21 语法）与右键运行 <code>main</code> 方法用的 JDK。<br>
+        3. <strong>IDEA Maven Runner JRE</strong>（<code>Settings → Build Tools → Maven → Runner → JRE</code>）：控制你点 IDEA 右侧小象面板 <code>compile / test</code> 按钮时用的 JDK！这第三处最容易被忽略。
+      </div>
+
+      <h2>二、保姆级 4 步实操：一次性配齐开发底座</h2>
+
+      <div class="step-head"><span class="step-num">STEP 1</span><h3>核对本机 JDK 21、Git 与环境变量</h3></div>
+      <p>打开 Windows PowerShell，依次输入下面三条命令检查环境：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>PowerShell · 核对 JDK 21、JAVA_HOME 与 Git</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1,2,4">java -version          # ① 必须输出 21.x.x，不能是 1.8 或 17
+$env:JAVA_HOME         # ② 确认环境变量指向 JDK 21 安装目录（且无中文路径）
+javac -version         # ③ 确认装的是完整 JDK（含编译器），而不只是 JRE
+git --version          # ④ 确认已安装 Git，后续每完成一课都建议做一次本地 commit</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐条解释与安装指引</div>
+        <div class="anno-item">
+          <span class="anno-badge">①③ JDK 21</span>
+          <div class="anno-body">如果终端提示找不到命令或还是 JDK 8/17，最省事的做法是直接在 IDEA 里打开 <code>File → Project Structure → SDK → Add SDK → Download JDK</code>，版本选 <strong>21</strong>（Vendor 选 Eclipse Temurin / Amazon Corretto 均可），再把下载路径配进系统环境变量 <code>JAVA_HOME</code> 与 <code>Path</code>（放最前面）。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">② 避开中文路径</span>
+          <div class="anno-body">无论是 JDK 目录、Maven 仓库还是后面的项目文件夹，<strong>绝对不要放在带中文或空格的路径下</strong>（例如不要放桌面 <code>C:\Users\张三\桌面\我的项目</code>），否则部分 Java/Maven 插件在 Windows 下会报路径转义异常。</div>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">STEP 2</span><h3>配好阿里云 Maven 镜像（告别下载依赖卡死）</h3></div>
+      <p>Maven 默认从国外的 Maven Central 服务器下载 jar 包，国内网络经常超时。打开目录 <code>C:\Users\&lt;你的用户名&gt;\.m2\</code>（没有就新建 <code>.m2</code> 文件夹），新建或编辑 <code>settings.xml</code>：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>~/.m2/settings.xml · 国内阿里云加速镜像配置</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml" data-hl="6-11">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd"&gt;
+    &lt;mirrors&gt;
+        &lt;mirror&gt;
+            &lt;id&gt;aliyunmaven&lt;/id&gt;                                       &lt;!-- ① 镜像唯一标识 --&gt;
+            &lt;mirrorOf&gt;central&lt;/mirrorOf&gt;                              &lt;!-- ② 仅代理官方中央仓库 --&gt;
+            &lt;name&gt;阿里云公共仓库&lt;/name&gt;
+            &lt;url&gt;https://maven.aliyun.com/repository/public&lt;/url&gt;     &lt;!-- ③ 国内高速 CDN 地址 --&gt;
+        &lt;/mirror&gt;
+    &lt;/mirrors&gt;
+&lt;/settings&gt;</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解：为什么 <code>mirrorOf</code> 写 <code>central</code> 而不是 <code>*</code>？</div>
+        <div class="anno-item">
+          <span class="anno-badge">② central vs *</span>
+          <div class="anno-body"><strong>极其关键的避坑点</strong>：网上很多老帖子教人写 <code>&lt;mirrorOf&gt;*&lt;/mirrorOf&gt;</code>，这会把公司私服或 Spring Milestone 仓库的请求全部劫持去阿里云，导致某些特殊新包永远 404！写成 <code>central</code> 只加速官方中央库，安全又高效。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③ IDEA 同步检查</span>
+          <div class="anno-body">在 IDEA 的 <code>Settings → Build Tools → Maven</code> 中确认 <code>User settings file</code> 指向的就是你刚修改的 <code>~/.m2/settings.xml</code>，并且 <code>Maven home path</code> 勾选 <strong>Use Maven wrapper</strong>。</div>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">STEP 3</span><h3>认识 Maven Wrapper（<code>.\mvnw.cmd</code>）与本项目“零 Lombok”约定</h3></div>
+      <p>在我们的真实仓库根目录里，你会看到 <code>mvnw</code>（macOS/Linux）、<code>mvnw.cmd</code>（Windows）以及 <code>.mvn/wrapper/maven-wrapper.properties</code>。它们的作用就像给项目自带了一把专属螺丝刀——无论团队里谁的电脑装的是 Maven 3.6 还是 3.9，甚至根本没单独装 Maven，只要敲 <code>.\mvnw.cmd</code>，就会自动按项目锁定的统一版本执行构建。</p>
+
+      <div class="callout info">
+        <div class="callout-title">💡 本项目特意“不用 Lombok”——对新手超级友好！</div>
+        很多老教程要求你在 IDEA 里装 Lombok 插件、开 Enable Annotation Processing，一升级 JDK 21 就报编译期注解处理器崩溃。<strong><code>group-buy-platform</code> 全仓拒绝 Lombok</strong>：DTO 全部用 Java 21 原生 <code>record</code>，日志全部显式写 <code>LoggerFactory.getLogger(...)</code>，源码所见即所得，IDEA 打开即编零插件依赖！
+      </div>
+
+      <div class="step-head"><span class="step-num">STEP 4</span><h3>创建项目根目录、初始化 Git 与工业级 <code>.gitignore</code></h3></div>
+      <p>选一个纯英文路径（例如 <code>D:\workspace\group-buy-platform</code>）创建空文件夹，初始化 Git 仓库并放好 <code>.gitignore</code>：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>PowerShell · 创建项目目录并初始化 Git</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1,3">mkdir D:\workspace\group-buy-platform   # ① 创建纯英文根目录
+cd D:\workspace\group-buy-platform
+git init                                # ② 初始化本地 Git 仓库，养成每课一提交的习惯</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 为什么要从第 1 天就 <code>git init</code>？</div>
+        <div class="anno-item">
+          <span class="anno-badge">①② 随时回档</span>
+          <div class="anno-body">跟着教程写代码难免某一步改崩了，如果每学完一课就执行一次 <code>git add -A &amp;&amp; git commit -m "lesson-02: env ready"</code>，哪怕后面改乱了也能 1 秒 <code>git diff</code> 看自己改错哪一行，彻底告别重头再来。</div>
+        </div>
+      </div>
+
+      <p>在根目录新建 <code>.gitignore</code> 文件，写入下面这份生产级忽略清单：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-platform/.gitignore · 必忽略清单</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="2,6-7,11-12"># ① Maven 编译输出产物（随时可重新构建，绝不提交进 Git）
+target/
+*.jar
+
+# ② IDE 私有配置（每个人的屏幕布局、本地 SDK 路径不同，提交会天天冲突）
+.idea/
+*.iml
+.vscode/
+
+# ③ 运行日志与本地敏感密钥文件（严防数据库密码、JWT 密钥泄露到 GitHub！）
+logs/
+*.log
+.env</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐块注解：忽略这三类文件的铁律</div>
+        <div class="anno-item">
+          <span class="anno-badge">① target/</span>
+          <div class="anno-body"><code>target/</code> 存着编译出来的 <code>.class</code> 和几十 MB 的可执行 jar 包，提交进 Git 会让仓库体积瞬间爆炸。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">② .idea/</span>
+          <div class="anno-body">如果你把自己的 <code>.idea/workspace.xml</code> 推上远程，队友拉下来每次改断点都会产生 Git 冲突。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③ .env 与 *.log</span>
+          <div class="anno-body"><strong>安全红线</strong>：本地开发环境变量文件 <code>.env</code> 往往装着密码或 API Key；日志文件里可能残留用户请求摘要，两者绝对禁止进入代码库。</div>
+        </div>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🎯 本课验收：看到什么说明环境彻底就绪？</div>
+        1. 终端 <code>java -version</code> 与 <code>javac -version</code> 均显示 <strong>21.x</strong>。<br>
+        2. <code>~/.m2/settings.xml</code> 已保存且 XML 格式无语法报错。<br>
+        3. 项目根目录下运行 <code>git status</code> 能看到 <code>.gitignore</code> 就位，IDEA 打开该目录后 Project SDK 与 Maven Runner JRE 均已选为 <strong>21</strong>。
+      </div>
+
+      <div class="story-box">
+        <div class="callout-title">🚑 新手常见环境报错急救箱</div>
+        <ul>
+          <li><strong>报错 <code>UnsupportedClassVersionError: class file version 65.0</code></strong>：65.0 就是 JDK 21 的主版本号（JDK 8 是 52，JDK 17 是 61）。出现这个错说明“编译用了 21，但运行环境却错用了旧版 17/8”，回头把上面说的 3 处 JDK 设置全部统一成 21。</li>
+          <li><strong>报错 <code>PKIX path building failed</code></strong>：公司代理或抓包工具（如 Clash/Fiddler）拦截了 HTTPS 证书，检查代理开关或确认 <code>settings.xml</code> 使用正规阿里云 HTTPS 地址。</li>
+        </ul>
+      </div>
+
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 本课知识点梳理 &amp; 大厂高频八股</h2>
+          <div>
+            <a class="wiki-pill" href="00a-java-oop-core.html">技术百科 · Java 核心与 Java 21 →</a>
+            <a class="wiki-pill" href="09-engineering-docker-vue.html">技术百科 · Git 团队流与 Maven →</a>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试基础：JDK、JRE、JVM 三者是什么关系？为什么生产容器有时只装 JRE 而开发机必须装 JDK？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>JVM（Java 虚拟机）</strong>：负责加载并执行 <code>.class</code> 字节码，实现“一次编译、到处运行”。</li>
+              <li><strong>JRE（Java 运行时环境）</strong> = JVM + 核心基础类库（<code>java.lang</code>、<code>java.util</code> 等），足够把编译好的程序跑起来。</li>
+              <li><strong>JDK（Java 开发工具包）</strong> = JRE + 开发者工具（<code>javac</code> 编译器、<code>javap</code> 反编译、<code>jstack / jmap</code> 线上排障诊断工具）。生产镜像有时用精简 JRE 缩小体积，但如果要支持线上 <code>jstack / jmap</code> 排障，通常还是会装完整 JDK 21。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试高频：为什么现在新项目直接上 Java 21 LTS？它相比 JDK 8 / 17 最核心的进化有哪些？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>LTS 长期支持</strong>：JDK 8 → 11 → 17 → <strong>21</strong> 是官方长期支持版本，Spring Boot 3.x 最低要求 JDK 17，在 21 上原生释放全部新特性。</li>
+              <li><strong>四大杀手级特性（本项目全都会用到）</strong>：① <strong>Virtual Threads 虚拟线程</strong>（高并发 I/O 吞吐飞跃）；② <strong><code>record</code> 记录类</strong>（不可变 DTO 零样板代码）；③ <strong><code>instanceof</code> 与 <code>switch</code> 模式匹配</strong>；④ <strong>分代 ZGC（Generational ZGC）</strong>，停顿时间压到亚毫秒级。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试高频：如果我不小心先把 <code>.env</code> 密码文件提交进了 Git，后来再加到 <code>.gitignore</code> 里为什么不管用？怎么补救？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p><strong>核心原因</strong>：<code>.gitignore</code> 只对<strong>尚未被 Git 追踪（Untracked）</strong>的文件生效。一旦文件已经进入 Git 暂存区/历史记录，修改 <code>.gitignore</code> 不会自动把它踢出去！</p>
+            <p><strong>标准补救命令</strong>：执行 <code>git rm --cached .env</code>（只从 Git 索引移除追踪，保留本地磁盘文件）→ 再提交 commit。如果密钥已经推到公开仓库，除了清理历史记录，<strong>第一时间必须轮换废除旧密码/密钥</strong>！</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="checklist-box">
+        <div class="checklist-title">📝 第 02 课自测清单</div>
+        <ul>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_02_a" /><span>我的系统 <code>JAVA_HOME</code>、IDEA Project SDK、Maven Runner JRE 三处均已指向 JDK 21。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_02_b" /><span>我已配好 <code>~/.m2/settings.xml</code> 阿里云镜像，并理解为什么 <code>mirrorOf</code> 写 <code>central</code>。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_02_c" /><span>我已建好纯英文根目录、初始化 Git 并放入 <code>.gitignore</code>。</span></label></li>
+        </ul>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🚀 环境万事俱备！下一课正式敲下 7 模块父子 Maven 工程</div>
+        下一课我们严格按 M1 零依赖骨架节奏，写好父工程 <code>pom.xml</code>（BOM 版本锁 + <code>-parameters</code>）与 7 个子模块的最小 <code>pom.xml</code>，并吃透 Maven 依赖冲突仲裁八股：<a href="p01-m1-scaffold-archunit.html">前往第 03 课：手建 7 模块 Maven 父子工程 →</a>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本课目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

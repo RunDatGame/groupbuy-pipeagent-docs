@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 06 课 · 全链路追踪、Logback 日志落盘、全局异常与 MockMvc 验收 | 从 0 到 1 实战教学博客</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p04b-trace-ex">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 1 · 第 06 课</span>
+          <span class="pill">可观测日志与全局防线</span>
+        </div>
+        <h1>第 06 课 · 全链路追踪、Logback 日志落盘、全局异常翻译与 <code>MockMvc</code> 自动化验收</h1>
+        <p class="lead">
+          第 05 课我们跑通了第一个接口，但离“能上线排查问题”还差三件套：<strong>① 并发下日志混成一锅粥，怎么给每个请求贴唯一快递单号（<code>TraceIdFilter</code>）？② 为什么放进 MDC 了控制台还是打不出来（<code>logback-spring.xml</code>）？③ 业务报错、参数非法、坏 JSON、静态资源 404 怎么优雅收口（<code>GlobalExceptionHandler</code>）？</strong>最后再写出 <code>SystemEndpointTest</code> 用 <code>MockMvc</code> 一键自动化验收，顺带拿下 Filter/Interceptor、<code>ThreadLocal</code> 泄漏和虚拟线程全部高频八股！
+        </p>
+        <div class="meta-bar">
+          <span>⏱️ 实操约 22 分钟</span>
+          <span>📊 难度：入门进阶</span>
+          <span>🏷️ 本课八股：Filter vs Interceptor vs AOP · SLF4J+Logback · ThreadLocal 内存泄漏 · 虚拟线程 MDC · MockMvc 原理</span>
+        </div>
+      </div>
+
+      <div class="lesson-goal">
+        <div class="lesson-goal-title">🎯 学完本课，你将完成并掌握</div>
+        <ul>
+          <li>写出 100% 对齐仓库的 <code>TraceIdFilter.java</code>（学会 Java 16 <code>instanceof</code> 模式匹配与 <code>finally</code> 清理铁律）。</li>
+          <li>配好 <code>logback-spring.xml</code>，让 <code>[%X{traceId}]</code> 自动出现在控制台、滚动主日志与独立 <code>error.log</code> 中。</li>
+          <li>写出完整 7 分支的 <code>GlobalExceptionHandler.java</code>，理解为什么缺失静态资源必须返回真正的 HTTP <code>404</code>。</li>
+          <li>写出并跑通 <code>SystemEndpointTest.java</code>，用 <code>MockMvc</code> 不起真端口自动化验证响应体和 <code>X-Trace-Id</code> 响应头。</li>
+        </ul>
+      </div>
+
+      <h2>一、先看图懂链路：过滤器、日志、异常处理器怎么各司其职？</h2>
+      <div class="figure-box">
+        <svg viewBox="0 0 880 205" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TraceIdFilter与Logback和GlobalExceptionHandler协作链路图">
+          <defs>
+            <marker id="trArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+            </marker>
+            <marker id="trErr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="880" height="205" rx="10" fill="#f8fafc" />
+          <text x="440" y="24" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">横切防线全景：进门贴单号(MDC) → 全程自动印进日志 → 异常精准分流 → finally 必清理</text>
+
+          <rect x="20" y="46" width="175" height="68" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6" />
+          <text x="107" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e40af">① TraceIdFilter</text>
+          <text x="107" y="90" text-anchor="middle" font-size="10" fill="#1e3a8a">MDC.put("traceId", id)</text>
+          <text x="107" y="105" text-anchor="middle" font-size="10" fill="#2563eb">写响应头 X-Trace-Id</text>
+
+          <rect x="235" y="46" width="195" height="68" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6" />
+          <text x="332" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#0369a1">② DispatcherServlet</text>
+          <text x="332" y="90" text-anchor="middle" font-size="10" fill="#0c4a6e">路由到 SystemController</text>
+          <text x="332" y="105" text-anchor="middle" font-size="10" fill="#0284c7">任意层打日志自动带 %X{traceId}</text>
+
+          <rect x="470" y="46" width="175" height="68" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" />
+          <text x="557" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#15803d">③ Logback 三路落盘</text>
+          <text x="557" y="90" text-anchor="middle" font-size="10" fill="#14532d">控制台 + app.log</text>
+          <text x="557" y="105" text-anchor="middle" font-size="10" fill="#16a34a">WARN+ 独写 error.log</text>
+
+          <rect x="685" y="46" width="175" height="68" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.6" />
+          <text x="772" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#92400e">④ finally 必收尾</text>
+          <text x="772" y="90" text-anchor="middle" font-size="10" fill="#78350f">MDC.remove("traceId")</text>
+          <text x="772" y="105" text-anchor="middle" font-size="10" fill="#b45309">杜绝线程复用串号/泄漏</text>
+
+          <line x1="195" y1="80" x2="232" y2="80" stroke="#2563eb" stroke-width="1.8" marker-end="url(#trArr)" />
+          <line x1="430" y1="80" x2="467" y2="80" stroke="#2563eb" stroke-width="1.8" marker-end="url(#trArr)" />
+          <line x1="645" y1="80" x2="682" y2="80" stroke="#2563eb" stroke-width="1.8" marker-end="url(#trArr)" />
+
+          <rect x="235" y="140" width="410" height="50" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="1.4" />
+          <text x="440" y="161" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#be123c">GlobalExceptionHandler（7 路异常分流）</text>
+          <text x="440" y="179" text-anchor="middle" font-size="10" fill="#881337">AppException(warn) · @Valid(1001) · 坏JSON(SEC-10) · 静默404(9404) · 未知(error堆栈)</text>
+          <line x1="332" y1="114" x2="332" y2="138" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#trErr)" />
+        </svg>
+        <div class="figure-cap">图 6-1：即使业务抛异常被 GlobalExceptionHandler 接住，执行流最终依然会安全回到 TraceIdFilter 的 <code>finally</code> 清理 MDC</div>
+      </div>
+
+      <h2>二、保姆级 4 步实操：落地日志、追踪、异常与自动验收</h2>
+
+      <div class="step-head"><span class="step-num">STEP 1</span><h3>编写全链路追踪过滤器 <code>TraceIdFilter.java</code></h3></div>
+      <p>路径：<code>group-buy-app/src/main/java/com/fanjingzhi/groupbuy/config/TraceIdFilter.java</code>。注意它直接实现原生 <code>jakarta.servlet.Filter</code>，并使用了 Java 16+ 简洁的模式匹配语法：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/.../config/TraceIdFilter.java（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="12-14,20-24,28-30,36-38">package com.fanjingzhi.groupbuy.config;
+
+import com.fanjingzhi.groupbuy.types.constant.Constants;
+import jakarta.servlet.*;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+import java.io.IOException;
+import java.util.UUID;
+
+@Order(Ordered.HIGHEST_PRECEDENCE)                        // ① 排在所有 Filter 最前面（早于 Security 鉴权！）
+@Component
+public class TraceIdFilter implements Filter {
+
+    @Override
+    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
+            throws IOException, ServletException {
+        String traceId = resolveTraceId(request);
+        MDC.put(Constants.TRACE_ID, traceId);             // ② 写入当前虚拟线程/工作线程的 SLF4J MDC 字典
+        if (response instanceof HttpServletResponse httpResponse) { // ③ Java 16+ instanceof 模式匹配，免手写强转
+            httpResponse.setHeader(Constants.TRACE_ID_HEADER, traceId);
+        }
+        try {
+            chain.doFilter(request, response);            // ④ 放行给后续过滤器与 Spring MVC
+        } finally {
+            MDC.remove(Constants.TRACE_ID);               // ⑤ 铁律：无论成功或抛异常都必须清理 MDC！
+        }
+    }
+
+    private String resolveTraceId(ServletRequest request) {
+        if (request instanceof HttpServletRequest httpRequest) {
+            String inbound = httpRequest.getHeader(Constants.TRACE_ID_HEADER);
+            if (inbound != null &amp;&amp; !inbound.isBlank()) {
+                return inbound.length() &gt; 64 ? inbound.substring(0, 64) : inbound; // ⑥ 截断 64 位防超长头攻击
+            }
+        }
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解</div>
+        <div class="anno-item">
+          <span class="anno-badge">① 最高优先级</span>
+          <div class="anno-body"><code>Ordered.HIGHEST_PRECEDENCE</code>（数值为 <code>Integer.MIN_VALUE</code>）确保它在 Spring Security 拦截器之前执行——哪怕请求在鉴权阶段就被 401 踢回去，响应头和日志里依然有 <code>traceId</code> 可查。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③ Java 16 模式匹配</span>
+          <div class="anno-body">旧版 Java 得写 <code>if (response instanceof HttpServletResponse) { HttpServletResponse r = (HttpServletResponse) response; ... }</code>；Java 16+ 直接在 <code>instanceof</code> 后面声明变量名 <code>httpResponse</code>，一步判型+强转，干净利落。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">⑤ 虚拟线程 MDC 坑</span>
+          <div class="anno-body">Tomcat 开启虚拟线程后，只要同步执行在当前请求虚拟线程内，MDC 都完全有效；<strong>但如果业务代码手动 <code>new Thread()</code> 或提交异步线程池，子线程拿不到 MDC</strong>，后面做 MQ / 异步任务时必须显式透传！</div>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">STEP 2</span><h3>配好 <code>logback-spring.xml</code>，让 <code>[%X{traceId}]</code> 真正印进三路日志</h3></div>
+      <p>很多新手写完 <code>MDC.put</code> 发现控制台压根没打印出单号——因为 Spring Boot 默认日志格式里没有 <code>%X{traceId}</code>！在 <code>group-buy-app/src/main/resources/logback-spring.xml</code> 写入完整配置：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/src/main/resources/logback-spring.xml（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml" data-hl="5-6,16-21,29-33">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;configuration&gt;
+    &lt;property name="LOG_DIR" value="${LOG_DIR:-logs}"/&gt;
+    &lt;!-- ① 关键：%X{traceId} 自动从当前线程 MDC 取值打印；%-5level 保证日志级别对齐美观 --&gt;
+    &lt;property name="PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} [%X{traceId}] - %msg%n"/&gt;
+
+    &lt;appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender"&gt;
+        &lt;encoder&gt;&lt;pattern&gt;${PATTERN}&lt;/pattern&gt;&lt;charset&gt;UTF-8&lt;/charset&gt;&lt;/encoder&gt;
+    &lt;/appender&gt;
+
+    &lt;!-- ② 生产级按日期 + 大小双维度滚动切分，防止单个日志文件把磁盘撑爆 --&gt;
+    &lt;appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender"&gt;
+        &lt;file&gt;${LOG_DIR}/app.log&lt;/file&gt;
+        &lt;rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy"&gt;
+            &lt;fileNamePattern&gt;${LOG_DIR}/app.%d{yyyy-MM-dd}.%i.log&lt;/fileNamePattern&gt;
+            &lt;maxFileSize&gt;100MB&lt;/maxFileSize&gt;       &lt;!-- 单文件上限 100MB --&gt;
+            &lt;maxHistory&gt;15&lt;/maxHistory&gt;            &lt;!-- 保留最近 15 天 --&gt;
+            &lt;totalSizeCap&gt;2GB&lt;/totalSizeCap&gt;       &lt;!-- 总日志体积封顶 2GB，超了自动删最老 --&gt;
+        &lt;/rollingPolicy&gt;
+        &lt;encoder&gt;&lt;pattern&gt;${PATTERN}&lt;/pattern&gt;&lt;charset&gt;UTF-8&lt;/charset&gt;&lt;/encoder&gt;
+    &lt;/appender&gt;
+
+    &lt;!-- ③ WARN 与 ERROR 独立落盘到 error.log，半夜排查故障不用在百万行 INFO 里大海捞针 --&gt;
+    &lt;appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender"&gt;
+        &lt;file&gt;${LOG_DIR}/error.log&lt;/file&gt;
+        &lt;filter class="ch.qos.logback.classic.filter.ThresholdFilter"&gt;
+            &lt;level&gt;WARN&lt;/level&gt;
+        &lt;/filter&gt;
+        &lt;rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy"&gt;
+            &lt;fileNamePattern&gt;${LOG_DIR}/error.%d{yyyy-MM-dd}.%i.log&lt;/fileNamePattern&gt;
+            &lt;maxFileSize&gt;100MB&lt;/maxFileSize&gt;&lt;maxHistory&gt;15&lt;/maxHistory&gt;&lt;totalSizeCap&gt;2GB&lt;/totalSizeCap&gt;
+        &lt;/rollingPolicy&gt;
+        &lt;encoder&gt;&lt;pattern&gt;${PATTERN}&lt;/pattern&gt;&lt;charset&gt;UTF-8&lt;/charset&gt;&lt;/encoder&gt;
+    &lt;/appender&gt;
+
+    &lt;root level="INFO"&gt;
+        &lt;appender-ref ref="CONSOLE"/&gt;&lt;appender-ref ref="FILE"/&gt;&lt;appender-ref ref="ERROR_FILE"/&gt;
+    &lt;/root&gt;
+&lt;/configuration&gt;</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解：为什么文件名叫 <code>logback-spring.xml</code> 而不是 <code>logback.xml</code>？</div>
+        <div class="anno-item">
+          <span class="anno-badge">命名差异</span>
+          <div class="anno-body"><code>logback.xml</code> 加载太早（早于 Spring Boot 读完 <code>application.yml</code>）；改成 <code>logback-spring.xml</code> 由 Spring Boot 接管初始化，以后需要按 <code>&lt;springProfile name="prod"&gt;</code> 区分开发/生产日志级别时可无缝扩展！</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">②③ 磁盘兜底与分层</span>
+          <div class="anno-body">线上常见事故就是业务疯狂报错把服务器磁盘打满导致进程假死。通过 <code>maxFileSize + maxHistory + totalSizeCap</code> 三重上限锁死 2GB，并且用 <code>ThresholdFilter(WARN)</code> 把异常单独沉淀到 <code>logs/error.log</code>，排障效率翻倍。</div>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">STEP 3</span><h3>编写 7 路精准分流的 <code>GlobalExceptionHandler.java</code></h3></div>
+      <p>路径：<code>group-buy-app/src/main/java/com/fanjingzhi/groupbuy/config/GlobalExceptionHandler.java</code>。注意本项目不用 Lombok，显式声明 <code>LoggerFactory.getLogger(...)</code>：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/.../config/GlobalExceptionHandler.java（核心 5 大分支 · 100% 仓库真实写法）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1,4,7-10,13-19,22-26,29-34,37-41">@RestControllerAdvice                                          // ① 全局拦截所有 Controller 抛出的异常
+public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class); // ② SLF4J 门面
+
+    @ExceptionHandler(AppException.class)                      // ③ 预期业务拒单：只打 warn，不打堆栈
+    public Response&lt;Void&gt; handleAppException(AppException e) {
+        log.warn("业务异常 code={} info={}", e.getCode(), e.getInfo());
+        return Response.fail(e.getCode(), e.getInfo());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)   // ④ @RequestBody + @Valid 参数校验失败
+    public Response&lt;Void&gt; handleMethodArgumentNotValid(MethodArgumentNotValidException e) {
+        String detail = e.getBindingResult().getFieldErrors().stream()
+                .map(fe -&gt; fe.getField() + ": " + fe.getDefaultMessage())
+                .collect(Collectors.joining("; "));
+        log.warn("参数校验失败 {}", detail);
+        return Response.fail(ResponseCode.ILLEGAL_PARAMETER.getCode(), detail);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)   // ⑤ SEC-10：坏 JSON 必走 Logs.sanitize 清洗！
+    public Response&lt;Void&gt; handleNotReadable(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败：{}", Logs.sanitize(e.getMessage()));
+        return Response.fail(ResponseCode.ILLEGAL_PARAMETER.getCode(), "请求体格式错误");
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)          // ⑥ 前端接入实踩大坑：必须返回真正 HTTP 404！
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Response&lt;Void&gt; handleStaticNotFound(NoResourceFoundException e) {
+        log.warn("[静态资源] 未找到 {} {}", e.getHttpMethod(), e.getResourcePath());
+        return Response.fail("9404", "资源不存在");
+    }
+
+    @ExceptionHandler(Exception.class)                         // ⑦ 兜底未知故障：打 error 完整堆栈，对外隐藏细节
+    public Response&lt;Void&gt; handleUnknown(Exception e) {
+        log.error("未捕获异常", e);
+        return Response.fail(ResponseCode.UN_ERROR);
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解：为什么专门捕获 <code>NoResourceFoundException</code>？</div>
+        <div class="anno-item">
+          <span class="anno-badge">⑥ 404 静默陷阱</span>
+          <div class="anno-body">Spring Boot 3.2+ 访问不存在的 <code>.js / .css / favicon.ico</code> 会抛 <code>NoResourceFoundException</code>。如果不单独拦截并标 <code>@ResponseStatus(HttpStatus.NOT_FOUND)</code>，它会落进兜底 <code>handleUnknown</code> 返回 <strong>HTTP 200 + JSON</strong>，浏览器把 JSON 当 JS 脚本执行直接报 <code>Unexpected token</code>！单独返回 <code>404 + "9404"</code> 彻底根治。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">④ 完整 7 分支</span>
+          <div class="anno-body">仓库真实源码还包含 <code>BindException</code>（表单/Query 绑定错）和 <code>MissingServletRequestParameterException</code>（缺少必填参数返回 <code>1002</code>），处理思路与分支 ④ 完全一致。</div>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">STEP 4</span><h3>写出 <code>SystemEndpointTest.java</code>，用 <code>MockMvc</code> 自动化验收！</h3></div>
+      <p>不能每次改完代码都手工开浏览器敲一遍 <code>curl</code>！在 <code>group-buy-app/src/test/java/com/fanjingzhi/groupbuy/SystemEndpointTest.java</code> 写入 M1 自动化端到端验收测试（不占 8092 端口、几秒跑完）：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>group-buy-app/src/test/.../SystemEndpointTest.java（M1 MockMvc 验收测试）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="10-11,14-15,21-28,31-38,41-46">package com.fanjingzhi.groupbuy;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest                                   // ① 拉起完整 Spring 容器验证 7 模块 Bean 装配
+@AutoConfigureMockMvc                             // ② 自动装配 MockMvc，不启真 Tomcat 也能走完 Filter+MVC
+class SystemEndpointTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    @DisplayName("探活接口返回统一响应格式且携带 X-Trace-Id 头")
+    void pingShouldReturnUnifiedResponseAndTraceId() throws Exception {
+        mockMvc.perform(get("/api/v1/system/ping"))
+                .andExpect(status().isOk())                        // ③ 校验 HTTP 200
+                .andExpect(header().exists("X-Trace-Id"))          // ④ 校验 TraceIdFilter 真的生效了！
+                .andExpect(jsonPath("$.code").value("0000"))       // ⑤ JsonPath 精准校验 JSON 字段
+                .andExpect(jsonPath("$.info").value("成功"))
+                .andExpect(jsonPath("$.data").value("pong"));
+    }
+
+    @Test
+    @DisplayName("服务信息接口返回真实配置与 JDK 21 版本")
+    void infoShouldReturnServiceInfo() throws Exception {
+        mockMvc.perform(get("/api/v1/system/info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("0000"))
+                .andExpect(jsonPath("$.data.application").value("group-buy-platform"))
+                .andExpect(jsonPath("$.data.javaVersion").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("不存在的路径返回真正 HTTP 404 与 9404 业务码")
+    void missingPathShouldReturn404() throws Exception {
+        mockMvc.perform(get("/api/v1/not-exists"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("9404"));
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解 + Spring Boot 3.4+ 新注解预告</div>
+        <div class="anno-item">
+          <span class="anno-badge">② MockMvc 原理</span>
+          <div class="anno-body"><code>MockMvc</code> 直接在内存中构造 <code>MockHttpServletRequest</code> 并调用 Spring MVC 的 <code>DispatcherServlet</code> 与注册的 Servlet Filter（包含我们的 <code>TraceIdFilter</code>），既省去了启动真实 Socket 端口的开销，又完整覆盖了过滤器 → 控制器 → Jackson 序列化 → 全局异常处理器整条链路！</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">进阶预告：@MockitoBean</span>
+          <div class="anno-body">等到 Stage 2 接入 Redis 后，你可以在真实仓库的 <code>SystemEndpointTest</code> 里看到 Spring Boot 3.4+ 新引入的 <code>@MockitoBean</code>（正式替代老版已废弃的 <code>@MockBean</code>）来替身掉 <code>StringRedisTemplate / RedissonClient</code>，让测试不连真 Redis 也能秒跑！</div>
+        </div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>PowerShell · 运行 MockMvc 自动化验收</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1,4-5">.\mvnw.cmd -pl group-buy-app test -Dtest=SystemEndpointTest
+
+# 预期输出（同时在项目 logs/app.log 里也能看到带 [16位traceId] 的真实落盘日志！）：
+# [INFO] Running com.fanjingzhi.groupbuy.SystemEndpointTest
+# [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+# [INFO] BUILD SUCCESS</pre>
+      </div>
+
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 本课知识点梳理 &amp; 大厂高频八股</h2>
+          <div>
+            <a class="wiki-pill" href="00c-web-http-mvc.html">技术百科 · Spring MVC 与 Filter →</a>
+            <a class="wiki-pill" href="04-java-concurrent-jvm.html">技术百科 · ThreadLocal 与虚拟线程 →</a>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试高频：Filter、Interceptor 和 AOP 的执行顺序与区别？为什么 <code>TraceIdFilter</code> 用 Filter 而不用 Interceptor？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p><strong>洋葱执行顺序（必背）</strong>：<code>Filter(进) → DispatcherServlet → Interceptor.preHandle → AOP 切面 → Controller → Interceptor.postHandle → DispatcherServlet → Filter(finally 出)</code>。</p>
+            <p><strong>选 Filter 的硬核原因</strong>：Filter 属于 Servlet 规范站在最外圈；Spring Security 鉴权拦截（401/403）和部分静态资源请求根本进不到 Spring MVC 的 Interceptor！把 <code>TraceIdFilter</code> 标成 <code>Ordered.HIGHEST_PRECEDENCE</code>，才能保证 100% 进来的每一个请求都带上 <code>X-Trace-Id</code>。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试高频：SLF4J 和 Logback 是什么关系？为什么项目代码里不直接 <code>import ch.qos.logback...</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>典型的<strong>门面模式（Facade Pattern）</strong>：<strong>SLF4J</strong> 是统一的日志接口标准（只定义 <code>Logger / MDC</code> 接口），<strong>Logback / Log4j2</strong> 是底层的具体实现。业务代码只面向 <code>org.slf4j.Logger</code> 编程，将来哪怕因为安全漏洞或性能需要把底层从 Logback 切换成 Log4j2，几百个 Java 业务文件一行都不用改，只需替换一个 Maven 依赖即可！</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试高频：<code>ThreadLocal</code> 底层原理与内存泄漏怎么产生的？为什么 <code>MDC.remove()</code> 必须放 <code>finally</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>每个 <code>Thread</code> 内部持有 <code>ThreadLocalMap</code>，里面的 <code>Entry</code> 继承了 <code>WeakReference&lt;ThreadLocal&lt;?&gt;&gt;</code>：<strong>Key 是弱引用，Value 是强引用</strong>。当外部不再强引用 <code>ThreadLocal</code> 对象后，GC 会回收 Key 使其变成 <code>null</code>，但如果线程在线程池里长期存活复用，<code>Thread → ThreadLocalMap → Entry → Value</code> 这条强引用链永远不断，Value 无法释放导致内存泄漏——更直接的线上 Bug 是<strong>下一个用户的请求复用这条线程时，读到了上一个用户残留在 MDC 里的旧 <code>traceId</code>（日志串号）</strong>！所以 <code>try { ... } finally { MDC.remove(...); }</code> 是绝对红线。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 面试高频：开启 Java 21 虚拟线程后，<code>ThreadLocal / MDC</code> 还能用吗？有什么隐藏坑？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p><strong>能用，但有两大注意</strong>：① 每个虚拟线程都有自己独立的 <code>ThreadLocal</code> 槽位，因此 Tomcat 同一请求虚拟线程内部同步调用一切正常；② <strong>手动开子线程或提交线程池（如 <code>CompletableFuture.supplyAsync</code>）不会自动继承虚拟线程里的 MDC</strong>，必须用 <code>MDC.getCopyOfContextMap()</code> 显式拷贝并传递；另外尽量不要在虚拟线程里用 <code>ThreadLocal</code> 缓存 MB 级大对象（因为虚拟线程数量可能高达数万，会乘以数万倍吃爆堆内存）。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="checklist-box">
+        <div class="checklist-title">📝 第 06 课自测清单</div>
+        <ul>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_06_a" /><span>我已写好 <code>TraceIdFilter</code>、<code>logback-spring.xml</code>、<code>GlobalExceptionHandler</code> 并跑通 <code>SystemEndpointTest</code> 全绿。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_06_b" /><span>我在 <code>logs/app.log</code> 里亲眼看到了带 <code>[16位traceId]</code> 的规范日志行。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_06_c" /><span>我能流利回答 Filter/Interceptor/AOP 顺序、<code>ThreadLocal</code> 内存泄漏链条与虚拟线程 MDC 传播坑。</span></label></li>
+        </ul>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🚀 Stage 1 还差最后一课收官：给 7 模块架构装上自动防越界警报！</div>
+        下一课我们写出 7 条 <code>ArchUnit</code> 字节码架构断言，亲手做一次“故意违规红灯实验”，并彻底搞懂为什么我们用 Testcontainers 真容器替代 H2 内存库：<a href="p05-archunit-guard.html">前往第 07 课：ArchUnit 架构守卫与测试金字塔 →</a>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本课目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

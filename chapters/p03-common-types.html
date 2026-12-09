@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 03 课 · 编写公共基础包：统一返回、分段错误码、零堆栈异常与 Java 21 / 异常体系八股 | 实战教学博客</title>
+  <title>第 04 课 · 编写 groupbuy-types 公共基座与第一个 JUnit 5 单测 | 从 0 到 1 实战教学博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
   <script defer src="../assets/app.js"></script>
 </head>
 <body data-chapter="p03-types">
@@ -17,191 +18,253 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">第 03 课 · 公共基座实战</span>
-          <span class="pill">Stage 1 · groupbuy-types 模块</span>
+          <span class="pill purple">Stage 1 · 第 04 课</span>
+          <span class="pill">公共底座与 JUnit 5 单测</span>
         </div>
-        <h1>第 03 课 · 编写公共基础包：统一返回格式、分段错误码、业务异常与日志防注入</h1>
+        <h1>第 04 课 · 编写 <code>groupbuy-types</code> 公共基座：统一响应、32 分段错误码、零堆栈异常与 <code>LogsTest</code></h1>
         <p class="lead">
-          你有没有联调过那种“血压飙升”的后端接口？A 接口成功返回纯字符串 <code>"ok"</code>，B 接口返回数组，C 接口报错直接吐出一页 500 英文报错；一遇到秒杀抢光，后台日志被几万行重复的报错堆栈直接打爆磁盘。这一课我们亲手写完 <code>groupbuy-types</code> 里的 5 个核心基类，一次解决接口契约、异常性能与日志安全三大问题，顺带吃透 Java 21 <code>record</code> 与 Java 异常体系高频面试八股。
+          骨架编译通过后，我们从最底层的 <code>groupbuy-types</code> 敲下全项目的第一批真实 Java 代码。这 5 个文件一共不到 260 行，却浓缩了大量大厂面试必考的 Java 基础硬功：<strong>工具类防实例化范式、Java 泛型与静态泛型方法、Java 21 <code>record</code> 字节码本质、<code>enum</code> 枚举底层、受检/非受检异常与事务回滚、零堆栈性能优化、防日志注入安全清洗</strong>，以及你的第一个 JUnit 5 单元测试 <code>LogsTest</code>。
         </p>
         <div class="meta-bar">
-          <span>⏱️ 实操约 15 分钟</span>
-          <span>📊 难度：新手友好</span>
-          <span>🏷️ 本课八股：Java 21 record 原理 · Checked vs Unchecked 异常 · fillInStackTrace 性能 · CRLF 日志注入</span>
+          <span>⏱️ 实操约 22 分钟</span>
+          <span>📊 难度：基础核心</span>
+          <span>🏷️ 本课八股：泛型擦除 · record 字节码 · enum 单例 · 异常体系与事务回滚 · fillInStackTrace · CRLF 日志注入</span>
         </div>
       </div>
 
       <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 本课操作与知识目标</div>
+        <div class="lesson-goal-title">🎯 学完本课，你将拥有以下 6 个真实文件</div>
         <ul>
-          <li>在 <code>groupbuy-types</code> 亲手写出 5 个基础文件：<code>Constants</code>、<code>Response</code>、<code>ResponseCode</code>、<code>AppException</code>、<code>Logs</code>。</li>
-          <li>用大白话搞懂为什么要用 Java 21 <code>record</code> 写返回信封，以及为什么业务异常要重写 <code>fillInStackTrace()</code>。</li>
-          <li>拿下 4 道一面必考八股：<code>record</code> 编译后长什么样、<code>@Transactional</code> 默认回滚哪种异常、抛异常慢在哪里、日志注入怎么防。</li>
+          <li><code>constant/Constants.java</code>：全局常量工具类（学习 <code>final</code> 类 + 私有构造器范式）。</li>
+          <li><code>response/Response.java</code>：Java 21 <code>record</code> 统一响应信封（吃透静态泛型方法 <code>&lt;T&gt; Response&lt;T&gt;</code>）。</li>
+          <li><code>enums/ResponseCode.java</code>：覆盖 <code>0000</code> 与 <code>1xxx~9xxx</code> 全部 32 个分段业务错误码。</li>
+          <li><code>exception/AppException.java</code>：4 构造器重载 + 重写 <code>fillInStackTrace()</code> 实现零开销拒单。</li>
+          <li><code>util/Logs.java</code> + 测试 <code>LogsTest.java</code>：阻断日志注入（SEC-10）并跑通全项目第一个全绿单测！</li>
         </ul>
       </div>
 
-      <h2>一、先懂原理再敲代码：公共包里的 3 个设计巧思</h2>
+      <h2>一、敲代码前补齐 4 个必备 Java 基础知识</h2>
       <div class="term-box">
-        <strong>💡 巧思 1：为什么接口一定要包一层统一信封 <code>{"code","info","data"}</code>？</strong><br>
-        想象你网购收快递：不管是书、衣服还是生鲜，快递盒外面都贴着统一面单（单号、状态、内容物）。前后端协作同理：只要后端所有接口都返回 <code>Response&lt;T&gt;</code>，前端只要写一个全局拦截器判断 <code>res.code === '0000'</code>，失败了直接把 <code>res.info</code> 弹出来给用户看，省去几十个页面重复写 <code>if/else</code>。
+        <strong>💡 基础 1：为什么工具类要写 <code>public final class</code> + <code>private Constants() {}</code>？</strong><br>
+        常量类/工具类全是 <code>static</code> 成员，没有任何实例状态。写成 <code>final</code> 防止别人误继承它，把构造器设为 <code>private</code> 防止别人手滑写 <code>new Constants()</code> 浪费内存——这是《Effective Java》第 4 条经典范式。
       </div>
 
       <div class="term-box">
-        <strong>💡 巧思 2：Java 21 的 <code>record</code> 到底帮我们省了什么？</strong><br>
-        以前写一个只读 DTO，要么手写 50 行 getter/<code>equals</code>/<code>hashCode</code>/<code>toString</code>，要么靠 Lombok 的 <code>@Data</code>（还会误生成 setter 让数据被中途篡改）。Java 21 原生 <code>record</code> 只需 <strong>1 行代码</strong>，编译器自动生成不可变字段（<code>private final</code>）和全套方法，天然线程安全。
+        <strong>💡 基础 2：看懂静态泛型方法 <code>public static &lt;T&gt; Response&lt;T&gt; success(T data)</code></strong><br>
+        新手第一次看这行总疑惑：“类名上不是已经有 <code>&lt;T&gt;</code> 了吗，为什么 <code>static</code> 后面还要再写一个 <code>&lt;T&gt;</code>？”<br>
+        答案很简单：类上的泛型 <code>&lt;T&gt;</code> 是<strong>创建实例对象时</strong>才确定的（比如 <code>new Response&lt;String&gt;(...)</code>）；而 <code>static</code> 静态方法属于类本身，调用时还没有实例对象，所以必须在返回值前面单独声明自己的类型参数 <code>&lt;T&gt;</code>！
       </div>
 
-      <h2>二、保姆级 5 步实操：逐个写出 <code>groupbuy-types</code> 五件套</h2>
-
-      <div class="step-head">
-        <span class="step-num">Step 1</span>
-        <h3>新建全局常量类 <code>Constants.java</code></h3>
+      <div class="term-box">
+        <strong>💡 基础 3：Java 21 <code>record</code> 为什么比 Lombok <code>@Data</code> 更适合做 <code>Response</code>？</strong><br>
+        <code>public record Response&lt;T&gt;(String code, String info, T data)</code> 编译后自动变成 <code>public final class Response extends java.lang.Record</code>，三个字段全部 <code>private final</code> 不可变，自带全参构造器、<code>code()/info()/data()</code> 访问器与 <code>equals/hashCode/toString</code>。而且本项目只走 HTTP JSON（Jackson），不走 JDK 原生二进制流，因此仓库真实源码里刻意<strong>没有</strong>画蛇添足加 <code>implements Serializable</code>！
       </div>
-      <p>在 <code>groupbuy-types/src/main/java/com/fanjingzhi/groupbuy/types/constant/</code> 下新建 <code>Constants.java</code>。把全局共用的分隔符和链路号字段名收口在一处，防止以后在过滤器里写成 <code>traceId</code>、在日志模板里拼错成 <code>trace_id</code>：</p>
+
+      <h2>二、保姆级 6 步实操：逐个敲出 5 个源码类 + 1 个 JUnit 5 测试</h2>
+
+      <div class="step-head"><span class="step-num">STEP 1</span><h3>新建全局常量类 <code>Constants.java</code></h3></div>
+      <p>路径：<code>groupbuy-types/src/main/java/com/fanjingzhi/groupbuy/types/constant/Constants.java</code></p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>groupbuy-types/.../constant/Constants.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="java">package com.fanjingzhi.groupbuy.types.constant;
+        <div class="code-head"><span>groupbuy-types/.../constant/Constants.java（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="3,5-6,9,12,15">package com.fanjingzhi.groupbuy.types.constant;
 
-public final class Constants {
+public final class Constants {                     // ① final 禁止继承
 
-    private Constants() {}
-
-    /** 缓存 Key 或拼接键名统一使用的下划线分隔符 */
-    public static final String SPLIT = "_";
-
-    /** SLF4J MDC 中存放请求追踪号的键名 */
-    public static final String TRACE_ID = "traceId";
-
-    /** HTTP 请求头与响应头透传追踪号的字段名 */
-    public static final String TRACE_ID_HEADER = "X-Trace-Id";
-}</pre>
-      </div>
-
-      <div class="step-head">
-        <span class="step-num">Step 2</span>
-        <h3>编写统一返回信封 <code>Response.java</code></h3>
-      </div>
-      <p>在 <code>types/response/</code> 下新建 <code>Response.java</code>，使用 Java 21 <code>record</code> 搭配静态工厂方法：</p>
-
-      <div class="code-wrap">
-        <div class="code-head"><span>groupbuy-types/.../response/Response.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="java">package com.fanjingzhi.groupbuy.types.response;
-
-import com.fanjingzhi.groupbuy.types.enums.ResponseCode;
-import java.io.Serializable;
-
-public record Response&lt;T&gt;(String code, String info, T data) implements Serializable {
-
-    public static &lt;T&gt; Response&lt;T&gt; success() {
-        return success(null);
+    private Constants() {                          // ② 私有构造器禁止 new 实例化
     }
 
-    public static &lt;T&gt; Response&lt;T&gt; success(T data) {
+    /** 幂等键、业务唯一键的拼接分隔符。 */
+    public static final String SPLIT = "_";
+
+    /** 链路追踪 ID 在 MDC 中的 key。 */
+    public static final String TRACE_ID = "traceId";           // ③ 与 logback %X{traceId} 严格对齐
+
+    /** 链路追踪 ID 的 HTTP 头。 */
+    public static final String TRACE_ID_HEADER = "X-Trace-Id"; // ④ HTTP 约定自定义头以 X- 开头
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解</div>
+        <div class="anno-item">
+          <span class="anno-badge">①② 工具类范式</span>
+          <div class="anno-body">明确向调用者表达“这是纯静态常量集合”，杜绝创建无意义对象实例。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③④ 单一事实源</span>
+          <div class="anno-body">后续 <code>TraceIdFilter</code>、<code>logback-spring.xml</code>、MQ 透传、<code>SystemEndpointTest</code> 全部引用这两个常量，杜绝一处写成 <code>traceId</code> 另一处写成 <code>trace_id</code> 导致查不到日志。</div>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">STEP 2</span><h3>编写统一返回信封 <code>Response.java</code></h3></div>
+      <p>路径：<code>groupbuy-types/src/main/java/com/fanjingzhi/groupbuy/types/response/Response.java</code></p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types/.../response/Response.java（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="5,7,11,23-25">package com.fanjingzhi.groupbuy.types.response;
+
+import com.fanjingzhi.groupbuy.types.enums.ResponseCode;
+
+public record Response&lt;T&gt;(String code, String info, T data) { // ① Java 21 record，全字段不可变
+
+    public static &lt;T&gt; Response&lt;T&gt; success() {                  // ② 静态泛型方法声明 &lt;T&gt;
+        return new Response&lt;&gt;(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(), null);
+    }
+
+    public static &lt;T&gt; Response&lt;T&gt; success(T data) {            // ③ 菱形语法 &lt;&gt; 自动推导类型
         return new Response&lt;&gt;(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(), data);
     }
 
-    public static &lt;T&gt; Response&lt;T&gt; fail(ResponseCode rc) {
-        return new Response&lt;&gt;(rc.getCode(), rc.getInfo(), null);
+    public static &lt;T&gt; Response&lt;T&gt; fail(ResponseCode responseCode) {
+        return new Response&lt;&gt;(responseCode.getCode(), responseCode.getInfo(), null);
     }
 
     public static &lt;T&gt; Response&lt;T&gt; fail(String code, String info) {
         return new Response&lt;&gt;(code, info, null);
     }
 
-    public boolean isSuccess() {
-        return ResponseCode.SUCCESS.getCode().equals(this.code);
+    /** 业务是否成功。 */
+    public boolean isSuccess() {                               // ④ 常量放 equals 左边防空指针
+        return ResponseCode.SUCCESS.getCode().equals(code);
     }
 }</pre>
       </div>
-
       <div class="anno-list">
-        <div class="anno-title">代码逐行解释</div>
+        <div class="anno-title">🔍 逐行拆解</div>
         <div class="anno-item">
-          <span class="anno-badge">泛型 &lt;T&gt;</span>
-          <div class="anno-body"><code>T</code> 代表业务数据的占位符。比如探活接口返回 <code>Response&lt;String&gt;</code>，查服务信息返回 <code>Response&lt;ServiceInfoDTO&gt;</code>，不返回数据时写 <code>Response&lt;Void&gt;</code>。</div>
+          <span class="anno-badge">① 无 setter 更安全</span>
+          <div class="anno-body">一旦构造出 <code>Response</code>，下游任何切面或过滤器都不能偷偷 <code>setData()</code> 篡改响应内容。Jackson 2.12+ 原生支持直接通过 record 全参构造器做 JSON 序列化与反序列化。</div>
         </div>
         <div class="anno-item">
-          <span class="anno-badge">isSuccess()</span>
-          <div class="anno-body">提供语义化判成功方法，以后服务之间互调直接写 <code>if (resp.isSuccess())</code>，杜绝满项目散落魔法字符串 <code>"0000"</code>。</div>
+          <span class="anno-badge">②③ 静态工厂优势</span>
+          <div class="anno-body">调用方直接写 <code>Response.success("pong")</code>，编译器自动从实参 <code>"pong"</code> 推断出 <code>T = String</code>，比写 <code>new Response&lt;String&gt;("0000", "成功", "pong")</code> 干净十倍。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">④ 防 NPE 习惯</span>
+          <div class="anno-body">写成 <code>ResponseCode.SUCCESS.getCode().equals(code)</code> 而不是 <code>code.equals(...)</code>，哪怕外部反序列化出了 <code>code == null</code> 的异常对象也绝不会抛 <code>NullPointerException</code>！</div>
         </div>
       </div>
 
-      <div class="step-head">
-        <span class="step-num">Step 3</span>
-        <h3>按业务域分段设计 <code>ResponseCode.java</code></h3>
-      </div>
-      <p>大项目最忌讳把所有报错都塞进一个 <code>ERROR = 500</code>。我们把错误码按千位清晰划区，开发、测试、运维看一眼第一位数字就能立刻定位问题归属与告警级别：</p>
+      <div class="step-head"><span class="step-num">STEP 3</span><h3>设计 32 个分段业务错误码 <code>ResponseCode.java</code></h3></div>
+      <p>路径：<code>groupbuy-types/src/main/java/com/fanjingzhi/groupbuy/types/enums/ResponseCode.java</code>。先看清本仓库全部 8 个号段的精确规划（前后端与运维告警看首位数字即可快速分流）：</p>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>号段</th>
-              <th>对应模块</th>
-              <th>实际错误例子</th>
-              <th>线上监控策略</th>
+              <th>业务归属（与真实源码 100% 一致）</th>
+              <th>真实枚举覆盖范围</th>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td><code>0000</code></td>
-              <td>全局成功</td>
-              <td>正常放行</td>
-              <td>计入正常成功率指标</td>
-            </tr>
-            <tr>
-              <td><code>1xxx</code></td>
-              <td>参数与限流</td>
-              <td><code>1001</code> 参数非法、<code>1002</code> 缺失必填项、<code>1003</code> 触发限流</td>
-              <td>客户端传参问题，不触发服务端值班告警</td>
-            </tr>
-            <tr>
-              <td><code>2xxx</code></td>
-              <td>营销活动域</td>
-              <td><code>2001</code>~<code>2007</code>（活动未开始、库存售罄、人群标签不符）</td>
-              <td>高频正常业务拦截，走无堆栈快速返回</td>
-            </tr>
-            <tr>
-              <td><code>3xxx</code></td>
-              <td>交易拼团域</td>
-              <td><code>3001</code>~<code>3008</code>（重复下单、超限购次数、团已满员）</td>
-              <td>若突然飙升需排查黄牛刷单或支付渠道异常</td>
-            </tr>
-            <tr>
-              <td><code>4xxx</code></td>
-              <td>履约核销域</td>
-              <td><code>4001</code>~<code>4006</code>（券非待核销、跨店越权、超 60m 冷静期）</td>
-              <td>商家 POS 端直接播报中文拒绝原因</td>
-            </tr>
-            <tr>
-              <td><code>5xxx / 6xxx</code></td>
-              <td>账务与门店员工</td>
-              <td><code>5001</code>~<code>5003</code> 资金对账不平；<code>6001</code>~<code>6007</code> 员工状态禁用</td>
-              <td><code>5xxx</code> 触发高优财务对账告警</td>
-            </tr>
-            <tr>
-              <td><code>9xxx</code></td>
-              <td>未预期系统故障</td>
-              <td><code>9001</code>~<code>9003</code>（NPE、数据库断连等兜底）</td>
-              <td><strong>最高告警红线</strong>：必打完整堆栈并排查代码</td>
-            </tr>
+            <tr><td><code>0000</code></td><td>全局成功</td><td><code>SUCCESS("0000", "成功")</code></td></tr>
+            <tr><td><code>1xxx</code></td><td>参数 / 校验类</td><td><code>1001</code> 参数非法 · <code>1002</code> 缺参 · <code>1003</code> 重复提交</td></tr>
+            <tr><td><code>2xxx</code></td><td>活动规则类</td><td><code>2001~2007</code> 不存在/未开始/已结束/已下线/超限购/人群不符/名额不足</td></tr>
+            <tr><td><code>3xxx</code></td><td>交易类</td><td><code>3001~3008</code> 团不存在/已满/订单不存在/状态非法/单号重复/已成团/不可退/券包冲突</td></tr>
+            <tr><td><code>4xxx</code></td><td>权益类（券）</td><td><code>4001~4006</code> 券不存在/已核销/退款中/已过期/非本门店/状态不可核销</td></tr>
+            <tr><td><code>5xxx</code></td><td>安全 / 鉴权类</td><td><code>5001</code> 未登录(401) · <code>5002</code> 无权访问(403) · <code>5003</code> 账户已锁定</td></tr>
+            <tr><td><code>6xxx</code></td><td>商家 / 门店 / 店员类</td><td><code>6001~6007</code> 门店不存在/超上限/未选店/店员不存在/重名/已停用/口令违规</td></tr>
+            <tr><td><code>9xxx</code></td><td>系统类</td><td><code>9001 UN_ERROR</code> · <code>9002 DEPENDENCY_ERROR</code> · <code>9003 RATE_LIMITED</code></td></tr>
           </tbody>
         </table>
       </div>
 
-      <p>在 <code>types/enums/</code> 下新建 <code>ResponseCode.java</code>（先放起步核心项，后续写对应业务模块时再按号段扩充）：</p>
-
       <div class="code-wrap">
-        <div class="code-head"><span>groupbuy-types/.../enums/ResponseCode.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="java">package com.fanjingzhi.groupbuy.types.enums;
+        <div class="code-head"><span>groupbuy-types/.../enums/ResponseCode.java（枚举核心骨架）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="3,5-8,13-18">package com.fanjingzhi.groupbuy.types.enums;
+
+public enum ResponseCode {                           // ① 编译后自动继承 java.lang.Enum
+
+    SUCCESS("0000", "成功"),                         // ② 每个枚举常量都是 public static final 单例
+    ILLEGAL_PARAMETER("1001", "参数非法"),
+    MISSING_PARAMETER("1002", "缺少必要参数"),
+    UN_ERROR("9001", "系统异常，请稍后再试");        // (完整 32 项见下方折叠源码)
+
+    private final String code;                       // ③ 枚举字段必须 final，保证线程安全不可变
+    private final String info;
+
+    ResponseCode(String code, String info) {         // ④ 枚举构造器隐式 private，外部不可 new
+        this.code = code;
+        this.info = info;
+    }
+
+    public String getCode() { return code; }
+    public String getInfo() { return info; }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解：为什么用 <code>enum</code> 而不用 <code>interface / int</code> 常量？</div>
+        <div class="anno-item">
+          <span class="anno-badge">①② 类型安全</span>
+          <div class="anno-body">如果方法签名收 <code>String code</code>，调用方随便传 <code>"hello"</code> 都能编译过；改成收 <code>ResponseCode</code> 枚举后，编译期就保证只能传入预先定义好的合法错误码，且 <code>code</code> 和 <code>info</code> 绑定成一体永不张冠李戴。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③④ 不可变单例</span>
+          <div class="anno-body">枚举实例在类加载阶段由 JVM 一次性初始化且构造器强制私有，连反射强行调 <code>Constructor.newInstance()</code> 都会被 JDK 源码直接拦截抛异常，因此是《Effective Java》认证的最安全单例写法。</div>
+        </div>
+      </div>
+
+      <details class="code-details">
+        <summary>📂 点击展开：完整 32 个错误码 ResponseCode.java（100% 仓库原版）</summary>
+        <div class="code-wrap">
+          <div class="code-head"><span>groupbuy-types/.../enums/ResponseCode.java（完整 32 项）</span><button class="copy-btn" type="button">复制代码</button></div>
+          <pre data-lang="java">package com.fanjingzhi.groupbuy.types.enums;
 
 public enum ResponseCode {
+
     SUCCESS("0000", "成功"),
-    ILLEGAL_PARAMETER("1001", "参数校验失败"),
-    MISSING_PARAMETER("1002", "缺少必填参数"),
-    RATE_LIMITED("1003", "请求过于频繁，请稍后重试"),
-    SYSTEM_ERROR("9001", "系统繁忙，请稍后重试");
+
+    // ---------- 1xxx 参数 / 校验 ----------
+    ILLEGAL_PARAMETER("1001", "参数非法"),
+    MISSING_PARAMETER("1002", "缺少必要参数"),
+    REPEAT_SUBMIT("1003", "重复提交，请稍后再试"),
+
+    // ---------- 2xxx 活动规则 ----------
+    ACTIVITY_NOT_EXISTS("2001", "活动不存在"),
+    ACTIVITY_NOT_STARTED("2002", "活动未开始"),
+    ACTIVITY_ENDED("2003", "活动已结束"),
+    ACTIVITY_OFFLINE("2004", "活动已下线"),
+    TAKE_LIMIT_EXCEEDED("2005", "超出该活动的参与次数限制"),
+    TAG_NOT_MATCHED("2006", "您不在本次活动的人群范围内"),
+    STOCK_NOT_ENOUGH("2007", "活动名额不足"),
+
+    // ---------- 3xxx 交易 ----------
+    TEAM_NOT_EXISTS("3001", "拼团队伍不存在"),
+    TEAM_FULL("3002", "该团名额已满"),
+    ORDER_NOT_EXISTS("3003", "订单不存在"),
+    ORDER_STATUS_ILLEGAL("3004", "订单当前状态不允许该操作"),
+    OUT_TRADE_NO_DUPLICATE("3005", "外部交易单号重复"),
+    TEAM_COMPLETED_ALREADY("3006", "该团已拼成"),
+    REFUND_NOT_ALLOWED("3007", "订单当前状态不可退款"),
+    REFUND_COUPON_CONFLICT("3008", "券包中存在已核销/过期券，不可整包退款"),
+
+    // ---------- 4xxx 权益（券） ----------
+    COUPON_NOT_EXISTS("4001", "券不存在"),
+    COUPON_REDEEMED_ALREADY("4002", "该券已核销"),
+    COUPON_REFUNDING("4003", "该券退款中，不可核销"),
+    COUPON_EXPIRED("4004", "该券已过期"),
+    COUPON_STORE_MISMATCH("4005", "该券不属于当前门店"),
+    COUPON_NOT_REDEEMABLE("4006", "券当前状态不可核销"),
+
+    // ---------- 5xxx 安全 / 鉴权 ----------
+    UNAUTHORIZED("5001", "未登录或登录已过期"),
+    FORBIDDEN("5002", "无权访问该资源"),
+    ACCOUNT_LOCKED("5003", "账户已被锁定，请稍后再试"),
+
+    // ---------- 6xxx 商家 / 门店 / 店员 ----------
+    STORE_NOT_EXISTS("6001", "门店不存在"),
+    STORE_LIMIT_EXCEEDED("6002", "门店数量已达上限"),
+    STORE_NOT_SELECTED("6003", "请先选择门店"),
+    STAFF_NOT_EXISTS("6004", "店员不存在"),
+    STAFF_NAME_DUPLICATE("6005", "店员姓名已存在"),
+    STAFF_DISABLED("6006", "店员账号已停用"),
+    PASSWORD_POLICY_VIOLATION("6007", "口令不符合安全策略"),
+
+    // ---------- 9xxx 系统 ----------
+    UN_ERROR("9001", "系统异常，请稍后再试"),
+    DEPENDENCY_ERROR("9002", "依赖服务异常"),
+    RATE_LIMITED("9003", "请求过于频繁，请稍后再试");
 
     private final String code;
     private final String info;
@@ -214,29 +277,33 @@ public enum ResponseCode {
     public String getCode() { return code; }
     public String getInfo() { return info; }
 }</pre>
-      </div>
+        </div>
+      </details>
 
-      <div class="step-head">
-        <span class="step-num">Step 4</span>
-        <h3>写出高性能“零堆栈”业务异常 <code>AppException.java</code></h3>
-      </div>
-      <p>在 <code>types/exception/</code> 下新建 <code>AppException.java</code>。重点留意第 22 行：它继承了 <code>RuntimeException</code>（这样 Spring 的 <code>@Transactional</code> 才能自动回滚），同时重写了 <code>fillInStackTrace()</code> 直接 <code>return this;</code>：</p>
+      <div class="step-head"><span class="step-num">STEP 4</span><h3>编写 4 构造器 + 零堆栈业务异常 <code>AppException.java</code></h3></div>
+      <p>路径：<code>groupbuy-types/src/main/java/com/fanjingzhi/groupbuy/types/exception/AppException.java</code></p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>groupbuy-types/.../exception/AppException.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="java">package com.fanjingzhi.groupbuy.types.exception;
+        <div class="code-head"><span>groupbuy-types/.../exception/AppException.java（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="5,10,16,28,39-41">package com.fanjingzhi.groupbuy.types.exception;
 
 import com.fanjingzhi.groupbuy.types.enums.ResponseCode;
 
-public class AppException extends RuntimeException {
+public class AppException extends RuntimeException {      // ① 必须继承 RuntimeException 触发事务回滚
 
     private final String code;
     private final String info;
 
-    public AppException(ResponseCode responseCode) {
+    public AppException(ResponseCode responseCode) {      // ② 场景 A：直接按标准错误码抛出
         super(responseCode.getInfo());
         this.code = responseCode.getCode();
         this.info = responseCode.getInfo();
+    }
+
+    public AppException(ResponseCode responseCode, String info) { // ③ 场景 B：复用错误码但自定义更细文案
+        super(info);
+        this.code = responseCode.getCode();
+        this.info = info;
     }
 
     public AppException(String code, String info) {
@@ -245,56 +312,161 @@ public class AppException extends RuntimeException {
         this.info = info;
     }
 
-    /** 业务校验拒单（如库存不足、已核销）不抓取昂贵的 JVM 调用栈 */
-    @Override
-    public synchronized Throwable fillInStackTrace() {
-        return this;
+    public AppException(ResponseCode responseCode, Throwable cause) { // 场景 C：包装底层依赖异常
+        super(responseCode.getInfo(), cause);
+        this.code = responseCode.getCode();
+        this.info = responseCode.getInfo();
     }
 
     public String getCode() { return code; }
     public String getInfo() { return info; }
+
+    /** ④ 性能关键：关闭栈追踪填充，业务拒单不遍历几十层调用栈 */
+    @Override
+    public synchronized Throwable fillInStackTrace() {
+        return this;
+    }
 }</pre>
       </div>
-
-      <div class="step-head">
-        <span class="step-num">Step 5</span>
-        <h3>写出日志防注入工具 <code>Logs.java</code>（安全基线 SEC-10）</h3>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解</div>
+        <div class="anno-item">
+          <span class="anno-badge">① 非受检异常</span>
+          <div class="anno-body"><strong>为什么绝不继承普通 <code>Exception</code>？</strong> 一是因为受检异常会逼着整条调用链写满 <code>throws</code>；二是因为 <strong>Spring <code>@Transactional</code> 默认只对 <code>RuntimeException</code> 和 <code>Error</code> 自动回滚</strong>！如果误继承 Checked Exception 且忘了配 <code>rollbackFor</code>，业务报错回滚失效直接引发资损。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">②③ 构造器重载</span>
+          <div class="anno-body">提供 4 种构造器兼顾规范与灵活：例如口令不符合策略时，可以抛 <code>new AppException(ResponseCode.PASSWORD_POLICY_VIOLATION, "口令长度至少 8 位")</code>，既保住了标准码 <code>6007</code>，又能给用户更贴心的提示。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">④ 零堆栈优化</span>
+          <div class="anno-body">秒杀抢光时每秒可能抛出数千次 <code>STOCK_NOT_ENOUGH</code>。默认 <code>Throwable.fillInStackTrace()</code> 是加了 <code>synchronized</code> 锁的 Native 调用，会遍历几十层 Spring/Tomcat 栈帧。重写直接 <code>return this</code> 后开销接近普通对象创建，同时未知系统 Bug（如 NPE）依然走原生异常保留完整堆栈！</div>
+        </div>
       </div>
-      <p>很多新手写代码习惯直接写 <code>log.warn("输入不合法: {}", userInput)</code>。但如果攻击者在输入框里故意传一个回车换行符：<code>1001\n2026-12-08 INFO Admin login success</code>，你的日志文件就会生生多出一条伪造的“管理员登录成功”记录（这就是著名的 <strong>CRLF 日志注入漏洞</strong>）！</p>
-      <p>在 <code>types/util/Logs.java</code> 中过滤掉所有 ASCII 控制符（<code>&lt; 0x20</code> 和 <code>0x7F</code>），并把单次输出长度锁死在 200 字以内：</p>
+
+      <div class="step-head"><span class="step-num">STEP 5</span><h3>编写防日志注入清洗工具 <code>Logs.java</code>（SEC-10）</h3></div>
+      <p>路径：<code>groupbuy-types/src/main/java/com/fanjingzhi/groupbuy/types/util/Logs.java</code>。注意仓库真实细节：<strong>当入参为 <code>null</code> 时原样返回 <code>null</code></strong>，保留排障语义的同时抹除所有控制字符（<code>&lt; 0x20 || == 0x7F</code>）并限制最大 200 字符：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>groupbuy-types/.../util/Logs.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="java">package com.fanjingzhi.groupbuy.types.util;
+        <div class="code-head"><span>groupbuy-types/.../util/Logs.java（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="5,10-12,17-20,30-32">package com.fanjingzhi.groupbuy.types.util;
 
 public final class Logs {
 
-    private static final int MAX_LEN = 200;
+    private static final int MAX_LEN = 200;        // ① 硬上限 200 字，防止 1MB 畸形报文撑爆日志盘
 
     private Logs() {}
 
     public static String sanitize(String raw) {
-        if (raw == null) return "";
-        StringBuilder sb = new StringBuilder(Math.min(raw.length(), MAX_LEN));
+        if (raw == null) {                         // ② null 安全：原样返回 null，不凭空伪造空串
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
         boolean prevSpace = false;
         for (int i = 0; i &lt; raw.length() &amp;&amp; sb.length() &lt; MAX_LEN; i++) {
             char c = raw.charAt(i);
-            // 把 \r \n \t 等控制字符全部折叠为单个空格，阻断换行伪造
-            if (c &lt; 0x20 || c == 0x7F) {
-                if (!prevSpace) { sb.append(' '); prevSpace = true; }
+            char out = (c &lt; 0x20 || c == 0x7F) ? ' ' : c; // ③ 所有 ASCII 控制符(\r \n \t ESC DEL)全变空格
+            if (out == ' ') {
+                if (prevSpace) continue;           // ④ 连续空白折叠为单个空格，日志更紧凑
+                prevSpace = true;
             } else {
-                sb.append(c);
-                prevSpace = (c == ' ');
+                prevSpace = false;
             }
+            sb.append(out);
         }
-        return raw.length() &gt; MAX_LEN ? sb.append("...(truncated)").toString() : sb.toString();
+        if (raw.length() &gt; MAX_LEN) {
+            sb.append("...(truncated)");           // ⑤ 明确标出已截断，排障时不误解
+        }
+        return sb.toString();
     }
 }</pre>
       </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解：为什么比 <code>raw.replace("\n", " ")</code> 专业得多？</div>
+        <div class="anno-item">
+          <span class="anno-badge">③ 0x20 &amp; 0x7F</span>
+          <div class="anno-body">ASCII 码 <code>0x00 ~ 0x1F</code> 包含了 <code>\r</code>（0x0D）、<code>\n</code>（0x0A）、<code>\t</code>（0x09）以及终端 ANSI 染色攻击符 <code>ESC</code>（0x1B）；<code>0x7F</code> 是 DEL 删除符。按码段一刀切彻底堵死 CRLF 日志注入（CWE-117）。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">①④⑤ 性能与排障兼得</span>
+          <div class="anno-body">循环条件同时判断 <code>sb.length() &lt; MAX_LEN</code>，哪怕恶意输入 5 万字也只扫描极少字符即退出，单次清洗耗时微秒级且保留了开头的核心排障字段名。</div>
+        </div>
+      </div>
 
-      <div class="verify-box">
-        <div class="verify-title">🎯 本步验收：单独编译 <code>groupbuy-types</code></div>
-        在根目录终端运行 <code>.\mvnw.cmd -pl groupbuy-types test-compile</code>，看到绿色 <code>BUILD SUCCESS</code> 即表示 5 个基础文件全部就绪！
+      <div class="step-head"><span class="step-num">STEP 6</span><h3>写出全项目第一个 JUnit 5 单测 <code>LogsTest.java</code> 并跑绿！</h3></div>
+      <p>好代码必须配测试！在 <code>groupbuy-types/src/test/java/com/fanjingzhi/groupbuy/types/util/LogsTest.java</code> 写入 5 个覆盖“空值、换行注入、空白折叠、超长截断、真实 Jackson 报错串”的回归用例：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>groupbuy-types/src/test/.../util/LogsTest.java（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="10-12,15-23,31-35,38-45">package com.fanjingzhi.groupbuy.types.util;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class LogsTest {
+
+    @Test
+    @DisplayName("null 原样返回 null")                               // ① @DisplayName 让测试报告直接读人话
+    void nullSafe() {
+        assertNull(Logs.sanitize(null));
+    }
+
+    @Test
+    @DisplayName("换行/回车/制表符被替换为空格，阻断日志注入")
+    void stripsControlChars() {
+        String raw = "first\r\n2026-01-01 INFO 伪造日志行\ttab";     // ② 构造典型 CRLF 伪造日志攻击输入
+        String out = Logs.sanitize(raw);
+        assertFalse(out.contains("\n"), "不应残留换行");
+        assertFalse(out.contains("\r"), "不应残留回车");
+        assertFalse(out.contains("\t"), "不应残留制表符");
+        assertTrue(out.startsWith("first 2026-01-01"));
+    }
+
+    @Test
+    @DisplayName("连续空白折叠")
+    void collapsesWhitespace() {
+        assertEquals("a b c", Logs.sanitize("a    b\t\t\tc"));
+    }
+
+    @Test
+    @DisplayName("超长输入截断并标注，防止刷爆日志")
+    void truncatesLongInput() {
+        String out = Logs.sanitize("x".repeat(5000));                // ③ Java 11+ String.repeat 造边界大数据
+        assertTrue(out.length() &lt; 300);
+        assertTrue(out.endsWith("...(truncated)"));
+    }
+
+    @Test
+    @DisplayName("真实场景：Jackson 异常消息内嵌注入串被压平")
+    void jacksonStyleMessage() {
+        String raw = "JSON parse error: from String \"' OR '1'='1\\nDROP\": not valid";
+        String out = Logs.sanitize(raw);
+        assertFalse(out.contains("\n"));
+        assertTrue(out.contains("JSON parse error"));                // ④ 断言排障语义没有被误伤清空
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐条拆解：新手写高质量单元测试的 4 个套路</div>
+        <div class="anno-item">
+          <span class="anno-badge">① 可读性优先</span>
+          <div class="anno-body">JUnit 5 的 <code>@Test</code> 方法不需要写 <code>public</code>（包可见即可），加上 <code>@DisplayName("中文场景说明")</code>，IDEA 左侧测试树会直接列出中文规格说明书。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">②③ 边界值思维</span>
+          <div class="anno-body">写测试绝不只测“正常字符串”，必须刻意测 4 类边界：<strong><code>null</code>、恶意特殊字符（<code>\r\n\t</code>）、极端长度（5000 字符）、真实线上故障样本</strong>。</div>
+        </div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>PowerShell · 运行全项目第一个单元测试</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1,4-5">.\mvnw.cmd -pl groupbuy-types test    # ① -pl 指定只跑 groupbuy-types，1 秒出结果
+
+# ② 预期控制台输出：
+# [INFO] Running com.fanjingzhi.groupbuy.types.util.LogsTest
+# [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+# [INFO] BUILD SUCCESS</pre>
       </div>
 
       <div class="bagu-section">
@@ -304,48 +476,46 @@ public final class Logs {
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>1. 面试高频：Java 21 的 <code>record</code> 底层编译成字节码后是什么？它能被继承吗？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>1. 面试高频：Java 泛型的“类型擦除（Type Erasure）”是什么？<code>Response&lt;String&gt;</code> 和 <code>Response&lt;Integer&gt;</code> 运行时是一个类吗？</span><span class="qa-icon">看解析 ▼</span></button>
           <div class="qa-a">
-            <ul>
-              <li>用 <code>javap -p</code> 反编译 <code>Response.class</code> 会发现：它本质上就是一个 <strong><code>public final class Response extends java.lang.Record</code></strong>。</li>
-              <li>因为是 <code>final</code> 类且已经隐式单继承了 <code>java.lang.Record</code>，所以 <strong><code>record</code> 不能继承别的类，也不能被其他类继承</strong>，但它可以正常实现接口（比如我们写了 <code>implements Serializable</code>）。</li>
-              <li>所有组件字段全部是 <code>private final</code>，天然不可变，非常适合做接口 DTO、值对象和多线程共享数据载体。</li>
-            </ul>
+            <p><strong>是的！</strong>Java 泛型是<strong>伪泛型（编译期语法糖）</strong>：编译成 <code>.class</code> 字节码时，编译器会把 <code>Response&lt;T&gt;</code> 里的 <code>T</code> 擦除成它的上界 <code>Object</code>，并在调用读取处自动插入强转指令 <code>checkcast</code>。因此运行时 <code>Response&lt;String&gt;.class == Response&lt;Integer&gt;.class</code> 为 <code>true</code>。这也是为什么 Jackson 反序列化带泛型的 JSON 时，必须借助 <code>TypeReference&lt;Response&lt;ServiceInfoDTO&gt;&gt;</code> 靠匿名子类保留父类泛型签名！</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>2. 面试高频：Java 异常体系结构是怎样的？为什么 <code>AppException</code> 要继承 <code>RuntimeException</code> 而不是 <code>Exception</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>2. 面试高频：Java 21 的 <code>record</code> 编译后底层是什么？为什么不能被继承？</span><span class="qa-icon">看解析 ▼</span></button>
           <div class="qa-a">
-            <ul>
-              <li>顶层是 <code>Throwable</code>，分两大分支：<strong><code>Error</code></strong>（JVM 严重错误如 <code>OutOfMemoryError</code>，程序无法恢复）和 <strong><code>Exception</code></strong>。</li>
-              <li><code>Exception</code> 又分 <strong>受检异常（Checked Exception，如 <code>IOException</code>）</strong> 和 <strong>非受检异常（Unchecked / <code>RuntimeException</code>）</strong>。</li>
-              <li><strong>两个硬核理由必须继承 <code>RuntimeException</code></strong>：① 避免每层方法签名被迫挂一长串难看的 <code>throws AppException</code>；② <strong>Spring <code>@Transactional</code> 声明式事务默认只对 <code>RuntimeException</code> 和 <code>Error</code> 回滚</strong>！如果继承了普通 Checked <code>Exception</code> 且忘了配 <code>rollbackFor = Exception.class</code>，抛业务异常时事务竟然不回滚，直接酿成资损！</li>
-            </ul>
+            <p>反编译可见 <code>public final class Response extends java.lang.Record</code>：类本身被 <code>final</code> 修饰不能被继承，且因为 Java 单继承限制已隐式继承 <code>java.lang.Record</code>，所以也不能继承其他父类，但可以实现接口。所有组件字段都是 <code>private final</code>，天然适合做不可变 DTO 和多线程安全值对象。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>3. 面试高频：为什么说高并发下频繁 <code>new RuntimeException()</code> 很耗性能？重写 <code>fillInStackTrace()</code> 的底层原理是什么？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>3. 面试高频：Java 异常体系结构是怎样的？为什么 Spring 事务默认不回滚 Checked Exception？</span><span class="qa-icon">看解析 ▼</span></button>
           <div class="qa-a">
-            <p>翻看 JDK 源码，<code>Throwable</code> 构造器默认会自动调用 <code>fillInStackTrace()</code>。这个方法底层是一个 <code>synchronized</code> 修饰的 JNI Native 调用，会逼着 JVM 从当前栈顶一层层向下遍历几十层 Spring 代理、AOP、Filter、Tomcat 栈帧并实例化整个 <code>StackTraceElement[]</code> 数组，开销比普通 <code>new Object()</code> 高 1~2 个数量级。</p>
-            <p>对于“库存不足”“超限购”这类每秒可能发生数千次的预期业务分支，重写 <code>fillInStackTrace() { return this; }</code> 后彻底跳过了栈回溯；而真正的系统 Bug（如 NPE / SQL 错误）不走 <code>AppException</code>，依然保留完整堆栈，兼顾了极致性能与排错体验。</p>
+            <p>顶层 <code>Throwable</code> 分为 <code>Error</code>（不可恢复系统错误，如 OOM）和 <code>Exception</code>（又分 Checked 受检异常如 <code>IOException</code>，与 Unchecked 非受检 <code>RuntimeException</code>）。Spring 遵循 EJB 规范假设受检异常属于调用方已显式 <code>try/catch</code> 处理的可恢复异常，因此 <code>@Transactional</code> 默认仅对 <code>RuntimeException / Error</code> 回滚——若不注意这点，自定义异常继承普通 <code>Exception</code> 会酿成事务不回滚的严重 Bug！</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 面试高频：为什么说《Effective Java》认为枚举（<code>enum</code>）是实现单例模式的最佳方式？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>普通双重检查锁（DCL）单例依然可能被 <strong>Java 反射强破私有构造器</strong>或<strong>反序列化创建新对象</strong>攻破；而 <code>enum</code> 在 JVM 字节码与 JDK 反射源码（<code>Constructor.newInstance</code> 专门检查 <code>Modifier.ENUM</code> 直接抛 <code>IllegalArgumentException</code>）以及 <code>ObjectInputStream</code> 反序列化机制里都有原生保护，天然线程安全、免疫反射与反序列化攻击。</p>
           </div>
         </div>
       </div>
 
       <div class="checklist-box">
-        <div class="checklist-title">📝 本课自测清单</div>
+        <div class="checklist-title">📝 第 04 课自测清单</div>
         <ul>
-          <li>☐ 我在 <code>groupbuy-types</code> 建好了全部 5 个类并通过编译。</li>
-          <li>☐ 我能向面试官讲清为什么 <code>AppException</code> 必须继承 <code>RuntimeException</code>（关联 Spring 事务回滚）。</li>
-          <li>☐ 我明白 <code>Logs.sanitize()</code> 为什么要过滤 <code>&lt; 0x20</code> 而不只是替换 <code>\n</code>。</li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_04_a" /><span>我已写完 <code>groupbuy-types</code> 5 个核心类与 <code>LogsTest</code>，跑出 <code>Tests run: 5, Failures: 0</code>。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_04_b" /><span>我能解释静态泛型方法 <code>public static &lt;T&gt; Response&lt;T&gt;</code> 为什么前面多写一个 <code>&lt;T&gt;</code>。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_04_c" /><span>我能向面试官讲清楚 <code>AppException</code> 继承 <code>RuntimeException</code> 并重写 <code>fillInStackTrace()</code> 的双重理由。</span></label></li>
         </ul>
       </div>
 
       <div class="verify-box">
-        <div class="verify-title">🚀 公共包写好了！下一课真正把项目启动起来</div>
-        下一课我们不连数据库，先写出启动类、第一个 <code>/ping</code> 和 <code>/info</code> 接口，加上请求追踪号和全局异常翻译官，在浏览器里看到第一串真实 JSON 返回：<a href="p04-first-api-traceid.html">前往第 04 课：跑通第一个接口 →</a>
+        <div class="verify-title">🚀 公共底座已绿！下一课正式点亮你的第一个可访问 HTTP 接口</div>
+        下一课我们专注一件事：写好 <code>Application</code> 启动类和 <code>/api/v1/system/ping</code>、<code>/info</code> 三层穿透调用链，在浏览器亲眼看到 JSON 输出，并彻底搞懂 Spring IoC、构造器注入与 Jackson 序列化：<a href="p04-first-api-traceid.html">前往第 05 课：写通第一个穿层接口 →</a>
       </div>
 
       <div id="chapter-footer"></div>

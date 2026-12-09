@@ -14,7 +14,7 @@
     <section class="hero-banner">
       <div class="tag-row">
         <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">对齐简历全部技能 · 替代网课与零散面经</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">两大独立板块 · 技术百科 (22 篇) + 团购从 0 到 1 实战连载 (Stage 1 已更 3 篇)</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">两大独立板块 · 技术百科 (22 篇) + 团购从 0 到 1 实战连载 (Stage 1 已更 7 篇)</span>
       </div>
       <h1>Java 后端与 AI 应用开发 · 零基础到校招通关学习百科</h1>
       <p>
@@ -27,7 +27,7 @@
     </section>
 
     <div class="callout info" style="margin-bottom:20px;">
-      <div class="callout-title">🗺️ 五阶段体系化全栈路线（21 篇 · 全面覆盖数据库基础、计算机组成、Git 与全部高阶八股）</div>
+      <div class="callout-title">🗺️ 五阶段体系化全栈路线（22 篇 · 全面覆盖数据库基础、计算机组成、Git 与全部高阶八股）</div>
       <div style="font-size:13.5px;color:var(--text-muted);line-height:1.78;">
         <strong>阶段〇 计算机基石</strong>：计网（IP/NAT/TCP/HTTPS）→ 操作系统（进程调度/虚拟内存/epoll/Linux）→ <strong>计组（补码/伪共享/DMA）</strong> → 数据结构与 Hot 12 全代码模板<br>
         <strong>阶段一 Java 核心源码</strong>：基础/位运算/IO/代理/SPI → HashMap 1.7/1.8 拆链与并发集合 → 线程4写法/锁升级/AQS/虚拟线程与 JVM GC 调优<br>
@@ -46,11 +46,11 @@
     <div class="track-bar" id="track-bar">
       <button type="button" class="track-card devlog" data-track="devlog">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill purple">🚀 手把手项目实战教学专栏 · 持续更新</span>
-          <span style="font-size:12px;font-weight:700;color:var(--accent);">Stage 1 (7 课已更)</span>
+          <span class="pill purple">🚀 从 0 到 1 精细教学专栏 · 8 Stage / 43 课</span>
+          <span style="font-size:12px;font-weight:700;color:var(--accent);">Stage 1 完结(7 课) · Stage 2 连载</span>
         </div>
         <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">《餐饮团购平台从 0 到 1 手把手教学》</div>
-        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">新手友好、步骤清晰：从零认识 7 模块分工、IDEA 建工程、写公共基座、跑通第一个接口、ArchUnit 守卫、Docker 启动中间件到自动建出 18 张表。</div>
+        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">离线 Highlight.js 语法高亮 + 标号逐行注解 + 每课高频面试八股：从零环境、7 模块骨架、公共基座、穿层接口、TraceId/Logback/全局异常与 ArchUnit 一路敲到全栈上线。</div>
       </button>
 
       <button type="button" class="track-card wiki" data-track="wiki">
@@ -65,7 +65,7 @@
       <button type="button" class="track-card" data-track="all">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
           <span class="pill green">🌐 混合总览与全站搜索</span>
-          <span style="font-size:12px;font-weight:700;color:var(--success);">共 29 篇</span>
+          <span style="font-size:12px;font-weight:700;color:var(--success);">共 31 篇</span>
         </div>
         <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">全站检索 &amp; 学习打卡进度大盘</div>
         <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">跨两板块同时按关键字检索全部文章、图表、SQL 与手撕代码模板。</div>
@@ -130,6 +130,7 @@
 
       function renderCards(filter) {
         const q = (filter || '').trim().toLowerCase();
+        const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         const chapters = window.COURSE_CHAPTERS || [];
         let doneCount = 0;
         chapters.forEach(c => {
@@ -147,19 +148,20 @@
         });
 
         if (!matched.length) {
-          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">当前板块/阶段下没有找到包含「${filter}」的专题，试试切回“全站 25 篇”或换个关键词。</div>`;
+          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">当前板块/阶段下没有找到包含「${esc(filter)}」的专题，试试切回“全站 ${chapters.length} 篇”或换个关键词。</div>`;
           return;
         }
 
         grid.innerHTML = matched.map(c => {
           const isDone = localStorage.getItem('study_done_' + c.id) === '1';
+          const numLabel = (c.num.startsWith('第') || c.num.startsWith('连载')) ? c.num : ('第 ' + c.num + ' 章');
           return `
             <article class="chapter-card">
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                   <span class="pill ${c.badgeClass}">${c.badge}</span>
                   <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};">
-                    ${isDone ? '✅ 已学完' : (c.num.startsWith('连载') ? c.num : '第 ' + c.num + ' 章')}
+                    ${isDone ? '✅ 已学完' : numLabel}
                   </span>
                 </div>
                 <h3><a href="chapters/${c.file}" style="text-decoration:none;color:inherit;">${c.title}</a></h3>

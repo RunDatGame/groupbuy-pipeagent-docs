@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 01 课 · 项目导览：为什么要拆 7 个模块？从“餐馆分工”到 DDD 依赖倒置八股 | 实战教学博客</title>
+  <title>第 01 课 · 业务全貌与架构选型：为什么拆 7 个模块？ | 从 0 到 1 实战教学博客</title>
   <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
   <script defer src="../assets/app.js"></script>
 </head>
 <body data-chapter="p00-roadmap">
@@ -17,159 +18,226 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">第 01 课 · 架构导览与入门</span>
-          <span class="pill">Stage 1 · 从零搭起团购平台</span>
+          <span class="pill purple">Stage 1 · 第 01 课</span>
+          <span class="pill">业务建模与架构总纲</span>
         </div>
-        <h1>第 01 课 · 项目导览：为什么要拆 7 个模块？从“餐馆分工”听懂真实工程分层</h1>
+        <h1>第 01 课 · 业务全貌与架构选型：为什么拆 7 个模块？从“大泥球”看懂真实工程分层</h1>
         <p class="lead">
-          你是不是也有过这种经历：刚学完 Spring Boot，兴冲冲建了个单模块项目，里面只分 <code>controller / service / mapper</code> 三个文件夹。前两天写登录和查列表顺风顺水，可一旦业务加上优惠试算、拼团下单、核销、退款和对账，一个 <code>OrderService</code> 很快膨胀到两千行，改一行代码怕崩三个接口？这一课我们先不急着写代码，花 8 分钟用生活化比喻把项目业务和 7 模块分工彻底理顺，顺便拿下 DDD 与依赖倒置高频面试八股。
+          很多同学学完 Spring Boot 之后，照着网课建一个单模块工程，里面分 <code>controller / service / mapper</code> 三个包就开始写业务。前两天写登录、查列表确实很快，可一旦加上拼团、发券、到店核销、部分退款和门店对账，一个 <code>OrderService</code> 动辄膨胀到两千行，改一行代码怕崩三个接口。这一课我们先看清要亲手打造的完整业务，用一段“坏代码 vs 好代码”的真对照讲透 7 模块架构为什么抗腐蚀，并展示整套 8 Stage · 43 课全周期开发路线图。
         </p>
         <div class="meta-bar">
-          <span>⏱️ 阅读约 8 分钟</span>
-          <span>📊 难度：零基础友好</span>
-          <span>🏷️ 本课八股：三层 vs DDD · 依赖倒置 DIP · 贫血 vs 充血模型</span>
+          <span>⏱️ 阅读约 12 分钟</span>
+          <span>📊 难度：零基础入门</span>
+          <span>🏷️ 本课八股：三层 vs COLA/DDD · 贫血 vs 充血模型 · DIP vs IoC/DI · DTO/Domain/PO</span>
         </div>
       </div>
 
       <div class="lesson-goal">
         <div class="lesson-goal-title">🎯 学完本课，你将收获什么？</div>
         <ul>
-          <li>看清我们要做的 <code>group-buy-platform</code> 餐饮团购系统全链路业务（拼团买券 → 到店核销 → 部分退 → 门店对账）。</li>
-          <li>用“开餐馆分工”彻底记住 7 个 Maven 模块各自管什么，以后新建类再也不迷路。</li>
-          <li>掌握面试官最爱追问的 3 道架构八股题：为什么不用传统三层、依赖倒置到底怎么落地、贫血与充血模型的区别。</li>
+          <li>看透 <code>group-buy-platform</code> 完整业务链路（营销试算 → 拼团支付 → 电子券履约 → 退款与不可变清结算对账）。</li>
+          <li>通过“传统三层坏代码 vs 依赖倒置好代码”直观对比，彻底明白为什么要拆成 7 个 Maven 模块。</li>
+          <li>分清工程中最容易搞混的三类对象（<code>DTO</code> / <code>Domain Entity</code> / <code>PO</code>）以及读写分离 <code>QryExe / CmdExe</code>。</li>
+          <li>拿到本专栏 <strong>8 个 Stage · 共 43 课</strong>的完整从零开发路线图，并拿下 4 道架构核心八股题。</li>
         </ul>
       </div>
 
-      <h2>一、先看全貌：我们要亲手做出一套怎样的系统？</h2>
-      <p>想象一个你周末去吃火锅的真实场景：商家在平台上发了一个“2 人拼团 129 元买 3 张 60 元代金券”的活动。你和朋友拼团付款后，账号里收到了 3 张独立的电子券。周末到店吃饭，服务员扫码核销了第 1 张；剩下 2 张你觉得吃不完了，直接在手机上点“退掉剩下 2 张”，平台按分摊规则把钱退回；到了次日凌晨，系统自动把昨天这家门店真正核销掉的钱汇总成日结账单，并和银行/支付渠道核对，确保一分钱不多不少。</p>
-      <p>我们要从零开发的 <strong><code>group-buy-platform</code></strong> 就是这套真实本地生活交易与履约系统的后端核心，它完整覆盖四个面试含金量极高的真实环节：</p>
+      <h2>一、先看全貌：我们要从头做出一套怎样的商业系统？</h2>
+      <p>想象你周末去吃火锅的真实消费链路：一家连锁火锅店发了一个“原价 199 元、2 人拼团 129 元”的 3 张代金券套餐。你和朋友拼团付款成功后，账号收到 3 张带独立核销码的电子券。周末到店，店员扫码核销了第 1 张；剩下 2 张你吃不完了，在手机上点“部分退款”，系统自动按整数分摊规则把钱原路退回；如果店长不小心扫错了码，60 分钟冷静期内允许撤回（反核销）；到了次日凌晨，系统自动汇总门店昨日核销净额出日结账单，并与银行/支付渠道核对长短款。</p>
+      <p>我们要从空文件夹一路敲到全栈上线的 <strong><code>group-buy-platform</code></strong>，覆盖 4 个真正能写进简历、扛得住大厂二三面深挖的业务闭环：</p>
       <ol>
-        <li><strong>营销试算与高并发限购</strong>：判断用户是不是目标人群（CrowdTag）、折扣后多少钱（Aviator 规则引擎）、是否超库存或超每人限购次数。</li>
-        <li><strong>拼团锁单与可靠异步发券</strong>：多人拼团凑满成团、处理支付回调并发冲突，通过本地消息表（Outbox）+ RabbitMQ 确保成团后绝不漏发电子券。</li>
-        <li><strong>多门店核销、反核销与部分退款</strong>：限制只能在指定白名单门店核销、支持店长 60 分钟冷静期内误扫撤回（反核销），以及多张券按张部分退款。</li>
-        <li><strong>不可变财务账本与双边对账</strong>：核销记账、反核销走红字冲正（绝不删除篡改老账本），每天自动出日结单并与外部渠道账单核对长短款。</li>
+        <li><strong>营销试算与高并发防刷</strong>：多规则责任链校验活动时间/人群位图/限购次数，策略模式 + Aviator 表达式动态算价，Redis 缓存三防。</li>
+        <li><strong>拼团锁单、支付与可靠异步发券</strong>：Redis Lua 原子预占库存、限购防重守卫表防并发穿透、CAS 唯一成团、本地消息表 Outbox + RabbitMQ 死信队列与受控重放。</li>
+        <li><strong>多门店履约、三角色鉴权与逆向闭环</strong>：JWT 无状态登录、三角色 × 三域权限矩阵、停用店员即时失效、到店 CAS 核销、超时关单与迟到支付自动退款。</li>
+        <li><strong>商业终局演进与线上压测治理</strong>：券包部分退款末行尾差、60 分钟冷静期防误撤反核销 + 红字冲正不可变账本、游标日结双对账、3000 并发压测排雷与四场故障演练。</li>
       </ol>
 
-      <h2>二、核心基础：为什么拆成 7 个模块？用“开餐馆”一图看懂</h2>
-      <p>如果把上面所有功能全塞进传统的 <code>controller → service → mapper</code> 三层结构里，会发生两件很糟糕的事：第一，<strong>业务代码和技术代码死死缠在一起</strong>——<code>OrderService</code> 里既有算钱规则，又有 MyBatis SQL 注解、Redis 分布式锁、RabbitMQ 发送逻辑，想把算钱规则单独拿出来写个单元测试都跑不起来；第二，<strong>边界失控</strong>——写核销的人顺手注入了订单表的 Mapper 直接改状态，绕过了状态机校验，线上账目立刻对不上。</p>
-      <p>因此，本项目采用大厂非常流行的 <strong>7 模块 COLA 分层架构</strong>。别被专业术语吓到，把它当成一家运转有序的连锁餐馆，每个部门只干自己该干的活：</p>
+      <h2>二、直击痛点：为什么拒绝“单模块三层”，坚持 7 模块 COLA 分层？</h2>
+      <p>光喊“解耦”太抽象，我们直接看两段截然不同的代码。先看新手最容易写出来的<strong>传统三层“大泥球”反例</strong>：</p>
 
+      <div class="code-wrap">
+        <div class="code-head"><span>❌ 反例：传统单模块三层架构里的 OrderService（业务与技术死死缠绕）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="4-7,11,13-14">@Service
+public class OrderService {
+    // ① 业务类直接强耦合 MyBatis、Redisson、RabbitMQ、Jackson 四个重型框架
+    @Autowired private TradeOrderMapper orderMapper;
+    @Autowired private RedissonClient redisson;
+    @Autowired private RabbitTemplate rabbitTemplate;
+    @Autowired private ObjectMapper objectMapper;
+
+    public void createOrder(HttpServletRequest req, TradeOrderPO po) { // ② 直接把 HTTP 对象和数据库表对象透进核心业务
+        RLock lock = redisson.getLock("lock:" + po.getActivityId());
+        lock.lock(); // ③ 想把“订单状态与金额计算”单独写个单元测试？必须把 Redis + MySQL + Spring 全启动起来！
+        try {
+            orderMapper.insert(po);
+            rabbitTemplate.convertAndSend("exchange", "key", objectMapper.writeValueAsString(po));
+        } finally { lock.unlock(); }
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解：为什么这种写法做到第 3 周就会失控？</div>
+        <div class="anno-item">
+          <span class="anno-badge">① 框架污染</span>
+          <div class="anno-body"><strong>换中间件等于重写业务</strong>：核心交易逻辑和 MyBatis、Redisson、RabbitMQ、Jackson 焊死在一起。以后想把锁从 Redisson 换成 Lua 脚本，或者给消息加本地发件箱表，必须直接动最核心的下单方法。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">② 越权与对象混用</span>
+          <div class="anno-body"><strong>数据库表结构直接暴露给前端</strong>：如果直接把数据库表对应的 <code>PO</code> 当接口参数接收或返回，数据库多加一个内部风控字段就会不小心泄露给前端，且任何接口都能绕过领域状态机直接 <code>orderMapper.updateById()</code> 乱改状态。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③ 无法做纯内存单测</span>
+          <div class="anno-body"><strong>测试慢到没人愿意写</strong>：哪怕只想测一行“满 100 减 20”的算账代码，因为类里塞满了 Redis 和 Mapper，跑个测试都要启动整个 Spring 容器和数据库连接。</div>
+        </div>
+      </div>
+
+      <p>再看本项目采用的 <strong>7 模块 COLA 分层 + 依赖倒置</strong>解法——核心业务层（<code>domain</code>）只定义“我要做什么”的纯 Java 接口，数据库和 Redis 实现全部反转放进外层（<code>infrastructure</code>）：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>✅ 正例：依赖倒置（接口归属 domain，MySQL/Redis 实现关在 infrastructure）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="2-4,9,13">// [groupbuy-domain 模块] ① 领域层只认纯 Java 领域对象，绝不出现 Mapper / Redis / Jackson！
+public interface ITradeRepository {
+    void saveOrderAndOutbox(TradeOrder order, OutboxEvent event);
+}
+
+// [groupbuy-infrastructure 模块] ② 基础设施层反向依赖并实现领域接口
+@Repository
+public class TradeRepositoryImpl implements ITradeRepository {
+    private final TradeOrderMapper orderMapper; // ③ MyBatis 只被关在这一层
+
+    @Override
+    public void saveOrderAndOutbox(TradeOrder order, OutboxEvent event) {
+        orderMapper.insert(TradeOrderConverter.toPO(order)); // ④ 适配层负责 Domain → PO 转换
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行拆解：这短短 14 行就是整套 7 模块架构的灵魂</div>
+        <div class="anno-item">
+          <span class="anno-badge">① 接口主权归内层</span>
+          <div class="anno-body"><strong>什么叫依赖倒置（DIP）？</strong> 传统三层是高层业务依赖底层 MyBatis；现在反转过来，让核心层 <code>domain</code> 自己定接口，外层 <code>infrastructure</code> 来 <code>implements</code> 迎合核心层！</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">② 物理墙 + 字节码墙</span>
+          <div class="anno-body">后面第 03 课和第 07 课，我们会同时用 <strong>Maven 依赖剪裁（编译期物理隔绝）+ ArchUnit 单测（测试期字节码扫查）</strong>，让任何人在 <code>domain</code> 里多写一句 <code>import com.baomidou</code> 都会当场红灯编译失败。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③④ 对象转换边界</span>
+          <div class="anno-body">外部进来的叫 <code>DTO</code>（契约），核心算账用的叫 <code>Domain Entity</code>（领域模型），落进 MySQL 表的叫 <code>PO</code>（持久化对象）。各司其职，改数据库列名绝不会震碎前端接口。</div>
+        </div>
+      </div>
+
+      <h2>三、用“连锁餐馆分工”一图记住 7 个 Maven 模块</h2>
       <div class="figure-box">
-        <svg viewBox="0 0 880 315" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="7模块生活化分工示意图">
-          <rect x="0" y="0" width="880" height="315" rx="10" fill="#f8fafc" />
-          <text x="440" y="28" text-anchor="middle" font-size="14" font-weight="bold" fill="#0f172a">用“开餐馆分工”一眼看懂 7 个 Maven 模块的职责与边界</text>
+        <svg viewBox="0 0 880 320" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="7模块生活化分工与单向依赖收敛图">
+          <rect x="0" y="0" width="880" height="320" rx="10" fill="#f8fafc" />
+          <text x="440" y="28" text-anchor="middle" font-size="14" font-weight="bold" fill="#0f172a">group-buy-platform 7 模块职责与依赖方向全景图</text>
 
-          <rect x="255" y="48" width="370" height="46" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.6" />
-          <text x="440" y="68" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#92400e">⑦ group-buy-app（餐馆总门面 / 唯一启动模块）</text>
-          <text x="440" y="85" text-anchor="middle" font-size="10.5" fill="#78350f">放 Application 启动类、配置文件、建表脚本与架构测试</text>
+          <rect x="245" y="48" width="390" height="46" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.6" />
+          <text x="440" y="68" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#92400e">⑦ group-buy-app（总店门面 / 唯一可启动模块）</text>
+          <text x="440" y="85" text-anchor="middle" font-size="10.5" fill="#78350f">Application 启动类 · Filter · 全局异常 · YML · Flyway · ArchUnit</text>
 
-          <rect x="45" y="122" width="350" height="54" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6" />
-          <text x="220" y="144" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#0369a1">⑥ groupbuy-trigger（前台服务员）</text>
-          <text x="220" y="164" text-anchor="middle" font-size="10.5" fill="#0c4a6e">接待外部请求：HTTP Controller、MQ 消费者、定时任务入口</text>
+          <rect x="40" y="122" width="355" height="54" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6" />
+          <text x="217" y="144" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#0369a1">⑥ groupbuy-trigger（前台服务员 / 外部入口）</text>
+          <text x="217" y="164" text-anchor="middle" font-size="10.5" fill="#0c4a6e">HTTP Controller · MQ Consumer · XXL-JOB 入口（只接参转交）</text>
 
-          <rect x="485" y="122" width="350" height="54" rx="8" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.6" />
-          <text x="660" y="144" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#3730a3">⑤ groupbuy-infrastructure（采购与冷库）</text>
-          <text x="660" y="164" text-anchor="middle" font-size="10.5" fill="#312e81">专干技术脏活：MyBatis-Plus 读写库、Redisson 锁、MQ 发送</text>
+          <rect x="485" y="122" width="355" height="54" rx="8" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.6" />
+          <text x="662" y="144" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#3730a3">⑤ groupbuy-infrastructure（采购与冷库）</text>
+          <text x="662" y="164" text-anchor="middle" font-size="10.5" fill="#312e81">MyBatis-Plus · Redisson · RabbitMQ 发送 · 实现 domain 接口</text>
 
-          <rect x="45" y="200" width="350" height="50" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" />
-          <text x="220" y="221" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#5b21b6">④ groupbuy-application（大堂经理）</text>
-          <text x="220" y="239" text-anchor="middle" font-size="10.5" fill="#4c1d95">编排操作步骤：校验 → 调主厨算账 → 控制事务提交与回滚</text>
+          <rect x="40" y="200" width="355" height="52" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" />
+          <text x="217" y="221" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#5b21b6">④ groupbuy-application（大堂经理 / 流程编排）</text>
+          <text x="217" y="240" text-anchor="middle" font-size="10.5" fill="#4c1d95">读写分离：查用 XxxQryExe（无事务）、写用 XxxCmdExe（控事务）</text>
 
-          <rect x="485" y="200" width="350" height="50" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8" />
-          <text x="660" y="221" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#15803d">③ groupbuy-domain（核心主厨）</text>
-          <text x="660" y="239" text-anchor="middle" font-size="10.5" fill="#14532d">只管核心业务规则与状态机，绝不碰 MySQL/Web/Redis 包</text>
+          <rect x="485" y="200" width="355" height="52" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8" />
+          <text x="662" y="221" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#15803d">③ groupbuy-domain（核心主厨 / 业务心脏）</text>
+          <text x="662" y="240" text-anchor="middle" font-size="10.5" fill="#14532d">领域实体 · 状态机 · 折扣规则 · 仓储接口（零 DB/Web/Redis）</text>
 
-          <rect x="130" y="268" width="285" height="34" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1.3" />
-          <text x="272" y="289" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#334155">② groupbuy-api（点菜单契约 / DTO）</text>
+          <rect x="125" y="270" width="290" height="34" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1.3" />
+          <text x="270" y="291" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#334155">② groupbuy-api（点菜单契约 / Req &amp; Resp DTO）</text>
 
-          <rect x="465" y="268" width="285" height="34" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1.3" />
-          <text x="607" y="289" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#334155">① groupbuy-types（公共餐具与工具）</text>
+          <rect x="465" y="270" width="290" height="34" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1.3" />
+          <text x="610" y="291" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#334155">① groupbuy-types（公共基座 · 零运行时依赖）</text>
         </svg>
-        <div class="figure-cap">图 1-1：7 模块单向收敛结构（外层调用内层、实现内层定义的接口，最核心的 <code>domain</code> 永远保持纯净）</div>
+        <div class="figure-cap">图 1-1：7 模块单向依赖收敛图（<code>infrastructure</code> 与 <code>trigger</code> 互相隔离，严禁反向引用）</div>
       </div>
 
       <div class="term-box">
-        <strong>💡 小林式大白话理解：什么叫“依赖倒置（DIP）”？</strong><br>
-        在传统三层架构里，业务层（高层）直接 <code>import</code> 了 MyBatis 的 Mapper（底层），这就叫“主厨亲自下菜市场挑菜”，一旦菜市场关门换成冷链配送，主厨的菜谱全得重写。<br>
-        而在 7 模块架构里，<strong>我们把依赖方向反过来了</strong>：主厨（<code>domain</code>）只负责写一张 Java 接口（比如 <code>IOrderRepository</code>），规定好“我要存订单、要查订单”；具体是用 MySQL 存还是用内存 Map 存，由采购部（<code>infrastructure</code>）去 <code>implements</code> 实现这个接口。高层不依赖底层实现，双方共同依赖抽象接口——这就是设计模式里最著名的<strong>依赖倒置原则</strong>。
+        <strong>💡 必备概念小词典：CQS（命令查询职责分离）与三种数据对象</strong><br>
+        • <strong><code>XxxQryExe</code> vs <code>XxxCmdExe</code></strong>：在 <code>application</code> 层，我们把“只读查询”和“改库写操作”拆成不同的类。查询类叫 <code>QryExe</code>，坚决不加 <code>@Transactional</code> 避免浪费数据库连接；写操作叫 <code>CmdExe</code>，集中管控事务提交、锁顺序和指标打点。<br>
+        • <strong><code>DTO</code> / <code>Domain</code> / <code>PO</code></strong>：<code>DTO</code>（Data Transfer Object）只管前后端 JSON 协议；<code>Domain</code>（领域模型）承载业务规则；<code>PO</code>（Persistent Object）只和 MySQL 表字段一一对应。
       </div>
 
-      <h2>三、以后新建 Java 类放哪儿？一张速查表解决迷路问题</h2>
+      <h2>四、全专栏 8 个 Stage · 共 43 课完整开发路线图</h2>
+      <p>为了彻底告别“一页塞 600 行代码”的走马观花，本专栏严格按照项目真实开发里程碑（<code>M1 → M8 → P2 → v3.1 → 全栈联调</code>），把全部 271 个 Java 源码文件、60 个测试文件与 8 份数据库迁移脚本拆解为 <strong>8 个 Stage、共 43 节单目标实操课</strong>：</p>
+
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>模块名</th>
-              <th>核心职责</th>
-              <th>典型文件举例（后续课程都会亲手写）</th>
+              <th>阶段</th>
+              <th>课号范围</th>
+              <th>核心开发目标与真实产出</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><code>groupbuy-types</code></td>
-              <td>最底层公共基座（零框架污染）</td>
-              <td><code>Response</code>、<code>ResponseCode</code>、<code>AppException</code>、<code>Constants</code>、<code>Logs</code></td>
+              <td><strong>Stage 1（当前）</strong></td>
+              <td>第 01 ~ 07 课</td>
+              <td>零依赖工程骨架（<code>M1</code>）：架构选型、JDK21/Maven 环境、7 模块父子 POM、<code>types</code> 基座与 <code>LogsTest</code>、第一个接口、TraceId/Logback/全局异常与 <code>MockMvc</code>、<code>ArchUnit</code> 防线。</td>
             </tr>
             <tr>
-              <td><code>groupbuy-api</code></td>
-              <td>接口入参与出参契约</td>
-              <td><code>ServiceInfoDTO</code>、各类请求 <code>ReqDTO</code> 与校验注解 <code>@NotNull</code></td>
+              <td><strong>Stage 2</strong></td>
+              <td>第 08 ~ 12 课</td>
+              <td>基础设施落盘（<code>M1.5 + V1</code>）：Docker 7 服务编排、三态配置与安全基线、MySQL 建表规范与 V1 18 张表、Flyway 版本迁移、接入 MyBatis-Plus/Nacos3/Knife4j。</td>
             </tr>
             <tr>
-              <td><code>groupbuy-domain</code></td>
-              <td>核心业务实体、规则与仓储接口</td>
-              <td><code>ISystemService</code>、<code>SystemService</code>、后续的折扣计算与状态机</td>
+              <td><strong>Stage 3</strong></td>
+              <td>第 13 ~ 17 课</td>
+              <td>营销活动与试算引擎（<code>M2 + M8</code>）：活动聚合、责任链 4 规则、策略+模板 5 种优惠与 Aviator 零发版扩展、Redis 缓存三防与人群位图分片。</td>
             </tr>
             <tr>
-              <td><code>groupbuy-application</code></td>
-              <td>用例编排（读写分离 CQS）</td>
-              <td>查数据用 <code>XxxQryExe</code>（不加事务），写数据用 <code>XxxCmdExe</code>（控事务）</td>
+              <td><strong>Stage 4</strong></td>
+              <td>第 18 ~ 23 课</td>
+              <td>拼团交易正向链路（<code>M3 + V2~V7</code>）：Lua 原子库存与库存流水、TOCTOU 限购守卫、支付截止解耦与验签幂等、CAS 唯一成团、Outbox + RabbitMQ 死信拓扑与受控重放。</td>
             </tr>
             <tr>
-              <td><code>groupbuy-infrastructure</code></td>
-              <td>数据库、Redis、MQ 落地实现</td>
-              <td>MyBatis-Plus <code>Mapper / PO</code>、Redisson 分布式锁、Outbox 落库</td>
+              <td><strong>Stage 5</strong></td>
+              <td>第 24 ~ 29 课</td>
+              <td>履约、JWT 与多门店安全（<code>M4 + M7 + V8</code>）：MQ 消费收件箱发券、电子券 CAS 核销、JWT + SEC-4 身份收敛、三角色 × 三域权限矩阵、门店隔离与店员停用即时失效。</td>
             </tr>
             <tr>
-              <td><code>groupbuy-trigger</code></td>
-              <td>外部流量触点入口</td>
-              <td><code>SystemController</code>（HTTP）、RabbitMQ 消费者、XXL-JOB 处理器</td>
+              <td><strong>Stage 6</strong></td>
+              <td>第 30 ~ 33 课</td>
+              <td>交易逆向与定时补偿（<code>M5</code>）：XXL-JOB 接入、超时关单防重还库存、拼团失败与迟到支付自动退款、退款事件事实核对与券过期回收。</td>
             </tr>
             <tr>
-              <td><code>group-buy-app</code></td>
-              <td>总装启动壳与全站护栏</td>
-              <td><code>Application</code>、<code>TraceIdFilter</code>、<code>GlobalExceptionHandler</code>、<code>application*.yml</code>、<code>V1 SQL</code>、<code>ArchitectureTest</code></td>
+              <td><strong>Stage 7</strong></td>
+              <td>第 34 ~ 38 课</td>
+              <td>商业终局演进（<code>v3.1 / V9</code>）：整数分末行尾差、核销同步记账不可变账本、60m 冷静期反核销与红字冲正、部分退款租约恢复、游标日结与渠道双对账。</td>
+            </tr>
+            <tr>
+              <td><strong>Stage 8</strong></td>
+              <td>第 39 ~ 43 课</td>
+              <td>压测、排障与全栈交付（<code>M6/M7/Vue3</code>）：Prometheus/Grafana 看板、3000 并发压测与慢 SQL 调优、四场线上故障演练、Testcontainers 并发回归、Vue 3 全栈联调与面试复盘。</td>
             </tr>
           </tbody>
         </table>
       </div>
-
-      <h2>四、Stage 1（第 01 ~ 07 课）学习地图</h2>
-      <p>本阶段把从零建仓到连库建表拆成 7 节目标清晰的实操课，每课都带完整步骤、验证命令与对应八股：</p>
-      <ul>
-        <li><strong>第 01 课（当前）</strong>：项目业务全貌、7 模块分工与 DDD/依赖倒置八股。</li>
-        <li><strong>第 02 课</strong>：<a href="p01-m1-scaffold-archunit.html">动手建项目</a> — JDK 21、父子 Maven 工程、BOM 版本管理、排 Nacos 3 冲突与 Maven 八股。</li>
-        <li><strong>第 03 课</strong>：<a href="p03-common-types.html">编写公共基础包</a> — 写 <code>groupbuy-types</code> 5 个类 + Java 21 <code>record</code>、异常体系与堆栈性能八股。</li>
-        <li><strong>第 04 课</strong>：<a href="p04-first-api-traceid.html">跑通第一个接口</a> — 启动 <code>/ping</code> 与 <code>/info</code>、TraceId 与全局异常 + Filter/Interceptor、ThreadLocal 与虚拟线程八股。</li>
-        <li><strong>第 05 课</strong>：<a href="p05-archunit-guard.html">装上防乱写警报</a> — 写 7 条 ArchUnit 测试 + 字节码扫描原理与为什么禁 H2 八股。</li>
-        <li><strong>第 06 课</strong>：<a href="p06-docker-middleware.html">启动本地 7 大中间件</a> — Docker Compose 一键启动 + Docker 隔离原理、网络与 Redis AOF 八股。</li>
-        <li><strong>第 07 课</strong>：<a href="p02-infra-docker-flyway.html">连库调优与自动建 18 张表</a> — 三态配置、Flyway V1 18 表 + 配置优先级、HikariCP 与 TCP 全连接队列八股。</li>
-      </ul>
 
       <div class="bagu-section">
         <div class="bagu-head">
           <h2>📚 本课知识点梳理 &amp; 大厂高频八股</h2>
           <a class="wiki-pill" href="05-spring-security-ddd.html">深度阅读：技术百科 · Spring 与 DDD 精讲 →</a>
         </div>
-        <p style="margin-top:0;font-size:14px;color:var(--text-muted);">刚学完 7 模块分层，面试官简历一扫看到“DDD 分层架构”，大概率立刻抛出下面 3 个经典追问：</p>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>1. 面试高频：什么是贫血模型和充血模型？为什么复杂交易系统更推崇 DDD 分层？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>1. 面试高频：什么是贫血模型和充血模型？为什么复杂交易系统要用 DDD 分层？</span><span class="qa-icon">看解析 ▼</span></button>
           <div class="qa-a">
             <ul>
-              <li><strong>贫血模型（传统三层常见）</strong>：实体类（如 <code>Order</code>）只有字段和 getter/setter，完全没有业务方法；所有校验、状态流转、金额计算全堆在庞大的 <code>OrderService</code> 里，久而久之变成难以维护的“事务脚本大泥球”。</li>
-              <li><strong>充血模型（DDD 推崇）</strong>：把属于订单自己的核心行为（比如“能否取消”“状态推进校验”“实付金额分摊”）放回领域对象和领域服务内部，对象既管数据又管自己的不变式规则。</li>
-              <li><strong>落地加分答法</strong>：我们在 <code>group-buy-platform</code> 中并不搞形式主义重型 DDD，而是通过 <strong>7 模块物理拆分 + 依赖倒置 + ArchUnit 守卫</strong>，确保领域层不沾染 MyBatis、Redis、Spring Web，既方便纯内存秒级单元测试，又能清晰隔离业务演进和底层中间件升级。</li>
+              <li><strong>贫血模型</strong>：实体类只有字段和 getter/setter，所有业务校验和状态流转全堆在巨大的 <code>XxxService</code> 里，形成过程式的“事务脚本”，随着业务增长必然腐化。</li>
+              <li><strong>充血模型</strong>：把与领域强绑定的核心不变量（比如拼团满员判断、电子券状态流转、券包金额分摊）收敛在领域对象与领域服务中，数据与行为高度内聚。</li>
+              <li><strong>面试高分落点</strong>：我们不是为了炫技套 DDD 名词，而是用 <strong>7 模块物理拆分 + 依赖倒置 + ArchUnit 自动守卫</strong>，让核心业务与数据库/Redis/Web 彻底解耦，既能秒级纯内存单测，又能防止新人越界直接改表。</li>
             </ul>
           </div>
         </div>
@@ -178,37 +246,44 @@
           <button type="button" class="qa-q"><span>2. 面试高频：依赖倒置原则（DIP）、控制反转（IoC）和依赖注入（DI）三者有什么区别？</span><span class="qa-icon">看解析 ▼</span></button>
           <div class="qa-a">
             <ul>
-              <li><strong>DIP（依赖倒置原则）</strong>是<strong>设计思想</strong>：高层模块不应依赖低层具体实现，两者都应该依赖抽象接口（例如 <code>domain</code> 定义 <code>IOrderRepository</code>，<code>infrastructure</code> 去实现它）。</li>
-              <li><strong>IoC（控制反转）</strong>是<strong>架构模式</strong>：把“创建对象和组装依赖”的控制权从你自己代码里的 <code>new Xxx()</code> 反转交给外部容器（Spring 容器）。</li>
-              <li><strong>DI（依赖注入）</strong>是<strong>实现手段</strong>：Spring 容器通过构造器注入（推荐，支持 <code>final</code> 字段和纯单测）或 Setter 注入，把 <code>infrastructure</code> 的实现类自动塞给 <code>domain / application</code>。</li>
+              <li><strong>DIP（依赖倒置原则）</strong>是面向对象的<strong>设计原则</strong>：高层模块不依赖低层具体实现，双方都依赖抽象接口（如 <code>domain</code> 定义 <code>ITradeRepository</code>，<code>infrastructure</code> 实现它）。</li>
+              <li><strong>IoC（控制反转）</strong>是<strong>架构模式</strong>：把对象创建与依赖装配的控制权从代码里的 <code>new</code> 交给容器（Spring IoC）。</li>
+              <li><strong>DI（依赖注入）</strong>是 IoC 的<strong>具体实现手段</strong>：Spring 在创建 Bean 时，通过构造器把外部实现类注入进来。</li>
             </ul>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>3. 面试高频：你们既然用了 COLA 分层，<code>application</code> 层和 <code>domain</code> 层到底怎么划分职责？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>3. 面试高频：为什么不能直接把 MyBatis 的 <code>PO</code> 当作接口返回值吐给前端？</span><span class="qa-icon">看解析 ▼</span></button>
           <div class="qa-a">
-            <p>一句话口诀：<strong><code>application</code> 管“做菜的流程步骤与事务边界”，<code>domain</code> 管“菜该怎么做才合乎业务规矩”</strong>。</p>
-            <ul>
-              <li><code>application</code>（薄编排层）：按读写拆成 <code>XxxCmdExe</code> 和 <code>XxxQryExe</code>，负责开启 <code>@Transactional</code>、串联多个领域服务、打业务指标（Micrometer）以及调用组装结果。它不应该包含复杂的 <code>if/else</code> 业务算账公式。</li>
-              <li><code>domain</code>（核心业务层）：专注单个领域内的核心规则、状态机校验、折扣与金额分摊计算，完全不关心外部请求来自 HTTP 还是 MQ。</li>
-            </ul>
+            <ol>
+              <li><strong>安全泄露风险</strong>：数据库表里常有密码哈希、内部风控标记、成本价或逻辑删除列，直接返回 <code>PO</code> 极易导致敏感字段外泄。</li>
+              <li><strong>强耦合风险</strong>：数据库拆表、改列名或类型升级（如 <code>DECIMAL</code> 升级整数分 <code>BIGINT</code>）会直接打断前端与第三方客户端。</li>
+              <li><strong>入参篡改风险（Mass Assignment）</strong>：如果把 <code>PO</code> 直接当 <code>@RequestBody</code>，攻击者多传一个 <code>"status": "PAID"</code> 或 <code>"role": "ADMIN"</code> 就可能直接被绑定写进库里！</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 面试高频：<code>application</code> 层（<code>CmdExe / QryExe</code>）和 <code>domain</code> 层到底怎么划分？</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>一句话区分：<strong><code>application</code> 管“跨组件流程编排 + 事务边界 + 指标打点”，<code>domain</code> 管“纯业务规则与状态机计算”</strong>。一个典型写用例（<code>CmdExe</code>）负责编排“查活动 → 调领域规则试算 → 开事务落库与写发件箱”，但不应把复杂的价格公式和状态判断塞进编排层。</p>
           </div>
         </div>
       </div>
 
       <div class="checklist-box">
-        <div class="checklist-title">📝 本课自测清单（能答出这 3 点即可进入下一课）</div>
+        <div class="checklist-title">📝 第 01 课自测清单（点击可持久化记录学习进度）</div>
         <ul>
-          <li>☐ 我能说出 <code>groupbuy-trigger</code> 和 <code>groupbuy-infrastructure</code> 分别放什么代码。</li>
-          <li>☐ 我理解为什么 <code>groupbuy-domain</code> 绝对不能直接写 MyBatis 的 <code>Mapper</code>。</li>
-          <li>☐ 我能用一分钟向面试官讲清依赖倒置（DIP）与 IoC/DI 的区别。</li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_01_a" /><span>我能说出 7 个模块分别放什么代码，特别是 <code>trigger</code> 和 <code>infrastructure</code> 的区别。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_01_b" /><span>我理解为什么接口定义放在 <code>domain</code>、实现类放在 <code>infrastructure</code>（依赖倒置）。</span></label></li>
+          <li><label class="check-item"><input type="checkbox" data-check-key="s1_01_c" /><span>我能用 1 分钟答出 DTO / Domain / PO 隔离的三个工程理由。</span></label></li>
         </ul>
       </div>
 
       <div class="verify-box">
-        <div class="verify-title">🚀 准备动手！下一课正式打开 IDEA 建项目</div>
-        架构地图已经印在脑子里了，下一课我们亲手检查 JDK 21、建起父工程与 7 个子模块，并顺手吃透 Maven 依赖冲突仲裁八股：<a href="p01-m1-scaffold-archunit.html">前往第 02 课：动手建项目 →</a>
+        <div class="verify-title">🚀 架构蓝图已就绪！下一课先一次性配好本机开发环境</div>
+        不急着写 POM，下一课我们花 10 分钟彻底排清 JDK 21 环境变量、IDEA 三处 SDK 设置、Maven Wrapper、阿里云镜像加速和 <code>.gitignore</code>，做到零环境红线起步：<a href="p01b-env-setup.html">前往第 02 课：开发环境一次配齐 →</a>
       </div>
 
       <div id="chapter-footer"></div>

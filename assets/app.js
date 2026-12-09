@@ -1,12 +1,13 @@
 (function () {
   window.COURSE_STAGES = [
-    { id: 'all', name: '全部 29 篇', track: 'all' },
+    { id: 'all', name: '全部 31 篇', track: 'all' },
     { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）', track: 'wiki' },
     { id: 's1', name: '阶段一：Java 核心与 JVM', track: 'wiki' },
     { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式', track: 'wiki' },
     { id: 's3', name: '阶段三：数据库与核心中间件', track: 'wiki' },
     { id: 's4', name: '阶段四：AI、商业架构、Git 与系统设计', track: 'wiki' },
-    { id: 'p1', name: '🚀 Stage 1：从零建仓、写基础代码到连库建表（7 课）', track: 'devlog' }
+    { id: 'p1', name: '🚀 Stage 1：M1 零依赖骨架与工程防线（01~07 课）', track: 'devlog' },
+    { id: 'p2', name: '🐳 Stage 2：Docker、配置调优与数据库基线（08~12 课）', track: 'devlog' }
   ];
 
   window.COURSE_CHAPTERS = [
@@ -284,7 +285,8 @@
       keywords: '系统设计 秒杀 热点拆分 延迟关单 时间轮 短链接 base62 301 302 幂等 面试 讲稿 star 压测'
     },
 
-    // ============ 独立连载专栏：团购平台从 0 到 1 手把手教学（Stage 1 共 7 课） ============
+    // ============ 独立连载专栏：团购平台从 0 到 1 手把手教学（8 Stage · 43 课规划） ============
+    // --- Stage 1：M1 零依赖工程骨架（第 01 ~ 07 课 · 已精修完结） ---
     {
       id: 'p00-roadmap',
       stage: 'p1',
@@ -292,82 +294,108 @@
       num: '第01课',
       badge: 'Stage 1 · 第 01 课',
       badgeClass: 'purple',
-      title: '项目导览：我们要做一个什么团购系统？新手也能听懂的 7 模块分工',
-      desc: '零代码入门：用“开餐馆分工”讲透 7 个 Maven 模块各自干什么、以后写代码怎么找文件夹，以及 Stage 1 全部 7 课的学习顺序。',
-      projectTag: '手把手教学 · 第 01 课：搞懂业务与模块分工',
-      keywords: '教学 从0到1 导览 7模块 分工 餐馆比喻 依赖倒置 路线图'
+      title: '业务全貌与架构选型：为什么拆 7 个模块？从“大泥球”看懂真实工程分层',
+      desc: '坏代码 vs 好代码真对照：用火锅拼团业务 + 餐馆分工图解讲透 7 模块依赖倒置、DTO/Domain/PO 边界、CQS 读写分离与 8 Stage 43 课全景路线图。',
+      projectTag: '手把手教学 · Stage 1 第 01 课（附 4 道架构八股）',
+      keywords: '教学 从0到1 导览 7模块 分工 餐馆比喻 依赖倒置 cqs dto po domain 贫血 充血 路线图 43课'
+    },
+    {
+      id: 'p01b-env',
+      stage: 'p1',
+      file: 'p01b-env-setup.html',
+      num: '第02课',
+      badge: 'Stage 1 · 第 02 课',
+      badgeClass: 'purple',
+      title: '开发环境一次配齐：JDK 21、Maven Wrapper、国内镜像与 .gitignore',
+      desc: '零红线环境起步：彻底排清 JAVA_HOME / IDEA SDK / Maven Runner JRE 三处开关、配阿里云 central 镜像、认识 mvnw 零 Lombok 约定与工业级 .gitignore。',
+      projectTag: '手把手教学 · Stage 1 第 02 课（附 3 道基础八股）',
+      keywords: 'jdk21 java_home idea sdk mvnw settings.xml 阿里云镜像 gitignore git 误提交 补救'
     },
     {
       id: 'p01-scaffold',
       stage: 'p1',
       file: 'p01-m1-scaffold-archunit.html',
-      num: '第02课',
-      badge: 'Stage 1 · 第 02 课',
+      num: '第03课',
+      badge: 'Stage 1 · 第 03 课',
       badgeClass: 'purple',
-      title: '动手建项目：环境准备、用 IDEA 新建父工程与 7 个子模块',
-      desc: '5 步手把手建仓：检查 JDK 21、写父 pom.xml 统一管版本、逐个配好 7 个子模块依赖、避开 Nacos 3 版本冲突，并跑通第一次编译。',
-      projectTag: '手把手教学 · 第 02 课：Maven 父子工程建仓',
-      keywords: 'idea jdk21 maven 父子工程 pom bom dependencyManagement parameters nacos3 冲突 编译'
+      title: '手建 7 模块 Maven 父子工程：BOM 版本锁、最小依赖与编译期架构墙',
+      desc: '严格按 M1 零外部中间件增量节奏：吃透聚合 vs 继承、BOM 价目表、-parameters 字节码属性、零运行时依赖的 types 与 failsafe 测试隔离，跑通首次编译。',
+      projectTag: '手把手教学 · Stage 1 第 03 课（附 4 道 Maven 八股）',
+      keywords: 'maven 父子工程 pom bom dependencyManagement parameters failsafe 冲突仲裁 scope 生命周期'
     },
     {
       id: 'p03-types',
       stage: 'p1',
       file: 'p03-common-types.html',
-      num: '第03课',
-      badge: 'Stage 1 · 第 03 课',
+      num: '第04课',
+      badge: 'Stage 1 · 第 04 课',
       badgeClass: 'purple',
-      title: '编写公共基础包：统一返回格式、错误码、业务异常与日志防注入',
-      desc: '专注写好 groupbuy-types 的 5 个小文件：Constants 常量、Java 21 record 版 Response 信封、分段错误码、轻量业务异常与 Logs 日志清洗。',
-      projectTag: '手把手教学 · 第 03 课：groupbuy-types 公共基座',
-      keywords: 'types constants response record responsecode 错误码 appexception fillinstacktrace logs 日志注入'
+      title: '编写 groupbuy-types 公共基座：统一响应、32 分段错误码、零堆栈异常与 LogsTest',
+      desc: '100% 对齐仓库源码：Constants / Response record / 32 个错误码 / 4 构造器 AppException / Logs SEC-10 清洗与 JUnit 5 LogsTest，补齐泛型/record/enum/异常体系基础。',
+      projectTag: '手把手教学 · Stage 1 第 04 课（附 4 道 Java 基础八股）',
+      keywords: 'types constants response 泛型 静态泛型 record responsecode 32错误码 enum appexception fillinstacktrace logs logstest junit5'
     },
     {
       id: 'p04-first-api',
       stage: 'p1',
       file: 'p04-first-api-traceid.html',
-      num: '第04课',
-      badge: 'Stage 1 · 第 04 课',
+      num: '第05课',
+      badge: 'Stage 1 · 第 05 课',
       badgeClass: 'purple',
-      title: '跑通第一个接口：写 /ping 和 /info，加上链路号与全局异常处理',
-      desc: '零数据库先把项目跑起来：写启动类与最简 yml、串通 Controller→QryExe→Domain、加 TraceIdFilter 快递单号与全局异常翻译官，浏览器直接验 JSON！',
-      projectTag: '手把手教学 · 第 04 课：点亮第一个 HTTP 接口',
-      keywords: 'application ping info systemcontroller serviceinfoqryexe traceidfilter mdc globalexceptionhandler 404'
+      title: '写通第一个穿层接口：/ping 与 /info、Spring IoC 装配与构造器注入',
+      desc: '零数据库启动点亮第一个 JSON 接口：Application + M1 yml + ServiceInfoDTO→SystemService→ServiceInfoQryExe→SystemController，讲透构造器注入、DateTimeFormatter 与 SERVER__PORT 排雷。',
+      projectTag: '手把手教学 · Stage 1 第 05 课（附 4 道 Spring 八股）',
+      keywords: 'application ping info systemcontroller serviceinfoqryexe systemservice 构造器注入 autowired 自动装配 datetimeformatter server__port'
+    },
+    {
+      id: 'p04b-trace-ex',
+      stage: 'p1',
+      file: 'p04b-traceid-logging-exception.html',
+      num: '第06课',
+      badge: 'Stage 1 · 第 06 课',
+      badgeClass: 'purple',
+      title: '全链路追踪、Logback 日志落盘、全局异常翻译与 MockMvc 自动化验收',
+      desc: '装齐生产级三件套：TraceIdFilter（Java 16 instanceof 模式匹配 + MDC）、logback-spring.xml 三路滚动日志、7 路 GlobalExceptionHandler（含 404 陷阱）与 SystemEndpointTest。',
+      projectTag: '手把手教学 · Stage 1 第 06 课（附 4 道 Web/并发八股）',
+      keywords: 'traceidfilter filter interceptor aop slf4j logback mdc threadlocal 内存泄漏 虚拟线程 globalexceptionhandler 404 mockmvc mockitobean'
     },
     {
       id: 'p05-archunit',
       stage: 'p1',
       file: 'p05-archunit-guard.html',
-      num: '第05课',
-      badge: 'Stage 1 · 第 05 课',
+      num: '第07课',
+      badge: 'Stage 1 · 第 07 课（收官）',
       badgeClass: 'purple',
-      title: '给代码装上“防乱写警报”：手把手写 ArchUnit 架构测试',
-      desc: '零基础学架构单元测试：用大白话读懂 7 条防越界规则、写出 ArchitectureTest.java，再亲手做一次故意违规实验看它秒报红灯！',
-      projectTag: '手把手教学 · 第 05 课：ArchUnit 自动防越界',
-      keywords: 'archunit 架构测试 单元测试 依赖倒置 规则 防越界 architecturetest'
+      title: '给架构装上自动警报：ArchUnit 7 条铁律、红灯实验与测试金字塔',
+      desc: 'Stage 1 收官：100% 真实 ArchitectureTest 7 条规则、M1 空包 allowEmptyShould 陷阱、30 秒红灯违规实验、ASM 字节码常量池原理与为什么禁 H2 用 Testcontainers。',
+      projectTag: '手把手教学 · Stage 1 第 07 课（附 4 道工程测试八股）',
+      keywords: 'archunit asm 常量池 allowEmptyShould 测试金字塔 testcontainers h2 solid architecturetest'
     },
+
+    // --- Stage 2：Docker、配置调优与数据库基线（第 08 ~ 12 课 · 持续精修中） ---
     {
       id: 'p06-docker',
-      stage: 'p1',
+      stage: 'p2',
       file: 'p06-docker-middleware.html',
-      num: '第06课',
-      badge: 'Stage 1 · 第 06 课',
+      num: '第08课',
+      badge: 'Stage 2 · 第 08 课',
       badgeClass: 'purple',
-      title: '搭好本地运行环境：用 Docker 一键拉起 MySQL、Redis、RabbitMQ 等 7 个服务',
-      desc: '新手友好 Docker 实操：一图看懂宿主机避撞端口与容器内网端口、排掉 Nacos 3 与 XXL-JOB 探活坑，一条命令拉起全部 7 个健康服务！',
-      projectTag: '手把手教学 · 第 06 课：Docker Compose 7 容器',
-      keywords: 'docker compose 端口映射 mysql redis rabbitmq nacos3 xxl-job prometheus grafana healthy'
+      title: '搭好本地运行环境：Docker Compose 7 服务、WSL2 入门与容器网络避坑',
+      desc: '完整还原真实 docker-compose.yml（Nacos 3 Identity 变量、XXL-JOB /bin/bash 探活、mysql/init 与 prometheus.yml），含端口冲突与 up -d --wait 运维手册。',
+      projectTag: '手把手教学 · Stage 2 第 08 课：Docker 7 容器集群',
+      keywords: 'docker compose wsl2 端口映射 mysql redis rabbitmq nacos3 xxl-job prometheus grafana healthy down -v'
     },
     {
       id: 'p02-infra-db',
-      stage: 'p1',
-      file: 'p02-infra-docker-flyway.html',
-      num: '第07课',
-      badge: 'Stage 1 · 第 07 课',
+      stage: 'p2',
+      file: 'p07-infra-docker-flyway.html',
+      num: '第09课',
+      badge: 'Stage 2 · 第 09 课',
       badgeClass: 'purple',
-      title: '连上数据库与自动建表：配好 Spring Boot 参数，用 Flyway 建出 18 张业务表',
-      desc: 'Stage 1 收官实操：拆清 base/dev/prod 三份配置、大白话听懂连接池设 20 与 accept-count=1000，按 4 个场景认清 V1 18 张表并一键自动建库！',
-      projectTag: '手把手教学 · 第 07 课：三态配置 + Flyway V1 18 表',
-      keywords: 'application.yml dev prod hikaricp accept-count flyway v1 sql 18张表 participation_guard outbox show tables'
+      title: '连上数据库与自动建表：三态完整配置、库表设计基石与 Flyway V1 18 张表',
+      desc: '读懂三态环境配置、金额字段、价格快照、Outbox 和限购守卫表，并用隔离数据库核对 Flyway 迁移历史与 18 张业务表结构。',
+      projectTag: '手把手教学 · Stage 2 第 09 课：配置调优 + V1 18 表',
+      keywords: 'application.yml dev prod sec-4 allow-body-identity hikaricp accept-count decimal 价格快照 flyway v1 18张表 participation_guard outbox'
     }
   ];
 
@@ -405,7 +433,8 @@
   }
 
   function injectChrome() {
-    const isChapter = !!document.body.getAttribute('data-chapter');
+    const curId = document.body.getAttribute('data-chapter');
+    const isChapter = !!curId;
     const homeHref = isChapter ? '../index.html' : 'index.html';
     const topbar = document.getElementById('site-topbar');
     const curObj = window.COURSE_CHAPTERS.find(c => c.id === curId);
@@ -470,6 +499,19 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.qa-card > button.qa-q').forEach(question => {
+      const card = question.parentElement;
+      const disclosure = document.createElement('details');
+      disclosure.className = card.className;
+      const summary = document.createElement('summary');
+      summary.className = question.className;
+      question.querySelector('.qa-icon')?.remove();
+      summary.append(...question.childNodes);
+      disclosure.append(summary);
+      question.remove();
+      disclosure.append(...card.childNodes);
+      card.replaceWith(disclosure);
+    });
     injectChrome();
     updateThemeBtn();
 
@@ -511,12 +553,14 @@
       const explicit = pre.getAttribute('data-lang');
       if (explicit) return explicit.toLowerCase();
       const h = (headText || '').toLowerCase();
+      if (h.includes('.json') || h.includes('json')) return 'json';
       if (h.includes('.java')) return 'java';
       if (h.includes('pom.xml') || h.includes('.xml')) return 'xml';
       if (h.includes('.yml') || h.includes('.yaml')) return 'yaml';
       if (h.includes('.sql')) return 'sql';
       if (h.includes('powershell') || h.includes('bash') || h.includes('shell') || h.includes('curl')) return 'bash';
       const raw = pre.textContent.trim();
+      if (raw.startsWith('{') || raw.startsWith('[')) return 'json';
       if (raw.startsWith('<')) return 'xml';
       if (/^(SELECT|CREATE|UNIQUE|ALTER|--)/i.test(raw)) return 'sql';
       if (/^(package |import |public |@|private )/.test(raw)) return 'java';
@@ -532,7 +576,7 @@
           state.inBlock = false;
           return '<span class="hl-cmt">' + escHtml(line.slice(0, endIdx + 2)) + '</span>' + hlLine(line.slice(endIdx + 2), lang, state);
         }
-        const re = /(\/\*[\s\S]*?\*\/|\/\*.*$|\/\/.*$|"(?:\\.|[^"\\])*"|@[A-Za-z_]\w*|\b(?:package|import|public|private|protected|class|interface|enum|record|extends|implements|static|final|void|return|new|try|catch|finally|throw|throws|if|else|for|while|switch|case|default|boolean|int|long|char|byte|double|float|this|super|null|true|false|synchronized)\b|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?[lLfFdD]?)\b|\b[A-Z][A-Za-z0-9_]*\b)/g;
+        const re = /(\/\*[\s\S]*?\*\/|\/\*.*$|\/\/.*$|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|@[A-Za-z_]\w*|\b(?:package|import|public|private|protected|class|interface|enum|record|extends|implements|permits|sealed|non-sealed|abstract|static|final|void|return|new|try|catch|finally|throw|throws|if|else|for|while|switch|case|default|yield|instanceof|assert|boolean|int|long|char|byte|double|float|var|this|super|null|true|false|synchronized|volatile|transient)\b|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?[lLfFdD]?)\b|\b[A-Z][A-Za-z0-9_]*\b)/g;
         let out = '', last = 0, m;
         while ((m = re.exec(line)) !== null) {
           out += escHtml(line.slice(last, m.index));
@@ -542,7 +586,7 @@
             out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
           } else if (tok.startsWith('//') || tok.startsWith('/*')) {
             out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
-          } else if (tok.startsWith('"')) {
+          } else if (tok.startsWith('"') || tok.startsWith("'")) {
             out += '<span class="hl-str">' + escHtml(tok) + '</span>';
           } else if (tok.startsWith('@')) {
             out += '<span class="hl-ann">' + escHtml(tok) + '</span>';
@@ -558,12 +602,21 @@
         return out + escHtml(line.slice(last));
       }
       if (lang === 'xml') {
-        const re = /(<!--[\s\S]*?-->|<\/?[A-Za-z_][\w:.-]*|\/?>|"[^"]*")/g;
+        if (state.inXmlBlock) {
+          const endIdx = line.indexOf('-->');
+          if (endIdx === -1) return '<span class="hl-cmt">' + escHtml(line) + '</span>';
+          state.inXmlBlock = false;
+          return '<span class="hl-cmt">' + escHtml(line.slice(0, endIdx + 3)) + '</span>' + hlLine(line.slice(endIdx + 3), lang, state);
+        }
+        const re = /(<!--[\s\S]*?-->|<!--.*$|<\/?[A-Za-z_][\w:.-]*|\/?>|"[^"]*")/g;
         let out = '', last = 0, m;
         while ((m = re.exec(line)) !== null) {
           out += escHtml(line.slice(last, m.index));
           const tok = m[0];
-          if (tok.startsWith('<!--')) out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
+          if (tok.startsWith('<!--') && !tok.endsWith('-->')) {
+            state.inXmlBlock = true;
+            out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
+          } else if (tok.startsWith('<!--')) out += '<span class="hl-cmt">' + escHtml(tok) + '</span>';
           else if (tok.startsWith('"')) out += '<span class="hl-str">' + escHtml(tok) + '</span>';
           else if (tok.startsWith('<')) out += '<span class="hl-tag">' + escHtml(tok) + '</span>';
           else out += '<span class="hl-tag">' + escHtml(tok) + '</span>';
@@ -572,7 +625,16 @@
         return out + escHtml(line.slice(last));
       }
       if (lang === 'yaml') {
-        const cIdx = line.indexOf('#');
+        let cIdx = -1, inSq = false, inDq = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === "'" && !inDq) inSq = !inSq;
+          else if (ch === '"' && !inSq && line[i - 1] !== '\\') inDq = !inDq;
+          else if (ch === '#' && !inSq && !inDq && (i === 0 || /\s/.test(line[i - 1]))) {
+            cIdx = i;
+            break;
+          }
+        }
         const mainPart = cIdx >= 0 ? line.slice(0, cIdx) : line;
         const cmtPart = cIdx >= 0 ? '<span class="hl-cmt">' + escHtml(line.slice(cIdx)) + '</span>' : '';
         const km = mainPart.match(/^(\s*-?\s*)([A-Za-z0-9_.-]+)(:)(.*)$/);
@@ -592,6 +654,23 @@
         }
         return escHtml(mainPart) + cmtPart;
       }
+      if (lang === 'json') {
+        const re = /("(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?)/g;
+        let out = '', last = 0, m;
+        while ((m = re.exec(line)) !== null) {
+          out += escHtml(line.slice(last, m.index));
+          const tok = m[0];
+          if (tok.startsWith('"')) {
+            const rest = line.slice(re.lastIndex);
+            if (/^\s*:/.test(rest)) out += '<span class="hl-key">' + escHtml(tok) + '</span>';
+            else out += '<span class="hl-str">' + escHtml(tok) + '</span>';
+          } else {
+            out += '<span class="hl-num">' + escHtml(tok) + '</span>';
+          }
+          last = re.lastIndex;
+        }
+        return out + escHtml(line.slice(last));
+      }
       if (lang === 'sql') {
         const re = /(--.*$|'[^']*'|\b(?:CREATE|TABLE|PRIMARY|KEY|UNIQUE|NOT|NULL|DEFAULT|CURRENT_TIMESTAMP|BIGINT|VARCHAR|DATETIME|INT|DECIMAL|TINYINT|SELECT|FROM|WHERE|INSERT|INTO|UPDATE|SET|DELETE|AND|OR|IN|USE|SHOW|TABLES|INDEX|ENGINE|COMMENT|AUTO_INCREMENT)\b|\b\d+\b)/gi;
         let out = '', last = 0, m;
@@ -607,7 +686,7 @@
         return out + escHtml(line.slice(last));
       }
       if (lang === 'bash') {
-        const re = /(#.*$|"[^"]*"|'[^']*'|\$[A-Za-z0-9_:]+|\.\\mvnw\.cmd|\b(?:java|mvn|docker|curl|git|echo|grep|exec)\b)/g;
+        const re = /(#.*$|"[^"]*"|'[^']*'|\$[A-Za-z0-9_:]+|\.\\mvnw\.cmd|\.\/mvnw|\b(?:java|javac|mvn|docker|mysql|curl|git|echo|grep|exec|netstat|findstr|cd|mkdir)\b)/g;
         let out = '', last = 0, m;
         while ((m = re.exec(line)) !== null) {
           out += escHtml(line.slice(last, m.index));
@@ -623,38 +702,127 @@
       return escHtml(line);
     }
 
-    document.querySelectorAll('.code-wrap').forEach(wrap => {
-      const btn = wrap.querySelector('.copy-btn');
-      const code = wrap.querySelector('pre');
-      const headSpan = wrap.querySelector('.code-head span');
-      if (!code) return;
-      const raw = code.textContent.replace(/\r\n/g, '\n').replace(/\n+$/, '');
-      code.dataset.rawCode = raw;
-      const lang = detectLang(code, headSpan ? headSpan.textContent : '');
-      const state = { inBlock: false };
-      const htmlLines = raw.split('\n').map((ln, idx) =>
-        `<span class="code-line"><span class="line-no">${idx + 1}</span><span class="line-code">${hlLine(ln, lang, state)}</span></span>`
-      ).join('');
-      code.innerHTML = htmlLines;
-      code.classList.add('hl-ready');
-      if (!btn) return;
-      btn.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(code.dataset.rawCode || code.innerText);
-          btn.textContent = '已复制 ✓';
-          setTimeout(() => (btn.textContent = '复制代码'), 1600);
-        } catch {
-          btn.textContent = '复制失败';
+    function parseHighlightLines(spec) {
+      const set = new Set();
+      if (!spec) return set;
+      spec.split(',').forEach(part => {
+        const p = part.trim();
+        if (!p) return;
+        const m = p.match(/^(\d+)\s*-\s*(\d+)$/);
+        if (m) {
+          const a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+          for (let i = a; i <= b; i++) set.add(i);
+        } else if (/^\d+$/.test(p)) {
+          set.add(parseInt(p, 10));
         }
       });
-    });
+      return set;
+    }
 
-    document.querySelectorAll('.qa-q').forEach(q => {
-      q.addEventListener('click', () => {
-        const card = q.closest('.qa-card');
-        card.classList.toggle('open');
-        const icon = q.querySelector('.qa-icon');
-        if (icon) icon.textContent = card.classList.contains('open') ? '收起 ▲' : '看解析 ▼';
+    function splitHighlightedHtmlByLine(html) {
+      const openStack = [];
+      const outLines = [];
+      let cur = '';
+      const tokenRe = /(<span\b[^>]*>|<\/span>|\n)/g;
+      let last = 0, m;
+      while ((m = tokenRe.exec(html)) !== null) {
+        cur += html.slice(last, m.index);
+        const tok = m[0];
+        if (tok === '\n') {
+          for (let i = openStack.length - 1; i >= 0; i--) cur += '</span>';
+          outLines.push(cur);
+          cur = openStack.join('');
+        } else if (tok === '</span>') {
+          openStack.pop();
+          cur += tok;
+        } else {
+          openStack.push(tok);
+          cur += tok;
+        }
+        last = tokenRe.lastIndex;
+      }
+      cur += html.slice(last);
+      for (let i = openStack.length - 1; i >= 0; i--) cur += '</span>';
+      outLines.push(cur);
+      return outLines;
+    }
+
+    function stylizeCalloutNums(lineHtml) {
+      return lineHtml.replace(/([①②③④⑤⑥⑦⑧⑨⑩])/g, '<span class="code-callout">$1</span>');
+    }
+
+    function renderAllCodeBlocks() {
+      document.querySelectorAll('.code-wrap').forEach(wrap => {
+        const btn = wrap.querySelector('.copy-btn');
+        const code = wrap.querySelector('pre');
+        const head = wrap.querySelector('.code-head');
+        const headSpan = head ? head.querySelector('span') : null;
+        if (!code) return;
+        const raw = code.dataset.rawCode !== undefined
+          ? code.dataset.rawCode
+          : code.textContent.replace(/\r\n/g, '\n').replace(/\n+$/, '');
+        code.dataset.rawCode = raw;
+        const lang = detectLang(code, headSpan ? headSpan.textContent : '');
+        const hlSet = parseHighlightLines(code.getAttribute('data-hl'));
+
+        if (head && headSpan && !head.querySelector('.lang-badge') && lang !== 'plain') {
+          const left = document.createElement('div');
+          left.className = 'code-head-left';
+          const badge = document.createElement('span');
+          badge.className = 'lang-badge';
+          badge.textContent = lang.toUpperCase();
+          headSpan.parentNode.insertBefore(left, headSpan);
+          left.appendChild(badge);
+          left.appendChild(headSpan);
+        }
+
+        let linesHtml;
+        if (window.hljs && lang !== 'plain' && window.hljs.getLanguage(lang)) {
+          const hlResult = window.hljs.highlight(raw, { language: lang, ignoreIllegals: true }).value;
+          linesHtml = splitHighlightedHtmlByLine(hlResult);
+        } else {
+          const state = { inBlock: false, inXmlBlock: false };
+          linesHtml = raw.split('\n').map(ln => hlLine(ln, lang, state));
+        }
+
+        code.innerHTML = linesHtml.map((lnHtml, idx) => {
+          const num = idx + 1;
+          const hlCls = hlSet.has(num) ? ' is-hl' : '';
+          return `<span class="code-line${hlCls}"><span class="line-no">${num}</span><span class="line-code">${stylizeCalloutNums(lnHtml)}</span></span>`;
+        }).join('');
+        code.classList.add('hl-ready');
+
+        if (btn && !btn.dataset.bound) {
+          btn.dataset.bound = '1';
+          btn.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(code.dataset.rawCode || code.innerText);
+              btn.textContent = '已复制 ✓';
+              setTimeout(() => (btn.textContent = '复制代码'), 1600);
+            } catch {
+              btn.textContent = '复制失败';
+            }
+          });
+        }
+      });
+    }
+
+    renderAllCodeBlocks();
+
+    // Auto-load local Highlight.js if a chapter page didn't include the script tag explicitly
+    if (!window.hljs && document.querySelector('.code-wrap')) {
+      const s = document.createElement('script');
+      const isChapter = !!document.body.getAttribute('data-chapter');
+      s.src = (isChapter ? '../' : '') + 'assets/vendor/highlight.min.js';
+      s.onload = () => renderAllCodeBlocks();
+      document.head.appendChild(s);
+    }
+
+    document.querySelectorAll('.checklist-box input[type="checkbox"][data-check-key]').forEach(cb => {
+      const key = 'chk_' + cb.getAttribute('data-check-key');
+      cb.checked = localStorage.getItem(key) === '1';
+      cb.addEventListener('change', () => {
+        localStorage.setItem(key, cb.checked ? '1' : '0');
       });
     });
   });
