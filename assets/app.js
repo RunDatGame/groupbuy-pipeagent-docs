@@ -1,13 +1,14 @@
 (function () {
   window.COURSE_STAGES = [
-    { id: 'all', name: '全部 31 篇', track: 'all' },
+    { id: 'all', name: '全部 34 篇', track: 'all' },
     { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）', track: 'wiki' },
     { id: 's1', name: '阶段一：Java 核心与 JVM', track: 'wiki' },
     { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式', track: 'wiki' },
     { id: 's3', name: '阶段三：数据库与核心中间件', track: 'wiki' },
     { id: 's4', name: '阶段四：AI、商业架构、Git 与系统设计', track: 'wiki' },
+    { id: 'p3', name: '🔥 Stage 3：M2+M8 营销试算、Aviator 沙箱与缓存三防（3 篇硬核源码）', track: 'devlog' },
     { id: 'p1', name: '🚀 Stage 1：M1 零依赖骨架与工程防线（01~07 课）', track: 'devlog' },
-    { id: 'p2', name: '🐳 Stage 2：Docker、配置调优与数据库基线（08~12 课）', track: 'devlog' }
+    { id: 'p2', name: '🐳 Stage 2：Docker、配置调优与数据库基线（08~09 课）', track: 'devlog' }
   ];
 
   window.COURSE_CHAPTERS = [
@@ -396,6 +397,44 @@
       desc: '读懂三态环境配置、金额字段、价格快照、Outbox 和限购守卫表，并用隔离数据库核对 Flyway 迁移历史与 18 张业务表结构。',
       projectTag: '手把手教学 · Stage 2 第 09 课：配置调优 + V1 18 表',
       keywords: 'application.yml dev prod sec-4 allow-body-identity hikaricp accept-count decimal 价格快照 flyway v1 18张表 participation_guard outbox'
+    },
+
+    // --- Stage 3：M2 + M8 营销试算、Aviator 沙箱与 Redis 缓存三防（方案1 深度源码精讲） ---
+    {
+      id: 'p10-m2-trial',
+      stage: 'p3',
+      file: 'p10-m2-trial-chain-domain.html',
+      num: 'M2-上',
+      badge: 'Stage 3 · M2 试算心脏',
+      badgeClass: 'rose',
+      title: 'M2 营销试算心脏：一次聚合快照、4 节责任链成本排序与 Sentinel 入口限流',
+      desc: '跳过入门科普直插真实源码：TrialQryExe 一次聚合快照砍 66% Redis RTT、4 节责任链按 I/O 成本短路、应用边界二次校验、异常表达式回退原价与 Sentinel 200 QPS 实测。',
+      projectTag: '核心源码精讲 · TrialQryExe + 4×TrialRule + Sentinel',
+      keywords: 'm2 试算 trialqryexe trialcontext 聚合快照 责任链 order 成本排序 activitytimerule crowdtagrule takelimitrule discountcalcrule sentinel 9003'
+    },
+    {
+      id: 'p11-m2-aviator',
+      stage: 'p3',
+      file: 'p11-m2-discount-aviator-m8.html',
+      num: 'M2-中',
+      badge: 'Stage 3 · 规则引擎与 M8',
+      badgeClass: 'rose',
+      title: '优惠决策引擎与 M8 零发版扩展：模板策略工厂、Aviator 防 RCE 沙箱与“假 PASS”复盘',
+      desc: '拆解 BaseDiscountStrategy 双向价格护栏、EnumMap 自动注册工厂、Aviator 禁 RCE 沙箱 + JFR 压测 cached=true 救命修复、M8 0代码改规则与 96 行阶梯满减实测及“假 PASS”测试复盘。',
+      projectTag: '核心源码精讲 · 策略工厂 + Aviator 沙箱 + M8 实测',
+      keywords: 'm2 m8 策略模式 模板方法 enummap basediscountstrategy aviator 沙箱 rce cached jfr metaspace 阶梯满减 零发版 假pass'
+    },
+    {
+      id: 'p12-m2-cache',
+      stage: 'p3',
+      file: 'p12-m2-cache-three-guards-bitmap.html',
+      num: 'M2-下',
+      badge: 'Stage 3 · 缓存与位图分片',
+      badgeClass: 'rose',
+      title: 'Redis 缓存三防、人群位图 640MB→2MB 高位分片与 Redis 断连降级自愈实录',
+      desc: '逐行深挖 ActivityRepositoryImpl + CrowdBitmapCoord：P1-06 首次 GET 断连回源与锁释放隔离、脏 JSON 自愈、高位分片压爆 640MB 大 Key 到 2MB、双 TTL 错峰、afterCommit 删缓存与 Redisson 3.41 栈溢出踩坑。',
+      projectTag: '核心源码精讲 · ActivityRepositoryImpl + CrowdBitmapCoord + P1-06',
+      keywords: 'm2 缓存三防 穿透 击穿 雪崩 脏缓存自愈 p1-06 降级 bitmap 位图分片 crowdbitmapcoord 640mb 2mb pipeline aftercommit redisson 3.41 stackoverflow'
     }
   ];
 

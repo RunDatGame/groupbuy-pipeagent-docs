@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M2 核心源码精讲（下）：Redis 缓存三防、640MB 位图高位分片与故障降级自愈 | 项目深度剖析</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p12-m2-cache">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 3 · M2 缓存与位图核心（下）</span>
+          <span class="pill green">真实源码 + M6 审查 + P1-06 故障修复</span>
+        </div>
+        <h1>Redis 缓存三防、人群位图 640MB→2MB 高位分片与 Redis 断连降级自愈实录</h1>
+        <p class="lead">
+          背过八股的人都能说出“缓存穿透写空值、击穿加互斥锁、雪崩加随机 TTL”，但真让你把这三层写进生产级代码里，还会瞬间冒出一堆书上没讲过的生死细节：<strong>① Redis 刚连上第一次 GET 就断连了怎么回源？② 缓存里混进一条反序列化失败的脏 JSON 怎么办？③ <code>finally</code> 里释放 Redisson 锁抛异常会不会把已经查到的业务结果覆盖掉？④ 直接拿 <code>userId</code> 做 Bitmap 偏移把单个 Key 撑爆 640MB 怎么无损分片？</strong>本篇逐行拆解 <code>ActivityRepositoryImpl</code> 与 <code>CrowdBitmapCoord</code> 真实源码，把这些真实踩过的线上级难题彻底讲穿。
+        </p>
+        <div class="meta-bar">
+          <span>⏱️ 深度精读约 20 分钟</span>
+          <span>📊 难度：高并发缓存实战</span>
+          <span>📂 源码入口：ActivityRepositoryImpl / CrowdBitmapCoord / ActivityCacheFailureTest</span>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <div class="callout-title">🔗 通用前置知识外链</div>
+        Redis 数据结构、Bitmap 基础命令与缓存三防基础概念可查阅 <a href="01-redis-mastery.html">本站百科 · Redis 深度精讲</a> 或 <a href="https://xiaolincoding.com/redis/" target="_blank" rel="noopener">小林 coding · 图解 Redis</a>。本篇直接切入本项目真实生产级源码与 4 个真实审查缺陷修复。
+      </div>
+
+      <h2>一、读路径源码深挖：缓存三防 + 脏缓存自愈 + P1-06 故障隔离</h2>
+      <p>先看真实仓库 <code>ActivityRepositoryImpl.java</code>（第 147~234 行）把“Nacos 动态开关 → 首次 GET 故障捕获 → 脏 JSON 自愈 → 60s 空值占位 → Redisson 单飞锁 Double-Check → TTL ±10% 抖动 → 锁释放隔离”全部严丝合缝地串在一起的实现：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>ActivityRepositoryImpl.java（100% 仓库真实读路径 · 关注标号 ①~⑦）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="2-4,6-11,17-24,26-28,37-46,56-62">@Override
+public ActivityAggregate loadActivityAggregate(long activityId) {
+    if (!cacheProps.isEnabled()) {                         // ① Nacos 动态应急降级开关：热切 false 直查 DB
+        return loadFromDb(activityId);
+    }
+    try {                                                  // ② P1-06 修复：把整个缓存路径包进 try，首次 GET 断连也能回源！
+        return loadCachedAggregate(activityId);
+    } catch (RedisConnectionFailureException | RedisException e) {
+        log.warn("[缓存] Redis 不可用，回源 activityId={}", activityId);
+        return loadFromDb(activityId);                     // 注意：仅捕获 Redis 异常，DB 自身异常继续抛出绝不伪装成 null！
+    }
+}
+
+private ActivityAggregate loadCachedAggregate(long activityId) {
+    String dataKey = KEY_DATA_FMT.formatted(activityId);
+    String nullKey = KEY_NULL_FMT.formatted(activityId);
+
+    String cached = redis.opsForValue().get(dataKey);
+    if (cached != null) {
+        try {
+            return deserialize(cached);
+        } catch (Exception e) {                            // ③ 2026-10-13 审查 Bug2：脏 JSON 自愈（删脏键+回源）
+            log.warn("[缓存] 活动缓存反序列化失败，删除脏键并回源 DB, activityId={}", activityId, e);
+            redis.delete(dataKey);
+            return loadFromDb(activityId);
+        }
+    }
+    if (Boolean.TRUE.equals(redis.hasKey(nullKey))) {
+        return null;                                       // ④ 防穿透：空值占位 60s 内直接拦截恶意不存在 ID
+    }
+
+    // ⑤ 防击穿：Redisson 单飞锁，同一热点 activityId 只放 1 个线程回源 MySQL
+    RLock lock = redisson.getLock(KEY_LOCK_FMT.formatted(activityId));
+    boolean locked = false;
+    try {
+        locked = lock.tryLock(cacheProps.getLockWaitMs(), TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+    }
+    try {
+        if (locked) {
+            cached = redis.opsForValue().get(dataKey);     // ⑥ Double-Check：等锁期间前面线程可能已经回填完缓存！
+            if (cached != null) return deserialize(cached);
+
+            ActivityAggregate agg = loadFromDb(activityId);
+            if (agg == null) {
+                redis.opsForValue().set(nullKey, "1", Duration.ofSeconds(cacheProps.getNullTtlSeconds()));
+                return null;
+            }
+            // ⑦ 防雪崩：TTL 基础值 ±10% 随机抖动（ThreadLocalRandom 零竞争）
+            redis.opsForValue().set(dataKey, objectMapper.writeValueAsString(agg), jitteredTtl());
+            return agg;
+        }
+        return loadFromDb(activityId);                     // 拿锁超时降级直查 DB：宁可穿透也绝不让请求挂死！
+    } finally {
+        try {                                              // ⑧ P1-06 修复：单独捕获 unlock 异常，绝不覆盖已拿到的合法业务结果！
+            if (locked &amp;&amp; lock.isHeldByCurrentThread()) lock.unlock();
+        } catch (RuntimeException e) {
+            log.warn("[缓存] 释放缓存锁失败 activityId={}", activityId);
+        }
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行深挖：4 个真实线上级防御细节（外部八股极少写透）</div>
+        <div class="anno-item">
+          <span class="anno-badge">②⑧ P1-06 真实故障修复</span>
+          <div class="anno-body"><strong>为什么外层 <code>try</code> 只抓 Redis 异常，且 <code>finally</code> 的 <code>unlock()</code> 还要套一层 <code>try</code>？</strong><br>
+          • 早期代码把首次 <code>redis.opsForValue().get()</code> 写在 <code>try</code> 外面，导致 Redis 一断连接口立刻报 500 根本没走降级（已由 <code>ActivityCacheFailureTest</code> 注入断连回归守住）。<br>
+          • 如果 <code>loadFromDb()</code> 已经成功拿到了活动数据，在退出 <code>finally</code> 时 Redis 恰好闪断导致 <code>lock.unlock()</code> 抛异常——若不单独吞掉并记 warn，这个清理异常就会<strong>直接覆盖掉 <code>return agg;</code> 的正常返回值</strong>！<br>
+          • 更关键的是：<strong>MySQL 自身的异常绝不被吞成 <code>null</code></strong>，防止把数据库故障伪装成“活动不存在（2001）”误导用户与监控！</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③ 脏缓存自愈</span>
+          <div class="anno-body"><strong>2026-10-13 代码审查抓出的隐蔽坑</strong>：如果某次发版改了 <code>ActivityAggregate</code> 字段结构，Redis 里残留的旧 JSON 会让 Jackson 反序列化失败。原先命中分支直接抛出 <code>IllegalStateException</code>，导致整个 TTL 300 秒内所有请求全部 9001 不可用！加上“删脏键 + 回源 DB”后，首个请求即可触发全站自动痊愈。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">⑥⑦ 防击穿 + 防雪崩</span>
+          <div class="anno-body"><code>jitteredTtl()</code> 用高并发无锁的 <code>ThreadLocalRandom.current().nextInt(-base/10, base/10 + 1)</code> 给 300s 加上 <code>±30s</code> 抖动（270s~330s），避免凌晨 0 点批量上架的活动在同一秒集体失效打垮 MySQL。</div>
+        </div>
+      </div>
+
+      <h2>二、人群定向位图核心突破：从 640MB 大 Key OOM 到 2MB 无损高位分片</h2>
+      <p>很多讲 Redis Bitmap 的博客直接教你写 <code>SETBIT gbp:crowd:101 userId 1</code>，然后说“省内存、O(1) 判断”。但在真实生产中直接拿 <code>userId</code> 当位偏移，在我们的 <strong>M6 代码审查（D2/D7）</strong>中实测炸出了两个致命事故：</p>
+      <ul>
+        <li><strong>事故 1（单 Key 暴涨 640MB）</strong>：Redis Bitmap 的物理内存由<strong>最大偏移量</strong>决定，而不是由写入了多少个 1 决定！哪怕人群里只有 1 个用户，只要他的 <code>userId = 4294967295</code>，实测 <code>SETBIT</code> 瞬间把这一个 Key 撑成 <strong>640MB 巨型 BigKey</strong>，直接引发 Redis 内存告警与主从同步卡死！</li>
+        <li><strong>事故 2（雪花 ID 直接报错）</strong>：Redis Bitmap 偏移上限硬编码为 <code>2^32 - 1</code>（约 42.9 亿），实测传入 <code>5000000000</code> 直接报错 <code>ERR bit offset is not an integer or out of range</code>——一旦用户 ID 用 18 位雪花 ID，整个人群功能直接瘫痪！</li>
+      </ul>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 880 215" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CrowdBitmapCoord 高位分片低位偏移二进制示意图">
+          <rect x="0" y="0" width="880" height="215" rx="10" fill="#f8fafc" />
+          <text x="440" y="25" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#0f172a">CrowdBitmapCoord 无损高位分片算法（不取模、零碰撞、单 Key 硬封顶 2MB）</text>
+
+          <!-- Binary Bar -->
+          <rect x="40" y="50" width="230" height="54" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8" />
+          <text x="155" y="73" text-anchor="middle" font-size="12" font-weight="bold" fill="#5b21b6">高位：shard = userId &gt;&gt;&gt; 24</text>
+          <text x="155" y="93" text-anchor="middle" font-size="10.5" fill="#4c1d95">决定落进哪个分片 Key 后缀</text>
+
+          <rect x="276" y="50" width="564" height="54" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8" />
+          <text x="558" y="73" text-anchor="middle" font-size="12" font-weight="bold" fill="#15803d">低 24 位：offset = userId &amp; 0xFFFFFF（范围 0 ~ 16,777,215）</text>
+          <text x="558" y="93" text-anchor="middle" font-size="10.5" fill="#14532d">每片最多覆盖 2^24 = 1677 万个 bit → 16,777,216 bit ÷ 8 ÷ 1024 ÷ 1024 = 严格 2.00 MB！</text>
+
+          <!-- Resulting Key + Dual TTL -->
+          <rect x="40" y="128" width="405" height="68" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5" />
+          <text x="242" y="150" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369a1">分片位图 Key（TTL = 30 分钟）</text>
+          <text x="242" y="170" text-anchor="middle" font-size="11" font-family="Consolas, monospace" fill="#0f172a">gbp:crowd:bitmap:{tagId}:{shard}</text>
+          <text x="242" y="187" text-anchor="middle" font-size="9.8" fill="#475569">高位不同用户互不干扰；单 Key 永远 ≤ 2MB</text>
+
+          <rect x="465" y="128" width="375" height="68" rx="8" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5" />
+          <text x="652" y="150" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#92400e">构建就绪标记 Key（TTL = 10 分钟）</text>
+          <text x="652" y="170" text-anchor="middle" font-size="11" font-family="Consolas, monospace" fill="#0f172a">gbp:crowd:bitmap:ready:{tagId}</text>
+          <text x="652" y="187" text-anchor="middle" font-size="9.8" fill="#78350f">① 区分“空标签”与“未构建” ② 短于 30m 防止标记还在位图已没</text>
+        </svg>
+        <div class="figure-cap">图 12-1：无损位运算分片 + 双 TTL 错峰设计（<code>ready 10min &lt; bitmap 30min</code> 保证绝对不会出现“标记存在但位图已过期导致全员判错”的倒挂 Bug）</div>
+      </div>
+
+      <p>再看 <code>CrowdBitmapCoord.java</code>（纯函数独立可测）与 <code>ActivityRepositoryImpl.isUserInTag / buildBitmap</code> 的核心源码：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>CrowdBitmapCoord.java &amp; ActivityRepositoryImpl.buildBitmap（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="2-4,7-9,14-16,22-25,31-37">// 【1】纯函数坐标计算（CrowdBitmapCoord.java）：零 Redis 依赖，毫秒级单测覆盖所有边界
+public static final int SHARD_BITS = 24;
+private static final long OFFSET_MASK = (1L &lt;&lt; SHARD_BITS) - 1;       // 0xFFFFFF
+public static final long MAX_USER_ID = (1L &lt;&lt; 32) - 1;                // ① 信任边界：拒收恶意超大 userId
+
+public static boolean valid(long userId) { return userId &gt; 0 &amp;&amp; userId &lt;= MAX_USER_ID; }
+public static int shard(long userId)     { return (int) (userId &gt;&gt;&gt; SHARD_BITS); } // ② 无符号右移 24 位
+public static int offset(long userId)    { return (int) (userId &amp; OFFSET_MASK); }  // ③ 按位与取低 24 位
+
+// 【2】判断人群 + Pipeline 按分片批量构建（ActivityRepositoryImpl.java）
+public boolean isUserInTag(long tagId, long userId) {
+    if (!CrowdBitmapCoord.valid(userId)) return false;                // ④ 越界直接 fail-closed 视为未命中
+    try {
+        String readyKey = CrowdBitmapCoord.readyKey(tagId);
+        if (!Boolean.TRUE.equals(redis.hasKey(readyKey))) buildBitmap(tagId, readyKey);
+        return Boolean.TRUE.equals(redis.opsForValue()
+                .getBit(CrowdBitmapCoord.bitmapKey(tagId, userId), CrowdBitmapCoord.offset(userId)));
+    } catch (RuntimeException e) {
+        log.warn("[人群位图] Redis 不可用，按未命中降级 tagId={} userId={}", tagId, userId);
+        return false;                                                 // ⑤ 故障语义：优惠资格 fail-closed，不阻断主流程
+    }
+}
+
+// 按分片分组后，每片通过 RedisCallback 走 Pipeline 一次性批量 SETBIT（单次 RTT 灌入上万用户！）
+byShard.forEach((shard, uids) -&gt; {
+    String key = CrowdBitmapCoord.bitmapKeyByShard(tagId, shard);
+    byte[] keyBytes = key.getBytes(StandardCharsets.UTF_8);
+    redis.executePipelined((RedisCallback&lt;Object&gt;) conn -&gt; {          // ⑥ 踩坑：SessionCallback 是泛型接口不能写 lambda，必须用 RedisCallback！
+        for (Long uid : uids) {
+            conn.stringCommands().setBit(keyBytes, CrowdBitmapCoord.offset(uid), true);
+        }
+        return null;
+    });
+    redis.expire(key, Duration.ofMinutes(30));                        // ⑦ 位图 TTL 30min &gt; readyKey TTL 10min
+});
+redis.opsForValue().set(readyKey, "1", Duration.ofMinutes(10));</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行深挖：4 个高含金量技术点</div>
+        <div class="anno-item">
+          <span class="anno-badge">②③ 为什么不用 userId % N 取模？</span>
+          <div class="anno-body"><strong>高位分片是无损映射</strong>：同片内偏移 <code>userId &amp; 0xFFFFFF</code> 绝不碰撞；而如果胡乱取模分片再取偏移极易把不同用户映射到同一个 bit 上造成“非 VIP 蹭到 VIP 券”的资损漏洞。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">⑤ 故障降级方向对比</span>
+          <div class="anno-body">注意对比本项目里两处 Redis 故障的不同策略：<strong>活动详情缓存（读主数据）→ 回源 MySQL（保可用）</strong>；<strong>人群定向位图（优惠前置门槛）→ <code>return false</code> Fail-Closed</strong>，绝不因为 Redis 挂了就把限新客的亏本引流券放开给全网羊毛党随便领！</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">⑦ 双 TTL 错峰防倒挂</span>
+          <div class="anno-body">为什么先写全部位图（30 分钟），<strong>最后才写 <code>readyKey</code>（10 分钟）</strong>？① 如果先写 ready 后写位图，并发读会提前读到半成品位图漏判老用户；② 10 分钟后 <code>readyKey</code> 自动过期触发安全重载最新人群明细，期间老位图还有 20 分钟缓冲期绝不会突然消失！</div>
+        </div>
+      </div>
+
+      <h2>三、写路径缓存失效铁律 &amp; Redisson 3.41 真实升级大坑</h2>
+      <p>在 <code>saveActivityWithSkusAndPlans</code>（创建活动 + SKU + 库存账户 + 券模板 + 优惠计划同事务写入）末尾，我们<strong>绝对没有在 <code>@Transactional</code> 方法体里直接调 <code>redis.delete(key)</code></strong>，而是注册了事务提交后回调：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>ActivityRepositoryImpl.java（事务提交后失效缓存，避免回滚误删与未提交脏读）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="3-8">long activityId = po.getActivityId();
+// ① 注册在事务真正 COMMIT 之后才删缓存：事务回滚绝不误删；也绝不会在 COMMIT 前删完立刻被并发读回填老数据！
+TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+    @Override
+    public void afterCommit() {
+        evictActivityCache(activityId);
+    }
+});</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 为什么不能在事务里直接删缓存？</div>
+        <div class="anno-item">
+          <span class="anno-badge">① 双重防竞态</span>
+          <div class="anno-body">假设你在方法第 3 步删了缓存，第 4 步还没来得及 <code>COMMIT</code>：① 若此时有并发读进来，会去 MySQL 读到未提交前的<strong>旧快照</strong>并重新回填进 Redis（缓存与库永久不一致直到 TTL 过期）；② 若第 4 步抛异常回滚，缓存已经被白白删掉了。挂进 <code>afterCommit()</code> 一次性消灭这两个坑！</div>
+        </div>
+      </div>
+
+      <div class="story-box">
+        <div class="callout-title">🔥 真实升级踩坑记录（摘自 <code>docs/dev/M2-运行与代码导读.md</code>）</div>
+        <ul>
+          <li><strong>Redisson 3.41 + Spring Boot 3.5 = <code>StackOverflowError</code></strong>：早期引入 <code>redisson:3.41</code> 调用 <code>redis.expire(...)</code> 时直接栈溢出崩溃！排查源码发现是 Spring Data Redis 3.5 的 <code>DefaultedRedisConnection.pExpire</code> 默认方法与旧版 Redisson 适配器方法签名冲突导致无限自递归——升级至 <strong><code>redisson:3.52.0</code></strong> 彻底根治。</li>
+          <li><strong><code>SessionCallback</code> 泛型接口不能写 Lambda</strong>：写 Pipeline 批量 <code>SETBIT</code> 时，<code>SessionCallback.execute</code> 是泛型方法（<code>&lt;K, V&gt; Object execute(RedisOperations&lt;K, V&gt;)</code>），Java 语言规范不允许对含方法级泛型的抽象方法写 Lambda，必须换用 <code>RedisCallback&lt;Object&gt;</code>。</li>
+        </ul>
+      </div>
+
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 基于本课真实源码的大厂连环面试追问</h2>
+          <a class="wiki-pill" href="01-redis-mastery.html">技术百科 · Redis 缓存与高可用全解 →</a>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试官追问：“你的 <code>ActivityRepositoryImpl</code> 用 <code>afterCommit()</code> 删缓存，那万一删 Redis 那一瞬间网络抖动失败了，缓存里留着旧活动价格怎么办？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>短兜底</strong>：活动聚合缓存本身带 300s 有限 TTL（绝不设永不过期），最坏情况也只是短时间陈旧；</li>
+              <li><strong>运营应急手段</strong>：我们已经把缓存开关 <code>app.cache.activity.enabled</code> 接入 Nacos 动态配置（<code>ActivityCacheProperties</code>），大促期间紧急发现脏缓存，运维无需重启即可把开关切 <code>false</code> 秒级全量直查回源；</li>
+              <li><strong>更强一致演进</strong>：若要求秒级必删，可以把删缓存动作放进本地消息表 / Canal 监听 Binlog 异步重试删除（最终一致）。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试官追问：“为什么你的活动缓存单飞锁（<code>RLock</code>）在 <code>tryLock</code> 超时后选择直接降级查 DB，而不是死循环自旋重试？交易扣库存锁能这么干吗？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p><strong>极度关键的“缓存锁 vs 资金/库存锁”语义边界区分！</strong>（参见我们真实记录 <code>docs/blog/06-P1-缓存入口故障与降级边界.md</code>）：</p>
+            <ul>
+              <li><strong>活动缓存单飞锁</strong>只负责“减少并发回源 DB 的次数”，不承担资金或库存互斥正确性。如果锁超时还死等，会把用户请求活活拖超时；放行降级直查 DB 最多多几条只读 SQL，保住了可用性！</li>
+              <li><strong>交易库存/资金锁</strong>则绝对不能“拿锁超时就放行”，必须严格 <strong>Fail-Closed 拒绝或报错重试</strong>，绝不能拿一致性换可用性。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试官追问：“如果你的业务用户 ID 改成了 19 位长整型雪花 ID（超过 <code>2^32 - 1</code>），你现在的 <code>CrowdBitmapCoord</code> 还能直接用吗？怎么演进？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>看 <code>CrowdBitmapCoord.java</code> 的第 35 行：我们显式定义了 <code>MAX_USER_ID = (1L &lt;&lt; 32) - 1</code> 并在信任边界 <code>valid()</code> 里拦截越界 ID，正是因为 Redis Bitmap 本身更适合稠密连续自增整型 ID。</p>
+            <p>如果未来用户 ID 切换为 64 位稀疏雪花 ID，高位分片会产生海量极稀疏的 2MB 碎片分片，内存利用率暴跌！标准演进路线是：① 在人群构建前引入连续的 <strong><code>uid → dense_seq</code> 稠密映射表</strong>继续用分片 Bitmap；或者 ② 改用 <strong>RoaringBitmap（压缩位图）</strong>序列化后存 Redis / 本地内存，稀疏场景内存再降 90% 以上。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout tip">
+        <div class="callout-title">✅ Stage 3（M2 营销试算、Aviator 沙箱、M8 扩展与 Redis 缓存三防）全部深度精讲完结！</div>
+        这 3 篇把本项目读链路最值钱的源码、JFR 火焰图优化、M8 实测数据和 4 个真实审查修复全部剖开了。接下来进入全项目并发难度最高的 <strong>Stage 4（M3 + V2~V7）：Redis Lua 原子库存预占、TOCTOU 限购守卫、CAS 唯一成团与 Outbox + RabbitMQ 死信拓扑</strong>！
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本篇目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

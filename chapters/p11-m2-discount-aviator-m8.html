@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M2/M8 核心源码精讲（中）：优惠策略工厂、Aviator 沙箱与零发版扩展实测 | 项目深度剖析</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p11-m2-aviator">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 3 · M2 + M8 规则引擎（中）</span>
+          <span class="pill green">真实源码 + JFR 压测 + M8 实测</span>
+        </div>
+        <h1>优惠决策引擎与 M8 零发版扩展：模板策略工厂、Aviator 防 RCE 沙箱与“假 PASS”复盘</h1>
+        <p class="lead">
+          “我们项目用策略模式 + 规则引擎实现了高扩展性”——几乎每份简历都这么写，但面试官一追问<strong>“怎么防运营写表达式 RCE 注入？怎么避免每次请求重复编译拖垮 CPU？新增一种优惠到底改了几个文件？为什么不能全靠表达式？”</strong>立刻原形毕露。本篇直接拆解 <code>BaseDiscountStrategy</code>、<code>DiscountStrategyFactory</code>、<code>AviatorExprEvaluator</code>、<code>TieredFullReductionStrategy</code> 真实源码与 <code>M8</code> 实测数据，给你一套无懈可击的工程答卷。
+        </p>
+        <div class="meta-bar">
+          <span>⏱️ 深度精读约 18 分钟</span>
+          <span>📊 难度：核心架构与安全</span>
+          <span>📂 源码入口：BaseDiscountStrategy / DiscountStrategyFactory / AviatorExprEvaluator / TieredFullReductionStrategy</span>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <div class="callout-title">🔗 通用前置知识外链</div>
+        策略模式 / 模板方法模式基础可查阅 <a href="05b-design-patterns.html">本站百科 · 设计模式</a>；<code>BigDecimal</code> 精度原理可查阅 <a href="00a-java-oop-core.html">本站百科 · Java 核心</a>；AviatorScript 语法可查 <a href="https://www.yuque.com/boyan-avfmj/aviatorscript" target="_blank" rel="noopener">AviatorScript 官方文档</a>。下文全部聚焦本项目真实源码与实测细节。
+      </div>
+
+      <h2>一、架构分工铁律：“表达式管数值（0 代码），策略类管语义（1 类 + 1 行）”</h2>
+      <p>很多项目走向两个极端：要么把“满 100 减 20”写死在 Java 代码里，运营改个 8 折都要走一遍发版流程；要么迷信规则引擎，把复杂的多档件数折算硬写成一坨 400 字的脚本，没人敢维护。本项目的分工边界非常清晰：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>扩展路径</th>
+              <th>典型业务场景</th>
+              <th>实际改动量（M8 实测）</th>
+              <th>核心机制</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>路径一：调数值/门槛</strong></td>
+              <td>9 折改 8 折、满 100 减 20 改满 120 减 30</td>
+              <td><strong>0 行代码</strong>（不重启不发版，PID <code>6024</code> 原进程即时生效）</td>
+              <td><code>discount_plan.market_expr</code> 存 Aviator 表达式（统一口径：传入原价 <code>price</code>，返回到手价）</td>
+            </tr>
+            <tr>
+              <td><strong>路径二：加全新玩法</strong></td>
+              <td>新增“阶梯满减 JD”（满 2 件减 20、满 3 件减 40，按最高档折算单价）</td>
+              <td><strong>1 个策略类（96 行）+ 1 行枚举白名单</strong>（工厂/责任链/用例/仓储 0 改动）</td>
+              <td>Spring 自动收集 <code>List&lt;DiscountStrategy&gt;</code> 注入 <code>EnumMap</code> 工厂</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>二、源码深挖 ①：模板方法 <code>BaseDiscountStrategy</code> + <code>EnumMap</code> 自动注册工厂</h2>
+      <p>所有直减（ZJ）、满减（MJ）、折扣（ZK）、N 元购（N）共享同一个金额安全底线——如果运营手滑把满减配成“满 100 减 200”，绝不能算出 <code>-100.00</code> 元倒贴钱给用户！看看 <code>BaseDiscountStrategy.java</code> 与 <code>DiscountStrategyFactory.java</code> 如何用不到 60 行代码彻底封死资损和 <code>switch/if-else</code>：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>BaseDiscountStrategy.java &amp; DiscountStrategyFactory.java（100% 仓库真实源码）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="4-15,20,22-26">// 【1】模板方法基类：把“求值 + 两位小数 + 下限 0.01 + 上限不超原价”收口在一处，子类无法绕过
+abstract class BaseDiscountStrategy implements DiscountStrategy {
+
+    protected BigDecimal evalToPrice(String expr, Map&lt;String, Object&gt; env, MarketExprEvaluator evaluate) {
+        BigDecimal original = (BigDecimal) env.get("price");
+        BigDecimal result = evaluate.evaluate(expr, env);      // ① domain 只依赖接口，彻底隔离 Aviator jar！
+        if (result == null) {
+            return original;
+        }
+        result = result.setScale(2, RoundingMode.HALF_UP);     // ② 统一四舍五入保留 2 位小数
+        if (result.compareTo(BigDecimal.ZERO) &lt;= 0) {
+            return new BigDecimal("0.01");                     // ③ 资损红线：到手价绝不为负也不为 0（防 0 元购！）
+        }
+        return result.min(original);                           // ④ 体验红线：配错 1.2 折也绝不比原价贵！
+    }
+}
+
+// 【2】自动注册策略工厂：新增策略类只需加 @Component，工厂 0 改动
+@Component
+public class DiscountStrategyFactory {
+
+    // ⑤ 用 EnumMap 代替 HashMap：底层是按枚举 ordinal 索引的定长数组，O(1) 无哈希碰撞、零扩容！
+    private final Map&lt;DiscountType, DiscountStrategy&gt; strategies = new EnumMap&lt;&gt;(DiscountType.class);
+
+    public DiscountStrategyFactory(List&lt;DiscountStrategy&gt; candidates) {
+        for (DiscountStrategy strategy : candidates) {         // ⑥ Spring 自动注入全部实现 Bean
+            strategies.put(strategy.supportType(), strategy);
+        }
+    }
+
+    public DiscountStrategy get(DiscountType type) {
+        DiscountStrategy strategy = strategies.get(type);
+        if (strategy == null) {
+            throw new IllegalStateException("优惠类型缺少策略实现: " + type); // ⑦ 缺实现 Fail-Fast
+        }
+        return strategy;
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行深挖：4 个经得起面试放大镜考量的细节</div>
+        <div class="anno-item">
+          <span class="anno-badge">① 依赖倒置隔离 Aviator</span>
+          <div class="anno-body"><code>BaseDiscountStrategy</code> 位于 <code>groupbuy-domain</code>，它接收的是领域端口接口 <code>MarketExprEvaluator</code>，<strong>领域层完全不认识 Aviator</strong>（被 ArchUnit 守卫）。将来就算把 Aviator 换成 QLExpress 或 SpEL，领域代码一行不动。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">③④ 双向价格护栏</span>
+          <div class="anno-body">下限锁死 <code>new BigDecimal("0.01")</code>（注意传字符串 <code>"0.01"</code> 而非 <code>double 0.01</code>，防二进制浮点精度尾数！），上限用 <code>result.min(original)</code> 兜底。哪怕运营误把 8 折配成 <code>price * 8</code>，用户最多也只付原价。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">⑤ EnumMap 细节加分</span>
+          <div class="anno-body">Key 是枚举 <code>DiscountType</code> 时用 <code>EnumMap</code> 而不是 <code>HashMap</code>：无需计算 <code>hashCode()</code>、没有拉链/红黑树开销、直接数组下标取值，且单测 <code>DiscountStrategyTest</code> 里专门校验了“枚举里每登记一个类型，工厂里必须存在实现，漏实现直接红灯”。</div>
+        </div>
+      </div>
+
+      <h2>三、源码深挖 ②：<code>AviatorExprEvaluator</code> 沙箱防 RCE 与 JFR 压测 CPU 救命修复</h2>
+      <p>在生产环境执行数据库里配置的动态脚本，如果不做沙箱隔离，一旦后台账号被盗或运营被诱导填入 <code>new java.lang.ProcessBuilder('rm','-rf','/').start()</code>，攻击者直接拿到服务器 Shell（远程代码执行 RCE）！再看 <code>groupbuy-infrastructure/.../expr/AviatorExprEvaluator.java</code> 的 5 道安全与性能防线：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>AviatorExprEvaluator.java（100% 仓库真实源码 · 沙箱安全 + ASM 编译缓存）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="8,10-12,14-15,17,28">@Component
+public class AviatorExprEvaluator implements MarketExprEvaluator {
+
+    private static final int MAX_EXPR_LENGTH = 256;          // ① 与 DB 列宽一致，拒绝超长表达式 DoS
+    private AviatorEvaluatorInstance evaluator;
+
+    @PostConstruct
+    void init() {
+        evaluator = AviatorEvaluator.newInstance();          // ② 独立实例，绝不污染全局默认单例
+        // ③ 三重沙箱禁令：封死 new 对象、模块加载、词法作用域，彻底堵死反射与 RCE
+        evaluator.disableFeature(Feature.NewInstance);
+        evaluator.disableFeature(Feature.Module);
+        evaluator.disableFeature(Feature.LexicalScope);
+        // ④ 金额铁律：表达式里的 0.8 等浮点字面量强制解析为 BigDecimal，杜绝 double 精度污染！
+        evaluator.setOption(Options.ALWAYS_PARSE_FLOATING_POINT_NUMBER_INTO_DECIMAL, true);
+        evaluator.setOption(Options.MATH_CONTEXT, MathContext.DECIMAL64);
+        // ⑤ 编译为 JVM 字节码执行（ASM）
+        evaluator.setOption(Options.OPTIMIZE_LEVEL, AviatorEvaluator.COMPILE);
+    }
+
+    @Override
+    public BigDecimal evaluate(String expr, Map&lt;String, Object&gt; env) {
+        if (expr == null || expr.isBlank()) throw new IllegalArgumentException("marketExpr 为空");
+        if (expr.length() &gt; MAX_EXPR_LENGTH) throw new IllegalArgumentException("marketExpr 超长: " + expr.length());
+        // ⑥ 救命参数 cached=true：按表达式文本进实例内 LRU 缓存；热改表达式文本自然 miss 重编译！
+        Object result = evaluator.execute(expr, env, true);
+        if (result instanceof BigDecimal bd) return bd;
+        if (result instanceof Number num) return BigDecimal.valueOf(num.doubleValue());
+        throw new IllegalStateException("表达式结果非数值: " + result);
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 逐行深挖：压测 JFR 抓出的真实 CPU 杀手</div>
+        <div class="anno-item">
+          <span class="anno-badge">③ 沙箱防 RCE</span>
+          <div class="anno-body"><code>AviatorExprEvaluatorTest</code> 中专门写了 7 个沙箱单测，验证 <code>new java.io.File(...)</code>、<code>use java.lang.Runtime</code>、超 256 字符表达式全部在编译/执行期被硬拒，仅放行纯算术与三元表达式（如 <code>price &gt;= 100 ? price - 20 : price</code>）。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">④ BigDecimal 解析开关</span>
+          <div class="anno-body">如果不开启 <code>ALWAYS_PARSE_FLOATING_POINT_NUMBER_INTO_DECIMAL</code>，表达式 <code>price * 0.8</code> 里的 <code>0.8</code> 会被当成 IEEE 754 <code>double</code>（实际是 <code>0.8000000000000000444...</code>），遇到大金额或边界舍入直接差 1 分钱！</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">⑥ JFR 压测真案例</span>
+          <div class="anno-body"><strong>为什么第 26 行第三个参数 <code>cached = true</code> 价值千金？</strong> 早期压测（M6-B）用 JFR 火焰图采样发现：未开缓存时，每一次试算请求都在重复做 <code>词法分析 → 语法树 → ASM 动态生成字节码类</code>，不仅吃掉读链路 CPU 大头，还会频繁往 Metaspace 灌入临时匿名类引发 Full GC！开启 <code>cached = true</code> 后，同一表达式只编译一次复用字节码；运营改库热更 <code>price * 0.8</code> 时因文本变了自然 miss 重编译，性能与热更零冲突！</div>
+        </div>
+      </div>
+
+      <h2>四、M8 扩展性真实实测与意外抓出的“假 PASS”测试反模式</h2>
+      <p>为了证明这套架构不是纸上谈兵，仓库里写了可复现脚本 <code>scripts/demo/m8-extension-demo.sh</code>，实测了两条扩展路径（以下数据全部摘自 <code>docs/dev/M8-扩展性演示.md</code> 真实运行记录）：</p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>TieredFullReductionStrategy.java（M8 路径二：96 行代码接入“阶梯满减 JD”）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1,7,14-17,22-33">@Component                                                    // ① 加个类挂 @Component，工厂自动注册！
+public class TieredFullReductionStrategy extends BaseDiscountStrategy {
+
+    @Override
+    public DiscountType supportType() { return DiscountType.JD; } // ② 仅在 DiscountType 枚举 +1 行白名单
+
+    @Override
+    public BigDecimal calculate(DiscountPlan plan, Map&lt;String, Object&gt; env, MarketExprEvaluator evaluate) {
+        BigDecimal unitPrice = (BigDecimal) env.get("price");
+        int count = env.get("count") instanceof Integer i &amp;&amp; i &gt; 0 ? i : 1;
+        BigDecimal reduce = pickTierReduce(plan.marketExpr(), count); // 解析 "2:20;3:40" 取满足的最高档
+        if (unitPrice == null || reduce == null) return null; // ③ 未达最低档返回 null → 回落原价
+        // ④ 严格对齐全项目“单价口径”：(原单价×件数 - 最高档减额) ÷ 件数，保留 2 位四舍五入
+        BigDecimal unit = unitPrice.multiply(BigDecimal.valueOf(count))
+                .subtract(reduce)
+                .divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
+        return unit.compareTo(BigDecimal.ZERO) &lt;= 0 ? new BigDecimal("0.01") : unit.min(unitPrice);
+    }
+
+    private BigDecimal pickTierReduce(String expr, int count) {
+        BigDecimal best = null; int bestTier = -1;
+        for (String tierText : expr.split(";")) {             // ⑤ 容错单条脏档位，不影响其他合法档位
+            String[] pair = tierText.trim().split(":");
+            if (pair.length != 2) continue;
+            try {
+                int tier = Integer.parseInt(pair[0].trim());
+                BigDecimal reduce = new BigDecimal(pair[1].trim());
+                if (count &gt;= tier &amp;&amp; tier &gt; bestTier) { bestTier = tier; best = reduce; }
+            } catch (NumberFormatException ignored) {}
+        }
+        return best;
+    }
+}</pre>
+      </div>
+      <div class="anno-list">
+        <div class="anno-title">🔍 M8 真实实测数据与工程权衡</div>
+        <div class="anno-item">
+          <span class="anno-badge">实测输出</span>
+          <div class="anno-body"><strong>路径一（0 行代码）</strong>：改库 <code>market_expr='price * 0.8'</code>，同进程 PID <code>6024</code> 价格从 <code>100.00 → 80.00</code>。<br><strong>路径二（阶梯满减 <code>2:20;3:40</code>）</strong>：1 件 → <code>100.00</code>；2 件 → <code>(200-20)/2 = 90.00</code>；3 件 → <code>(300-40)/3 = 86.67</code>。</div>
+        </div>
+        <div class="anno-item">
+          <span class="anno-badge">为什么保留 1 行枚举？</span>
+          <div class="anno-body">面试官可能挑刺：“你不是说加 1 个类就行，怎么还改了 1 行 <code>DiscountType</code> 枚举？” <strong>高分反杀回答</strong>：那 1 行是有意保留的<strong>类型白名单成本</strong>——数据库里的 <code>discount_type</code> 字符串在加载期经过 <code>DiscountType.of(code)</code> 校验，配错成 <code>"JDD"</code> 在加载瞬间就 Fail-Fast 暴露，而不是等到用户下单求值时才炸；若为了所谓“纯 1 文件”放弃枚举改用裸 String，会丢失全部编译期类型安全！</div>
+        </div>
+      </div>
+
+      <div class="story-box">
+        <div class="callout-title">🐛 极具含金量的复盘故事：M8 演示脚本里抓出的“假 PASS”测试缺陷</div>
+        <p>在 M7 收尾重跑自动化验证脚本时，发现了一个比报错更危险的 Bug：脚本把 3 档阶梯满减全算成了 <code>80.00</code>（因为上次中断残留了旧 <code>ZK</code> 计划，且准备 SQL 用了 <code>WHERE NOT EXISTS</code> 导致新 <code>JD</code> 计划根本没插进去！），可脚本居然输出了绿色 <strong>PASS</strong>！</p>
+        <p><strong>排查根因</strong>：脚本原来的断言写的是 <code>grep -q "86.67"</code>，而打印日志那一行本来就写着 <code>3 件 → 80.00 [期望 86.67]</code>——<code>grep</code> 匹配到了自己打印出来的“期望值”字符串，<strong>永远恒真！</strong> 修复后改为精确比对实际值 vs 期望值，并故意做了一次<strong>变异体反向验证</strong>（把期望值改成 <code>99.99</code> 确认脚本真的能报 <code>FAIL</code>）：<em>“不能失败的测试，根本没有在测试。”</em></p>
+      </div>
+
+      <div class="bagu-section">
+        <div class="bagu-head">
+          <h2>📚 基于本课真实源码的大厂连环面试追问</h2>
+          <a class="wiki-pill" href="10-middleware-nginx-pgvector-aviator.html">技术百科 · Aviator 规则引擎精讲 →</a>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 面试官追问：“如果你们线上大量不同运营创建了 10 万条完全不重复的 Aviator 表达式，开启 <code>cached=true</code> 会不会把 JVM Metaspace 打爆 OOM？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p><strong>极其精准的高级追问！</strong> Aviator <code>COMPILE</code> 模式下每条新表达式都会通过 ASM 动态生成一个 <code>Class</code> 加载进 Metaspace。如果表达式里把用户 ID 或时间戳拼进文本（如 <code>price - 10 /* uid=12345 */</code>），缓存就会无限膨胀引发 Metaspace OOM！</p>
+            <p><strong>两大治理铁律</strong>：① <strong>表达式模板化 + 变量走 <code>env</code> Map 传参</strong>（<code>price * 0.8</code> 只有几十种模板，变化的参数永远放 <code>env</code> 不拼字符串）；② 生产开启 Aviator <strong>LRU 上限缓存</strong>（<code>useLRUExpressionCache(maxCapacity)</code>）配合独立 <code>ClassLoader</code> 回收淘汰类，彻底杜绝 Metaspace 泄漏。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 面试官追问：“为什么用 Aviator 而不是 Spring 原生自带的 SpEL（Spring Expression Language）？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>性能差距</strong>：SpEL 默认是解释执行（虽然支持编译模式但限制多），高并发试算读链路吞吐弱于直接 ASM 编译字节码的 Aviator。</li>
+              <li><strong>安全沙箱成本</strong>：SpEL 默认 <code>StandardEvaluationContext</code> 权力极大（可访问任意 Spring Bean 和静态方法 <code>T(java.lang.Runtime)</code>），历史上频发高危 RCE 漏洞；Aviator 可以用独立实例 + <code>disableFeature</code> 精准裁剪出纯算术/三元子集，安全边界更清晰可控。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 面试官追问：“你们 <code>TieredFullReductionStrategy</code> 3 件满减算出来 <code>(300-40)/3 = 86.67</code>，如果用户买 3 件总实付 <code>86.67 × 3 = 260.01</code> 多出来 1 分钱怎么办？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <div class="qa-a">
+            <p>这正是我们把系统演进到 <strong>v3.1（Stage 7）整数分末行尾差算法（<code>CouponAllocator</code>）</strong>的直接导火索！在首版单价口径里（且 <code>TrialQryExe</code> 守住一单 1 份），不会出现乘件数放大尾差；一旦放开“一笔订单包含多张券（如 3 张券实付 100 元）且支持按张部分退款”，就绝对不能再按单价四舍五入，必须改为以<strong>整数分（<code>10000 分</code>）</strong>做整除分摊（<code>3333, 3333, 3334</code>），把余数 1 分精确吸收到末行，保证分摊总和严格等于实付总额！</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="verify-box">
+        <div class="verify-title">🚀 优惠引擎吃透了！下一篇直击 M2 最容易出线上 P0 事故的“缓存三防 + 640MB 大 Key 位图分片 + Redis 断连降级”</div>
+        下一篇逐行拆解 <code>ActivityRepositoryImpl</code> 与 <code>CrowdBitmapCoord</code> 真实源码，复盘 3 个真实代码审查与故障注入 Bug：<a href="p12-m2-cache-three-guards-bitmap.html">前往下一篇：Redis 缓存三防、位图高位分片与故障降级自愈 →</a>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本篇目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>
