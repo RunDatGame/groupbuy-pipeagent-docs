@@ -1,14 +1,14 @@
 (function () {
   window.COURSE_STAGES = [
     { id: 'all', name: '全部 34 篇', track: 'all' },
-    { id: 's0', name: '阶段〇：计算机基石（计网/OS/计组/算法）', track: 'wiki' },
+    { id: 's0', name: '阶段〇：计算机基石', track: 'wiki' },
     { id: 's1', name: '阶段一：Java 核心与 JVM', track: 'wiki' },
-    { id: 's2', name: '阶段二：Java 后端、Spring 与设计模式', track: 'wiki' },
-    { id: 's3', name: '阶段三：数据库与核心中间件', track: 'wiki' },
-    { id: 's4', name: '阶段四：AI、商业架构、Git 与系统设计', track: 'wiki' },
-    { id: 'p3', name: '🔥 Stage 3：M2+M8 营销试算、Aviator 沙箱与缓存三防（3 篇硬核源码）', track: 'devlog' },
-    { id: 'p1', name: '🚀 Stage 1：M1 零依赖骨架与工程防线（01~07 课）', track: 'devlog' },
-    { id: 'p2', name: '🐳 Stage 2：Docker、配置调优与数据库基线（08~09 课）', track: 'devlog' }
+    { id: 's2', name: '阶段二：Web、Spring 与设计模式', track: 'wiki' },
+    { id: 's3', name: '阶段三：数据库与中间件', track: 'wiki' },
+    { id: 's4', name: '阶段四：AI、商业架构与面经', track: 'wiki' },
+    { id: 'p1', name: 'Stage 1：M1 工程骨架（01~07 课）', track: 'devlog' },
+    { id: 'p2', name: 'Stage 2：Docker 与数据库（08~09 课）', track: 'devlog' },
+    { id: 'p3', name: '🔥 Stage 3：M2+M8 试算、Aviator 与缓存三防（3 篇）', track: 'devlog' }
   ];
 
   window.COURSE_CHAPTERS = [
@@ -438,6 +438,20 @@
     }
   ];
 
+  window.DESIGN_READER_PAGES = [
+    { num: '读本 01', group: '跑通现有项目', file: '01-start.html', title: '从 Controller 跟到 JSON', desc: '首次跑通 Java 接口，沿着 /ping 与 /info 认识 7 模块调用链。', keywords: '设计读本 controller json ping info 七个模块 mockmvc' },
+    { num: '读本 02', group: '跑通现有项目', file: '01b-environment.html', title: '配好环境，读懂数据库变更', desc: '定位启动错误，查 Flyway 迁移历史和 MySQL 实际表结构。', keywords: '设计读本 环境 docker flyway mysql 表结构' },
+    { num: '读本 03', group: '跑通现有项目', file: '02-trade.html', title: '试算与锁单', desc: '分清 Redis 缓存、MySQL 库存、订单和预占各自管什么。', keywords: '设计读本 试算 锁单 redis 库存 订单 预占' },
+    { num: '读本 04', group: '跑通现有项目', file: '02b-payment.html', title: '模拟支付、成团与发券', desc: '沿着支付回调、Outbox、RabbitMQ 与消费幂等跟完正向闭环。', keywords: '设计读本 支付 回调 成团 outbox rabbitmq 发券 幂等' },
+    { num: '读本 05', group: '实现 v3.1 履约升级', file: '03-fulfillment.html', title: '让一笔订单发出三张券', desc: '以“100 元 3 张券”为例：按整数分摊与末行尾差把金额随券存下来。', keywords: '设计读本 v3.1 券包 三张券 100元 分摊 尾差 整数分' },
+    { num: '读本 06', group: '实现 v3.1 履约升级', file: '03b-redeem.html', title: '扫码、记账与反核销', desc: '画清同事务同步记账边界，测试并发核销互斥与 60m 冷静期撤销。', keywords: '设计读本 v3.1 扫码 核销 同步记账 反核销 冷静期 冲正' },
+    { num: '读本 07', group: '实现 v3.1 履约升级', file: '03c-refund.html', title: '部分退款与异常恢复', desc: '用原退款号查单，理解退款六状态机与防重复打款三条写入防线。', keywords: '设计读本 v3.1 部分退款 六状态 异常恢复 幂等 查单' },
+    { num: '读本 08', group: '门店出账、对账与发布', file: '04-settlement.html', title: '算清门店该收多少钱', desc: '从服务费算到跨日游标批次出账，再做全库资金守恒核验。', keywords: '设计读本 v3.1 清结算 门店日结 服务费 游标 资金守恒' },
+    { num: '读本 09', group: '门店出账、对账与发布', file: '04b-reconcile.html', title: '对账差异怎么发现和处理', desc: '构造模拟渠道账单，精准抓出漏记长款、重复短款与差一分钱。', keywords: '设计读本 v3.1 对账 双向对账 长款 短款 差异' },
+    { num: '读本 10', group: '门店出账、对账与发布', file: '05-merchant.html', title: '从商家建活动到 AI 草稿', desc: '理解门店授权隔离、发布快照与 AI Copilot 人工确认流。', keywords: '设计读本 商家 门店 活动 ai copilot 草稿 授权' },
+    { num: '读本 11', group: '门店出账、对账与发布', file: '06-review.html', title: '从测试到项目复盘', desc: '按验收清单端到端演示，并回答关于库存、消息、核销与退款的追问。', keywords: '设计读本 测试 验收 复盘 面试追问 演示' }
+  ];
+
   const savedTheme = localStorage.getItem('study_blog_theme') || 'light';
   document.documentElement.setAttribute('data-theme', savedTheme);
 
@@ -480,16 +494,25 @@
     const curTrack = curObj ? (curObj.stage.startsWith('p') ? 'devlog' : 'wiki') : 'wiki';
 
     if (topbar) {
+      const prefix = isChapter ? '../' : '';
+      const params = new URLSearchParams(window.location.search);
+      const urlTrack = params.get('track') || '';
+      const activeHome = !isChapter && !urlTrack ? 'active' : '';
+      const activeDevlog = (isChapter && curTrack === 'devlog') || (!isChapter && urlTrack === 'devlog') ? 'active' : '';
+      const activeWiki = (isChapter && curTrack === 'wiki') || (!isChapter && urlTrack === 'wiki') ? 'active' : '';
       topbar.className = 'topbar';
-      const backUrl = isChapter && curTrack === 'devlog' ? '../index.html?track=devlog' : homeHref;
-      const backLabel = isChapter && curTrack === 'devlog' ? '🚀 返回连载专栏总览' : '🏠 返回总览';
       topbar.innerHTML = `
         <a class="brand" href="${homeHref}">
           <span class="brand-logo">学</span>
-          <span>Java 全栈百科 &amp; 项目实战连载</span>
+          <span>团购项目 &amp; Java 知识库</span>
         </a>
+        <nav class="topbar-nav" aria-label="全站主导航">
+          <a class="topbar-link ${activeHome}" href="${prefix}index.html">首页</a>
+          <a class="topbar-link ${activeDevlog}" href="${prefix}index.html?track=devlog">项目源码精讲</a>
+          <a class="topbar-link" href="${prefix}project-design/index.html">项目设计读本</a>
+          <a class="topbar-link ${activeWiki}" href="${prefix}index.html?track=wiki">技术百科八股</a>
+        </nav>
         <div class="topbar-actions">
-          ${isChapter ? `<a class="btn" href="${backUrl}">${backLabel}</a>` : ''}
           <button class="btn" id="theme-toggle" type="button" onclick="toggleTheme()">🌙 夜间模式</button>
         </div>
       `;
@@ -497,13 +520,8 @@
 
     const sidebar = document.getElementById('site-sidebar');
     if (sidebar) {
-      const stages = window.COURSE_STAGES.filter(s => s.id !== 'all');
-      // Put current track stages first in sidebar
-      const orderedStages = [
-        ...stages.filter(s => s.track === curTrack),
-        ...stages.filter(s => s.track !== curTrack)
-      ];
-      const groupedHtml = orderedStages.map((st, idx) => {
+      const trackStages = window.COURSE_STAGES.filter(s => s.id !== 'all' && s.track === curTrack);
+      const groupedHtml = trackStages.map(st => {
         const items = window.COURSE_CHAPTERS.filter(c => c.stage === st.id);
         const rows = items.map(ch => {
           const done = localStorage.getItem('study_done_' + ch.id) === '1' ? '✓' : '';
@@ -513,11 +531,14 @@
             <span style="font-size:12px;color:var(--success);font-weight:800;">${done}</span>
           </a>`;
         }).join('');
-        const sep = idx > 0 && st.track !== orderedStages[idx - 1].track
-          ? '<hr style="border:none;border-top:1px dashed var(--border);margin:14px 4px;">' : '';
-        return `${sep}<div class="side-title" style="margin-top:14px;">${st.name}</div>${rows}`;
+        return `<div class="side-title" style="margin-top:14px;">${st.name}</div>${rows}`;
       }).join('');
-      sidebar.innerHTML = groupedHtml;
+      const otherLinks = curTrack === 'devlog'
+        ? `<a href="../project-design/index.html">📖 切换到：团购项目设计读本 (11 篇)</a>
+           <a href="../index.html?track=wiki">📚 切换到：技术百科与八股 (22 篇)</a>`
+        : `<a href="../index.html?track=devlog">🔥 切换到：项目源码精讲 (12 篇)</a>
+           <a href="../project-design/index.html">📖 切换到：团购项目设计读本 (11 篇)</a>`;
+      sidebar.innerHTML = groupedHtml + `<div class="sidebar-switch">${otherLinks}</div>`;
     }
 
     const footer = document.getElementById('chapter-footer');

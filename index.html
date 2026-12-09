@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Java 后端全栈学习百科 &amp; 团购项目从 0 到 1 实战连载</title>
+  <title>团购项目实战剖析 &amp; Java 后端知识库</title>
   <link rel="stylesheet" href="assets/style.css" />
   <script defer src="assets/app.js"></script>
 </head>
@@ -13,66 +13,49 @@
   <div class="home-wrap">
     <section class="hero-banner">
       <div class="tag-row">
-        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">对齐简历全部技能 · 替代网课与零散面经</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">两大独立板块 · 技术百科 (22 篇) + 团购从 0 到 1 实战连载 (Stage 1 已更 7 篇)</span>
+        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">group-buy-platform &amp; PipeScope 实战基地</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">三大清晰板块 · 源码精讲 (12) · 设计读本 (11) · 技术百科 (22)</span>
       </div>
-      <h1>Java 后端与 AI 应用开发 · 零基础到校招通关学习百科</h1>
+      <h1>团购项目源码深度剖析 &amp; Java 全栈知识库</h1>
       <p>
-        完全对齐个人简历与两大实战项目（<strong>group-buy-platform</strong> &amp; <strong>PipeScope</strong>）。每篇均涵盖「零基础上手语法/SQL + 底层原理与原画 SVG 图解 + 双项目源码级对接 + 校招连环追问 Q&amp;A」，彻底告别走马观花，直通大厂二三面！
+        通用入门基础推荐直接看小林 coding / 二哥 / JavaGuide；本站聚焦外部公开博客永远没有的 <strong><code>group-buy-platform</code> 真实源码、高并发坑、审查修复与压测实证</strong>，并配套 11 篇端到端设计读本与 22 篇校招技术百科。
       </p>
       <div class="search-box">
-        <input id="search-input" type="search" placeholder="全站秒搜考点（如：窗口函数、伪共享、三级缓存、git rebase、rag、雪花算法、秒杀）..." />
+        <input id="search-input" type="search" placeholder="全站 45 篇秒搜（如：责任链、Aviator、位图分片、部分退款、对账、MVCC、虚拟线程）..." />
       </div>
-      <div id="progress-summary" style="margin-top:16px;font-size:13.5px;color:#cbd5e1;"></div>
-    </section>
-
-    <div class="callout info" style="margin-bottom:20px;">
-      <div class="callout-title">🗺️ 五阶段体系化全栈路线（22 篇 · 全面覆盖数据库基础、计算机组成、Git 与全部高阶八股）</div>
-      <div style="font-size:13.5px;color:var(--text-muted);line-height:1.78;">
-        <strong>阶段〇 计算机基石</strong>：计网（IP/NAT/TCP/HTTPS）→ 操作系统（进程调度/虚拟内存/epoll/Linux）→ <strong>计组（补码/伪共享/DMA）</strong> → 数据结构与 Hot 12 全代码模板<br>
-        <strong>阶段一 Java 核心源码</strong>：基础/位运算/IO/代理/SPI → HashMap 1.7/1.8 拆链与并发集合 → 线程4写法/锁升级/AQS/虚拟线程与 JVM GC 调优<br>
-        <strong>阶段二 后端与架构模式</strong>：Web MVC/CORS/安全 → JDBC/HikariCP/MyBatis-Plus → Spring 自动装配/三级缓存/事务7失效 → SOLID 与 11 大设计模式代码<br>
-        <strong>阶段三 数据库与中间件</strong>：Redis（CLI/Pipeline/Lua/高可用）→ <strong>数据库与 SQL 全能课（上）</strong> → <strong>MySQL InnoDB/MVCC/锁/主从分表（下）</strong> → MQ/Outbox → 微服务/雪花ID → Nginx/PgVector/Aviator<br>
-        <strong>阶段四 AI、商业与实战收官</strong>：PipeScope Spring AI/MCP/RAG → 商业部分退款/反核销/不可变对账 → <strong>Git 团队流/Docker 多阶段</strong> → 高频系统设计与 30 分钟双项目讲稿
-      </div>
-    </div>
-
-    <section class="callout info" aria-labelledby="project-design-heading">
-      <h2 class="callout-title" id="project-design-heading">团购项目设计读本</h2>
-      <p>用一笔订单学会拼团、支付、发券和核销，再读 v3.1 的部分退款、门店账单与对账设计。每篇都有源码入口和动手检查。</p>
-      <a class="btn btn-primary" href="project-design/index.html">打开设计读本</a>
+      <div id="progress-summary" style="margin-top:14px;font-size:13px;color:#cbd5e1;"></div>
     </section>
 
     <div class="track-bar" id="track-bar">
       <button type="button" class="track-card devlog" data-track="devlog">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill purple">🔥 项目核心源码深度剖析 · 真实代码/踩坑/压测</span>
-          <span style="font-size:12px;font-weight:700;color:var(--accent);">M2+M8 已更 · 12 篇实战</span>
+          <span class="pill purple">🔥 核心主打 · 源码与踩坑</span>
+          <span style="font-size:12px;font-weight:700;color:var(--accent);">12 篇（含 M2+M8）</span>
         </div>
-        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">《餐饮团购平台 · 硬核源码、并发坑与架构权衡精讲》</div>
-        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">聚焦外部公开博客永远没有的项目真东西：M2 聚合快照与 4 节责任链、Aviator 防 RCE 沙箱与 M8 实测、640MB→2MB 位图分片与 P1-06 故障降级自愈，以及 Stage 1 骨架索引。</div>
+        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">项目源码深度剖析</div>
+        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">直插仓库真实代码：M2 聚合快照与责任链、Aviator 防 RCE 沙箱、640MB→2MB 位图分片、P1-06 降级修复及 M1 骨架。</div>
+      </button>
+
+      <button type="button" class="track-card reader" data-track="reader">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span class="pill green">📖 业务全貌 · 端到端读本</span>
+          <span style="font-size:12px;font-weight:700;color:var(--success);">11 篇完整闭环</span>
+        </div>
+        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">团购项目设计读本</div>
+        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">用“100 元 3 张券”一笔订单串起拼团、支付、发券、核销，以及 v3.1 部分退款、反核销、门店日结与双边对账。</div>
       </button>
 
       <button type="button" class="track-card wiki" data-track="wiki">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill">📚 基础与八股主板块 · 已完结</span>
+          <span class="pill">📚 八股速查 · 已完结</span>
           <span style="font-size:12px;font-weight:700;color:var(--primary);">22 篇体系课</span>
         </div>
-        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">《Java 后端与 AI 全栈校招技术百科》</div>
-        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">计网/OS/计组/算法、Java 源码 JVM、Spring/设计模式、SQL+InnoDB、Redis/MQ/微服务、Spring AI RAG 与面经。</div>
-      </button>
-
-      <button type="button" class="track-card" data-track="all">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill green">🌐 混合总览与全站搜索</span>
-          <span style="font-size:12px;font-weight:700;color:var(--success);">共 34 篇</span>
-        </div>
-        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">全站检索 &amp; 学习打卡进度大盘</div>
-        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">跨两板块同时按关键字检索全部文章、图表、SQL 与手撕代码模板。</div>
+        <div style="font-size:16.5px;font-weight:800;margin-bottom:4px;">Java 后端与 AI 技术百科</div>
+        <div style="font-size:13px;color:var(--text-muted);line-height:1.55;">计网/OS/计组/算法、Java 源码 JVM、Spring/设计模式、SQL+InnoDB、Redis/MQ、Spring AI RAG 与 30 分钟面试讲稿。</div>
       </button>
     </div>
 
-    <div id="stage-tabs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;"></div>
+    <div id="stage-tabs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;align-items:center;"></div>
 
     <section class="grid-cards" id="chapter-grid"></section>
   </div>
@@ -86,8 +69,8 @@
       const trackBar = document.getElementById('track-bar');
 
       const params = new URLSearchParams(window.location.search);
-      let currentTrack = params.get('track') || 'all';
-      if (!['all', 'wiki', 'devlog'].includes(currentTrack)) currentTrack = 'all';
+      let currentTrack = params.get('track') || 'devlog';
+      if (!['devlog', 'reader', 'wiki'].includes(currentTrack)) currentTrack = 'devlog';
       let currentStage = 'all';
 
       function renderTracks() {
@@ -100,22 +83,26 @@
         btn.addEventListener('click', () => {
           currentTrack = btn.getAttribute('data-track');
           currentStage = 'all';
+          input.value = '';
           renderTracks();
           renderTabs();
-          renderCards(input.value);
+          renderCards('');
         });
       });
 
       function renderTabs() {
-        const stages = (window.COURSE_STAGES || []).filter(st => {
-          if (st.id === 'all') return true;
-          if (currentTrack === 'all') return true;
-          return st.track === currentTrack;
-        });
+        if (currentTrack === 'reader') {
+          tabsWrap.innerHTML = `
+            <a class="btn btn-primary" href="project-design/index.html">📖 进入沉浸式《团购项目设计读本》总览 →</a>
+            <span style="font-size:13px;color:var(--text-faint);">下方可直接点开全部 11 篇读本章节，或上方搜索框跨全站检索</span>
+          `;
+          return;
+        }
+        const stages = (window.COURSE_STAGES || []).filter(st => st.id === 'all' || st.track === currentTrack);
         tabsWrap.innerHTML = stages.map(st => {
           const active = st.id === currentStage ? 'btn-primary' : '';
           const label = st.id === 'all'
-            ? (currentTrack === 'devlog' ? '本专栏全部已更篇目' : (currentTrack === 'wiki' ? '技术百科全部 22 篇' : st.name))
+            ? (currentTrack === 'devlog' ? '全部 12 篇源码精讲' : '全部 22 篇技术百科')
             : st.name;
           return `<button type="button" class="btn ${active}" data-stage="${st.id}">${label}</button>`;
         }).join('');
@@ -132,52 +119,105 @@
         const q = (filter || '').trim().toLowerCase();
         const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         const chapters = window.COURSE_CHAPTERS || [];
+        const readerPages = window.DESIGN_READER_PAGES || [];
+
         let doneCount = 0;
         chapters.forEach(c => {
           if (localStorage.getItem('study_done_' + c.id) === '1') doneCount++;
         });
-        summary.innerHTML = `📊 当前学习进度：<b>${doneCount} / ${chapters.length}</b> 个专题已打勾掌握（进度自动保存在本机浏览器）`;
+        summary.innerHTML = `📊 源码与百科打卡进度：<b>${doneCount} / ${chapters.length}</b> 篇已掌握 · 另有 <b>${readerPages.length}</b> 篇端到端设计读本（进度自动保存在本机）`;
 
-        const matched = chapters.filter(c => {
-          const cTrack = c.stage.startsWith('p') ? 'devlog' : 'wiki';
-          if (currentTrack !== 'all' && cTrack !== currentTrack) return false;
-          if (currentStage !== 'all' && c.stage !== currentStage) return false;
-          if (!q) return true;
-          const hay = (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase();
-          return hay.includes(q);
-        });
-
-        if (!matched.length) {
-          grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">当前板块/阶段下没有找到包含「${esc(filter)}」的专题，试试切回“全站 ${chapters.length} 篇”或换个关键词。</div>`;
-          return;
-        }
-
-        grid.innerHTML = matched.map(c => {
-          const isDone = localStorage.getItem('study_done_' + c.id) === '1';
-          const numLabel = (c.num.startsWith('第') || c.num.startsWith('连载')) ? c.num : ('第 ' + c.num + ' 章');
-          return `
+        // When user types a search keyword, search seamlessly across ALL 3 pillars (45 pages)!
+        if (q) {
+          const matchedChapters = chapters.filter(c =>
+            (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase().includes(q)
+          );
+          const matchedReader = readerPages.filter(r =>
+            (r.title + ' ' + r.desc + ' ' + r.group + ' ' + r.keywords).toLowerCase().includes(q)
+          );
+          if (!matchedChapters.length && !matchedReader.length) {
+            grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">全站 45 篇中没有找到包含「${esc(filter)}」的内容，换个关键词试试。</div>`;
+            return;
+          }
+          const readerHtml = matchedReader.map(r => `
             <article class="chapter-card">
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <span class="pill ${c.badgeClass}">${c.badge}</span>
-                  <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};">
-                    ${isDone ? '✅ 已学完' : numLabel}
-                  </span>
+                  <span class="pill green">设计读本 · ${r.group}</span>
+                  <span style="font-size:12px;font-weight:700;color:var(--text-faint);">${r.num}</span>
                 </div>
-                <h3><a href="chapters/${c.file}" style="text-decoration:none;color:inherit;">${c.title}</a></h3>
-                <p>${c.desc}</p>
+                <h3><a href="project-design/${r.file}" style="text-decoration:none;color:inherit;">${r.title}</a></h3>
+                <p>${r.desc}</p>
               </div>
-              <div>
-                <div style="font-size:12px;color:var(--text-faint);background:var(--surface-alt);padding:6px 10px;border-radius:8px;margin-bottom:12px;">
-                  🔗 ${c.projectTag}
-                </div>
-                <div class="card-foot">
-                  <a class="btn btn-primary" href="chapters/${c.file}">开始阅读学习 →</a>
-                </div>
+              <div class="card-foot">
+                <a class="btn btn-primary" href="project-design/${r.file}">打开设计读本 →</a>
               </div>
             </article>
-          `;
-        }).join('');
+          `).join('');
+          const chHtml = matchedChapters.map(renderChapterCard).join('');
+          grid.innerHTML = chHtml + readerHtml;
+          return;
+        }
+
+        if (currentTrack === 'reader') {
+          grid.innerHTML = readerPages.map(r => `
+            <article class="chapter-card">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span class="pill green">${r.group}</span>
+                  <span style="font-size:12px;font-weight:700;color:var(--text-faint);">${r.num}</span>
+                </div>
+                <h3><a href="project-design/${r.file}" style="text-decoration:none;color:inherit;">${r.title}</a></h3>
+                <p>${r.desc}</p>
+              </div>
+              <div class="card-foot">
+                <a class="btn btn-primary" href="project-design/${r.file}">开始阅读 →</a>
+              </div>
+            </article>
+          `).join('');
+          return;
+        }
+
+        const matched = chapters.filter(c => {
+          const cTrack = c.stage.startsWith('p') ? 'devlog' : 'wiki';
+          if (cTrack !== currentTrack) return false;
+          if (currentStage !== 'all' && c.stage !== currentStage) return false;
+          return true;
+        });
+
+        // In devlog "all" view, put newest Stage 3 (p3) featured at the top while keeping tabs chronological
+        const ordered = (currentTrack === 'devlog' && currentStage === 'all')
+          ? [...matched.filter(c => c.stage === 'p3'), ...matched.filter(c => c.stage !== 'p3')]
+          : matched;
+
+        grid.innerHTML = ordered.map(renderChapterCard).join('');
+      }
+
+      function renderChapterCard(c) {
+        const isDone = localStorage.getItem('study_done_' + c.id) === '1';
+        const numLabel = (c.num.startsWith('第') || c.num.startsWith('M')) ? c.num : ('第 ' + c.num + ' 章');
+        return `
+          <article class="chapter-card">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span class="pill ${c.badgeClass}">${c.badge}</span>
+                <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};">
+                  ${isDone ? '✅ 已学完' : numLabel}
+                </span>
+              </div>
+              <h3><a href="chapters/${c.file}" style="text-decoration:none;color:inherit;">${c.title}</a></h3>
+              <p>${c.desc}</p>
+            </div>
+            <div>
+              <div style="font-size:12px;color:var(--text-faint);background:var(--surface-alt);padding:6px 10px;border-radius:8px;margin-bottom:12px;">
+                🔗 ${c.projectTag}
+              </div>
+              <div class="card-foot">
+                <a class="btn btn-primary" href="chapters/${c.file}">开始阅读 →</a>
+              </div>
+            </div>
+          </article>
+        `;
       }
 
       renderTracks();
