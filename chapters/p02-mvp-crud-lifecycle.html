@@ -96,15 +96,17 @@ CREATE TABLE t_order (
         </div>
       </div>
 
-      <div class="inline-kb">
-        <div class="inline-kb-head">关联底层原理：关系型数据库建模与 SQL 基础</div>
-        关于范式与反范式权衡、字符集 <code>utf8mb4</code> 选型以及复杂 <code>JOIN</code> 与窗口函数语法，可查阅对应专题：
-        <div class="kb-links">
-          <a class="kb-chip" href="02a-mysql-sql-foundations.html">原理 · 数据库设计规范与 MySQL 8 SQL 手册</a>
-          <a class="kb-chip" href="00h-cs-coa-architecture.html">原理 · IEEE 754 浮点精度误差根源</a>
-          <a class="kb-chip ext" href="https://dev.mysql.com/doc/refman/8.0/en/data-types.html" target="_blank" rel="noopener">↗ MySQL 8.0 官方数据类型文档</a>
+      <details class="kb-drawer">
+        <summary>基础原理：关系型数据库范式、DECIMAL 精度与 B+ 树联合索引最左前缀原则</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>范式与反范式</strong>：第一范式（1NF）要求列不可再分，第二/三范式（2NF/3NF）消除非主键列对主键的部分依赖与传递依赖以减少更新异常；但交易订单需故意冗余下单时的标题与单价快照，属于合理的反范式设计。</li>
+            <li><strong>浮点精度问题</strong>：IEEE 754 二进制浮点无法精确表达 <code>0.1</code>（二进制为无限循环小数），故金融金额必须采用十进制数组存储的 <code>DECIMAL</code> 或以最小货币单位“分”存储的 <code>BIGINT</code>。</li>
+            <li><strong>联合索引最左前缀</strong>：InnoDB 的 B+ 树索引按列声明顺序逐列排序。对于 <code>KEY idx_user_created (user_id, created_at)</code>，查询条件包含 <code>user_id = ?</code> 时可高效命中索引并天然按 <code>created_at</code> 有序，若跳过 <code>user_id</code> 直接查 <code>created_at</code> 则无法利用该索引。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="02a-mysql-sql-foundations.html">MySQL 建模与 SQL 完整附录</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/data-types.html" target="_blank" rel="noopener">MySQL 8.0 官方数据类型文档 ↗</a></div>
         </div>
-      </div>
+      </details>
 
       <!-- ==================== 二、标准三层架构职责与数据流转 ==================== -->
       <h2>二、标准单模块三层架构与模型职责划分</h2>
@@ -208,13 +210,17 @@ public interface ActivityMapper extends BaseMapper&lt;ActivityEntity&gt; {
         </div>
       </div>
 
-      <div class="inline-kb">
-        <div class="inline-kb-head">关联底层原理：JDBC 连接池与 MyBatis 持久层机制</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="00d-mybatis-data-access.html">原理 · JDBC、HikariCP 与 MyBatis-Plus 底层剖析</a>
-          <a class="kb-chip ext" href="https://baomidou.com/introduce/" target="_blank" rel="noopener">↗ MyBatis-Plus 官方文档</a>
+      <details class="kb-drawer">
+        <summary>基础原理：JDBC 连接池（HikariCP）与 MyBatis 预编译防 SQL 注入机制</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>连接池必要性</strong>：每次直接新建与关闭 MySQL TCP 连接均需经历三次握手、权限认证与会话初始化（耗时毫秒级）。Spring Boot 默认集成高性能连接池 <strong>HikariCP</strong>，在启动阶段预先建立固定数量的长连接并复用，显著降低单次查询开销。</li>
+            <li><strong><code>#{}</code> 与 <code>${}</code> 差异</strong>：MyBatis 将 <code>#{}</code> 替换为 JDBC <code>PreparedStatement</code> 的 <code>?</code> 参数占位符，由数据库在执行计划编译后再绑定参数值，用户输入永不会被解释为 SQL 语法；而 <code>${}</code> 为纯字符串拼接，仅限白名单校验后的动态表名/排序列名，严禁拼接用户输入。</li>
+            <li><strong>ORM 分工</strong>：单表常规读写优先使用 <code>BaseMapper</code> 与 <code>LambdaQueryWrapper</code>；涉及条件行锁扣减（CAS）或复杂聚合的 SQL 推荐显式编写原生 SQL 以便审查执行计划。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="00d-mybatis-data-access.html">JDBC、HikariCP 与 MyBatis 底层附录</a> · <a href="https://baomidou.com/introduce/" target="_blank" rel="noopener">MyBatis-Plus 官方文档 ↗</a></div>
         </div>
-      </div>
+      </details>
 
       <div class="step-head"><span class="step-num">3.2</span><h3>请求与响应契约：<code>CreateOrderRequest</code> 与 <code>OrderVO</code></h3></div>
       <p>
@@ -395,14 +401,17 @@ public class OrderController {
         </table>
       </div>
 
-      <div class="inline-kb">
-        <div class="inline-kb-head">延伸阅读：事务原理与架构规范</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="p03-common-types.html">05 · 统一响应信封与业务异常体系</a>
-          <a class="kb-chip" href="05-spring-security-ddd.html">原理 · Spring @Transactional 7 种常见失效场景</a>
-          <a class="kb-chip" href="02-mysql-innodb-tx.html">原理 · InnoDB 事务、MVCC 与行锁机制</a>
+      <details class="kb-drawer">
+        <summary>基础原理：事务 ACID 特性、隔离级别与 Spring 声明式事务动态代理机制</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>ACID 四特性</strong>：原子性（Atomicity，依靠 Undo Log 实现失败回滚）、一致性（Consistency）、隔离性（Isolation，依靠锁与 MVCC 实现）、持久性（Durability，依靠 Redo Log 顺序写盘保障崩溃恢复）。MySQL InnoDB 默认隔离级别为 <strong>可重复读（Repeatable Read）</strong>。</li>
+            <li><strong>Spring 事务代理</strong>：标注 <code>@Transactional</code> 的 Bean 会被 Spring AOP 包装为动态代理对象，方法调用前开启事务、正常返回后提交、捕获匹配异常后回滚。因此同类内部直接通过 <code>this.method()</code> 自调用、方法为 <code>private</code> 或内部捕获异常未重抛，均会导致事务切面失效。</li>
+            <li><strong>短事务原则</strong>：事务持有数据库连接期间严禁发起远程 HTTP/RPC 调用或耗时文件操作，避免占满 HikariCP 连接池引发级联超时。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="05-spring-security-ddd.html">Spring 事务机制附录</a> · <a href="02-mysql-innodb-tx.html">InnoDB 事务与锁附录</a></div>
         </div>
-      </div>
+      </details>
 
       <!-- ==================== 五、常见技术问题与面试要点 ==================== -->
       <h2>五、常见技术问题与面试要点</h2>

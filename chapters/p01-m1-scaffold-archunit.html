@@ -87,11 +87,13 @@
             </tbody>
           </table>
         </div>
-        <div class="kb-links">
-          <a class="kb-chip" href="05-spring-security-ddd.html">关联原理 · Spring Boot 自动装配与 DDD 分层</a>
-          <a class="kb-chip ext" href="https://maven.apache.org/guides/introduction/introduction-to-the-pom.html" target="_blank" rel="noopener">↗ Apache Maven POM 官方参考</a>
-          <a class="kb-chip ext" href="https://javaguide.cn/tools/maven/maven-core-concepts.html" target="_blank" rel="noopener">↗ JavaGuide Maven 核心知识</a>
-        </div>
+        <details class="kb-drawer" style="margin:12px 0 0;">
+          <summary>基础原理：Maven 依赖传递机制与自动装配扫描边界</summary>
+          <div class="kb-drawer-body">
+            <p>Maven 默认传递引入 <code>compile</code> 作用域的上游依赖（如 <code>groupbuy-domain</code> 依赖 <code>groupbuy-api</code>，会自动获得 <code>groupbuy-types</code>）；但 <code>test</code> 作用域与声明 <code>&lt;optional&gt;true&lt;/optional&gt;</code> 的依赖不会向下传递。合理控制依赖作用域是保持多模块类路径清洁的关键。</p>
+            <div class="kb-drawer-ref">延伸阅读：<a href="05-spring-security-ddd.html">Spring 自动装配与 DDD 附录</a> · <a href="https://maven.apache.org/guides/introduction/introduction-to-the-pom.html" target="_blank" rel="noopener">Apache Maven 官方 POM 参考 ↗</a></div>
+          </div>
+        </details>
       </div>
 
       <!-- ==================== 二、根 POM 解析 ==================== -->

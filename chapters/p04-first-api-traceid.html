@@ -133,14 +133,16 @@ Content-Type: application/json        # ④ 响应头：声明响应体媒体类
             </tbody>
           </table>
         </div>
-        <div class="kb-links">
-          <a class="kb-chip" href="00a-java-oop-core.html">关联原理 · Java 核心语法、Record 与泛型</a>
-          <a class="kb-chip" href="00e-cs-network.html">关联原理 · HTTP 与 TCP 协议</a>
-          <a class="kb-chip" href="00c-web-http-mvc.html">关联原理 · Spring MVC 完整执行流程</a>
-          <a class="kb-chip" href="05-spring-security-ddd.html">关联原理 · Spring IoC 与自动装配</a>
-          <a class="kb-chip ext" href="https://liaoxuefeng.com/books/java/oop/basic/index.html" target="_blank" rel="noopener">↗ 廖雪峰 Java 面向对象</a>
-          <a class="kb-chip ext" href="https://docs.spring.io/spring-framework/reference/core/beans.html" target="_blank" rel="noopener">↗ Spring IoC 官方参考</a>
-        </div>
+        <details class="kb-drawer" style="margin:12px 0 0;">
+          <summary>基础原理：TCP 三次握手、HTTP 无状态特性与 Spring Bean 生命周期概要</summary>
+          <div class="kb-drawer-body">
+            <ul>
+              <li><strong>网络传输基础</strong>：浏览器发出 HTTP 请求前需先通过 DNS 将域名解析为 IP，并经由 TCP 三次握手建立可靠连接；HTTP 本身无状态，服务端默认不记忆前后两次请求的关联，需要后续在 Stage 2 通过 Cookie/Session 或 JWT 维护用户身份。</li>
+              <li><strong>Spring Bean 生命周期</strong>：容器启动时依次完成“扫描类定义（BeanDefinition）→ 反射实例化 → 构造器/属性依赖注入 → 初始化回调（如 <code>@PostConstruct</code>）→ 必要时生成 AOP 代理 → 注册进单例池”，停机时再执行销毁回调。</li>
+            </ul>
+            <div class="kb-drawer-ref">延伸阅读：<a href="00e-cs-network.html">计算机网络附录</a> · <a href="00c-web-http-mvc.html">Spring MVC 附录</a> · <a href="https://docs.spring.io/spring-framework/reference/core/beans.html" target="_blank" rel="noopener">Spring IoC 官方文档 ↗</a></div>
+          </div>
+        </details>
       </div>
 
       <!-- ==================== 二、分层调用架构 ==================== -->

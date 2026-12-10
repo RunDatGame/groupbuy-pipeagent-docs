@@ -166,15 +166,13 @@
         </div>
       </div>
 
-      <div class="inline-kb">
-        <div class="inline-kb-head">延伸专题：多模块拆分与依赖治理</div>
-        两者底层均遵循“入口 → 业务 → 数据”的职责分离。多模块拆分的细节、POM 依赖管理与自动化分层校验位于 Stage 7：
-        <div class="kb-links">
-          <a class="kb-chip" href="p01-m1-scaffold-archunit.html">Maven 多模块与 POM 依赖治理</a>
-          <a class="kb-chip" href="p05-archunit-guard.html">ArchUnit 自动化架构守护</a>
-          <a class="kb-chip ext" href="https://javaguide.cn/system-design/framework/spring/spring-knowledge-and-questions-summary.html" target="_blank" rel="noopener">↗ JavaGuide Spring 架构参考</a>
+      <details class="kb-drawer">
+        <summary>基础原理：依赖倒置原则（DIP）与单模块向多模块的演进边界</summary>
+        <div class="kb-drawer-body">
+          <p><strong>依赖倒置原则</strong>要求高层业务逻辑不依赖低层技术实现（如 MyBatis、Redis 客户端），二者均依赖抽象接口。在单模块初期，业务逻辑与数据访问通过包名隔离即可满足效率；当团队规模与代码量扩大后，拆分为独立 Maven 子模块可借助编译器与 ArchUnit 杜绝跨层越界引用。</p>
+          <div class="kb-drawer-ref">延伸阅读：<a href="p01-m1-scaffold-archunit.html">第 12 篇 · Maven 多模块治理</a> · <a href="https://javaguide.cn/system-design/framework/spring/spring-knowledge-and-questions-summary.html" target="_blank" rel="noopener">JavaGuide Spring 架构参考 ↗</a></div>
         </div>
-      </div>
+      </details>
 
       <!-- ==================== 三、各阶段核心问题、解法与关联知识 ==================== -->
       <h2>三、各阶段需求演进与关联知识地图</h2>
@@ -188,23 +186,16 @@
         <li><strong>常规落地步骤</strong>：① 完成数据库基础建表（如活动表、订单表）；② 搭建单模块 Spring Boot 工程，实现标准三层 <code>Controller → Service → Mapper</code> 读写闭环；③ 引入统一响应信封 <code>Response&lt;T&gt;</code>、全局异常翻译 <code>@RestControllerAdvice</code> 以及基于 MDC 的 <code>TraceId</code> 日志追踪。</li>
         <li><strong>阶段取舍</strong>：此时不引入 Redis、MQ、配置中心或分布式限流，优先保证主流程清晰可测。</li>
       </ul>
-      <div class="inline-kb">
-        <div class="inline-kb-head">本阶段实践篇与底层原理</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="p01b-env-setup.html">02 · 开发环境与工具链</a>
-          <a class="kb-chip" href="p04-first-api-traceid.html">03 · 第一个 Web 接口与断点调试</a>
-          <a class="kb-chip" href="p02-mvp-crud-lifecycle.html">04 · 标准三层 CRUD 与事务闭环</a>
-          <a class="kb-chip" href="p03-common-types.html">05 · 统一响应与业务异常体系</a>
-          <a class="kb-chip" href="p04b-traceid-logging-exception.html">06 · 全局异常与 TraceId 日志</a>
-          <a class="kb-chip" href="00a-java-oop-core.html">原理 · Java 核心语法</a>
-          <a class="kb-chip" href="00e-cs-network.html">原理 · HTTP 与 TCP 计网</a>
-          <a class="kb-chip" href="00c-web-http-mvc.html">原理 · Spring MVC 流程</a>
-          <a class="kb-chip" href="02a-mysql-sql-foundations.html">原理 · MySQL 建模与 SQL</a>
-          <a class="kb-chip" href="00d-mybatis-data-access.html">原理 · MyBatis-Plus 底层</a>
-          <a class="kb-chip ext" href="https://liaoxuefeng.com/books/java/introduction/index.html" target="_blank" rel="noopener">↗ 廖雪峰 Java 教程</a>
-          <a class="kb-chip ext" href="https://xiaolincoding.com/network/" target="_blank" rel="noopener">↗ 小林 coding 图解网络</a>
+      <details class="kb-drawer">
+        <summary>基础原理：HTTP 请求-响应模型、关系型数据库建模与 ORM 映射概要</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>HTTP 与 Spring MVC</strong>：浏览器通过 TCP 建立连接并发送 HTTP 请求，服务端 <code>DispatcherServlet</code> 依据方法与 URI 路由至对应 <code>@RestController</code>，执行完毕由 Jackson 序列化为 JSON 返回。</li>
+            <li><strong>数据库与 MyBatis-Plus</strong>：交易表需合理选用 <code>BIGINT</code> 主键、<code>DECIMAL</code> 金额列与复合索引；ORM 框架通过 <code>#{}</code> 参数预编译将 Java 对象与 SQL 映射，同时防止 SQL 注入。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="00e-cs-network.html">计算机网络附录</a> · <a href="02a-mysql-sql-foundations.html">MySQL 与 SQL 附录</a> · <a href="https://liaoxuefeng.com/books/java/introduction/index.html" target="_blank" rel="noopener">廖雪峰 Java 教程 ↗</a></div>
         </div>
-      </div>
+      </details>
 
       <div class="step-head"><span class="step-num">STAGE 2</span><h3>认证与权限隔离：JWT 令牌与多角色访问控制</h3></div>
       <div class="problem-box">
@@ -214,14 +205,13 @@
       <ul>
         <li><strong>常规演进方案</strong>：① 使用 BCrypt 不可逆加盐哈希存储用户口令；② 登录验证通过后签发无状态 JWT 令牌，通过 <code>Authorization: Bearer</code> 请求头传递；③ 配置 Spring Security 过滤链统一验签并解析主体身份与角色（如消费者、核销店员、商家），业务写接口只从认证上下文取身份，拒绝信任客户端提交的 <code>userId</code>。</li>
       </ul>
-      <div class="inline-kb">
-        <div class="inline-kb-head">关联原理与参考</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="05-spring-security-ddd.html">原理 · Spring Security JWT、自动装配与事务边界</a>
-          <a class="kb-chip" href="00c-web-http-mvc.html">原理 · Session/JWT 与 XSS/CSRF 防护</a>
-          <a class="kb-chip ext" href="https://javaguide.cn/system-design/security/jwt-intro.html" target="_blank" rel="noopener">↗ JavaGuide JWT 认证说明</a>
+      <details class="kb-drawer">
+        <summary>基础原理：Session 与 JWT 无状态认证的核心区别</summary>
+        <div class="kb-drawer-body">
+          <p><strong>Session 认证</strong>将用户登录态保存在服务端内存或 Redis 中，客户端 Cookie 仅携带 <code>SessionId</code>，天然支持即时注销但需要服务端维护会话存储；<strong>JWT 认证</strong>将用户标识、角色与过期时间以 JSON 编码并附加 HMAC/RSA 数字签名交由客户端保存，服务端无需查库即可完成验签，更适合前后端分离及多实例水平扩展，但通常需配合短期过期与黑名单机制处理强制踢出。</p>
+          <div class="kb-drawer-ref">延伸阅读：<a href="05-spring-security-ddd.html">Spring Security 与事务附录</a> · <a href="https://javaguide.cn/system-design/security/jwt-intro.html" target="_blank" rel="noopener">JavaGuide JWT 认证说明 ↗</a></div>
         </div>
-      </div>
+      </details>
 
       <div class="step-head"><span class="step-num">STAGE 3</span><h3>规则解耦与读缓存：设计模式、表达式引擎与 Redis 缓存三防</h3></div>
       <div class="problem-box">
@@ -232,17 +222,16 @@
       <ul>
         <li><strong>常规演进方案</strong>：① 使用<strong>责任链模式</strong>拆分多步校验，并按内存到外部 I/O 的成本排序实现前置短路；使用<strong>策略模式 + 工厂</strong>管理不同优惠算法，结合 Aviator 沙箱支持动态公式计价。② 引入 <strong>Redis 旁路缓存（Cache-Aside）</strong>承接高频读流量，并配套空值占位（防穿透）、互斥单飞锁（防击穿）、TTL 随机抖动（防雪崩）以及人群位图（Bitmap）校验。</li>
       </ul>
-      <div class="inline-kb">
-        <div class="inline-kb-head">本阶段实践篇与底层原理</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="p10-m2-trial-chain-domain.html">07 · 责任链解耦与短路</a>
-          <a class="kb-chip" href="p11-m2-discount-aviator-m8.html">08 · 策略工厂与 Aviator 沙箱</a>
-          <a class="kb-chip" href="p12-m2-cache-three-guards-bitmap.html">09 · Redis 缓存三防与位图分片</a>
-          <a class="kb-chip" href="05b-design-patterns.html">原理 · SOLID 与常用设计模式</a>
-          <a class="kb-chip" href="01-redis-mastery.html">原理 · Redis 数据结构与高可用</a>
-          <a class="kb-chip ext" href="https://xiaolincoding.com/redis/" target="_blank" rel="noopener">↗ 小林 coding 图解 Redis</a>
+      <details class="kb-drawer">
+        <summary>基础原理：Cache-Aside 旁路缓存模式与三大缓存异常</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>旁路缓存（Cache-Aside）</strong>：读操作先查 Redis，未命中再查 MySQL 并回填缓存；写操作先更新 MySQL，事务提交后再删除缓存（而非更新缓存，避免并发乱序覆盖脏值）。</li>
+            <li><strong>穿透 / 击穿 / 雪崩</strong>：穿透指查询库中不存在的数据导致直打数据库（用空值占位或布隆过滤器防御）；击穿指单个热点 Key 过期瞬间被海量并发同时回源（用分布式互斥锁单飞重建防御）；雪崩指大批 Key 同时失效（通过基础 TTL 叠加随机抖动错峰过期防御）。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="01-redis-mastery.html">Redis 原理附录</a> · <a href="05b-design-patterns.html">设计模式附录</a> · <a href="https://xiaolincoding.com/redis/" target="_blank" rel="noopener">小林 coding 图解 Redis ↗</a></div>
         </div>
-      </div>
+      </details>
 
       <div class="step-head"><span class="step-num">STAGE 4</span><h3>高并发写交易：库存防超卖与幂等防重</h3></div>
       <div class="problem-box">
@@ -252,15 +241,13 @@
       <ul>
         <li><strong>常规演进方案</strong>：① <strong>数据库兜底层</strong>：通过原子条件更新 <code>UPDATE stock SET available = available - 1 WHERE id = ? AND available &gt;= 1</code> 结合 InnoDB 行锁防超卖，使用唯一索引拦截重复单；② <strong>高并发前置层</strong>：在数据库之前引入 <strong>Redis + Lua 原子脚本</strong>完成内存预扣减挡掉无效流量，并借助自定义幂等注解与 AOP 切面防止短时间重复提交。</li>
       </ul>
-      <div class="inline-kb">
-        <div class="inline-kb-head">关联原理与参考</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="02-mysql-innodb-tx.html">原理 · MySQL InnoDB 索引、MVCC 与行锁/间隙锁</a>
-          <a class="kb-chip" href="04-java-concurrent-jvm.html">原理 · Java 并发锁机制、AQS、线程池与 JVM</a>
-          <a class="kb-chip" href="01-redis-mastery.html">原理 · Redis Lua 脚本与 Redisson 锁</a>
-          <a class="kb-chip ext" href="https://xiaolincoding.com/mysql/" target="_blank" rel="noopener">↗ 小林 coding 图解 MySQL</a>
+      <details class="kb-drawer">
+        <summary>基础原理：InnoDB 行锁、CAS 条件更新与 Redis Lua 原子性</summary>
+        <div class="kb-drawer-body">
+          <p><strong>InnoDB 排他行锁（X 锁）</strong>在执行带索引条件的 <code>UPDATE</code> 时自动对命中行加锁，配合 <code>WHERE stock &gt;= #{qty}</code> 可保证同一时刻仅有一个事务成功扣减；而 <strong>Redis 单线程事件循环</strong>执行 Lua 脚本期间不会被其他命令插队，因此可将“检查余量 + 扣减库存 + 记录占坑”封装为不可分割的原子操作。</p>
+          <div class="kb-drawer-ref">延伸阅读：<a href="02-mysql-innodb-tx.html">InnoDB 事务与锁附录</a> · <a href="04-java-concurrent-jvm.html">Java 并发与 JVM 附录</a> · <a href="https://xiaolincoding.com/mysql/" target="_blank" rel="noopener">小林 coding 图解 MySQL ↗</a></div>
         </div>
-      </div>
+      </details>
 
       <div class="step-head"><span class="step-num">STAGE 5</span><h3>异步解耦与最终一致：消息队列与本地消息表（Outbox）</h3></div>
       <div class="problem-box">
@@ -270,32 +257,26 @@
       <ul>
         <li><strong>常规演进方案</strong>：① 引入 <strong>RabbitMQ</strong> 解耦支付回调与发券履约；② 在订单更新的同一本地事务内写入 <strong>本地消息表（Outbox）</strong>，利用事务原子性绑定业务状态与待发事件，事务提交后触发异步投递，并辅以定时任务扫描未确认记录重试；③ 消费端通过唯一事件号实现幂等处理，业务落库成功后再执行手动 ACK。</li>
       </ul>
-      <div class="inline-kb">
-        <div class="inline-kb-head">关联原理与参考</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="03-rabbitmq-outbox.html">原理 · RabbitMQ、三大 MQ 选型、Outbox 与分布式事务</a>
-          <a class="kb-chip" href="06-cloud-sentinel-xxljob.html">原理 · XXL-JOB 分布式调度与补偿</a>
+      <details class="kb-drawer">
+        <summary>基础原理：本地消息表（Outbox）如何解决跨库与 MQ 投递一致性？</summary>
+        <div class="kb-drawer-body">
+          <p>若先改库再直接发 MQ，一旦进程在两者之间崩溃就会丢消息；若先发 MQ 再改库，数据库回滚又会产生脏消息。<strong>Outbox 模式</strong>利用关系型数据库的本地 ACID 事务，在同一事务内同时更新业务表与插入 <code>outbox_event</code> 待发记录，确保二者同成功或同回滚。事务提交后立即异步发送并依据 Broker Confirm 标记为已发送，定时任务兜底扫描遗漏记录，配合消费端唯一事件号去重，实现可靠的最终一致性。</p>
+          <div class="kb-drawer-ref">延伸阅读：<a href="03-rabbitmq-outbox.html">RabbitMQ 与分布式事务附录</a></div>
         </div>
-      </div>
+      </details>
 
       <div class="step-head"><span class="step-num">STAGE 6 ~ 7</span><h3>复杂资金履约账本与大型工程化治理</h3></div>
       <ul>
         <li><strong>Stage 6（履约、逆向退款与清结算）</strong>：面向一单多券核销、部分退款、店长限时反核销及门店日结等金融级一致性场景，采用整数分末行尾差算法保证分摊总和精确等于实付，通过状态机 CAS 控制并发流转，使用不可变分账账本（只追加红字冲正，禁止物理修改历史分录）并按日与支付渠道双向对账。</li>
         <li><strong>Stage 7（工程化演进与生产运维）</strong>：在主业务完善后引入多模块拆分与 ArchUnit 架构守卫、Docker Compose 环境编排、Flyway 数据库版本化迁移、Nacos 动态配置、Sentinel 限流熔断、Linux 线上故障排查，以及基于 Spring AI + RAG 的智能经营扩展。</li>
       </ul>
-      <div class="inline-kb">
-        <div class="inline-kb-head">Stage 6~7 实践篇与关联原理</div>
-        <div class="kb-links">
-          <a class="kb-chip" href="08-commerce-ledger-business.html">10 · 交易履约与不可变账本设计</a>
-          <a class="kb-chip" href="p01-m1-scaffold-archunit.html">12 · Maven 多模块与 POM 治理</a>
-          <a class="kb-chip" href="p05-archunit-guard.html">13 · ArchUnit 自动化架构守护</a>
-          <a class="kb-chip" href="p06-docker-middleware.html">14 · Docker Compose 容器编排</a>
-          <a class="kb-chip" href="00f-cs-os-linux.html">原理 · OS 与 Linux 排障</a>
-          <a class="kb-chip" href="06-cloud-sentinel-xxljob.html">原理 · Nacos / Sentinel / XXL-JOB</a>
-          <a class="kb-chip" href="07-ai-agent-springai-rag.html">原理 · Spring AI 与混合 RAG</a>
-          <a class="kb-chip" href="11-system-design-qa.html">复盘 · 系统设计与架构问答</a>
+      <details class="kb-drawer">
+        <summary>基础原理：不可变财务账本与容器化交付要点</summary>
+        <div class="kb-drawer-body">
+          <p><strong>不可变账本（Append-Only Ledger）</strong>要求所有资金流水一经记账即不可物理修改或删除，撤销或退款必须通过追加一条负数金额的红字冲正（<code>REVERSAL</code>）记录抵消，确保全链路可审计。工程化交付阶段则依赖 Docker Compose 统一中间件拓扑、Flyway 版本化管理 DDL 变更，并借助 Nacos/Sentinel/Linux 指标工具保障线上可观测性与高可用。</p>
+          <div class="kb-drawer-ref">延伸阅读：<a href="00f-cs-os-linux.html">OS 与 Linux 排障附录</a> · <a href="06-cloud-sentinel-xxljob.html">Nacos/Sentinel 附录</a> · <a href="11-system-design-qa.html">系统设计复盘附录</a></div>
         </div>
-      </div>
+      </details>
 
       <!-- ==================== 四、常见问题与面试要点 ==================== -->
       <h2>四、常见问题与架构权衡</h2>

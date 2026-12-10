@@ -79,12 +79,16 @@
             </tbody>
           </table>
         </div>
-        <div class="kb-links">
-          <a class="kb-chip" href="04-java-concurrent-jvm.html">关联原理 · JVM 内存与类加载机制</a>
-          <a class="kb-chip" href="09-engineering-docker-vue.html">关联原理 · Git 分支流与 Docker 容器化</a>
-          <a class="kb-chip ext" href="https://liaoxuefeng.com/books/git/introduction/index.html" target="_blank" rel="noopener">↗ 廖雪峰 Git 教程</a>
-          <a class="kb-chip ext" href="https://docs.docker.com/get-started/" target="_blank" rel="noopener">↗ Docker 官方文档</a>
-        </div>
+        <details class="kb-drawer" style="margin:12px 0 0;">
+          <summary>基础原理：JVM 类加载与 Git 三区工作模型概要</summary>
+          <div class="kb-drawer-body">
+            <ul>
+              <li><strong>JVM 类加载双亲委派</strong>：当 JVM 加载 <code>.class</code> 字节码时，类加载器先将请求委派给父类加载器（Bootstrap → Platform → Application），防止用户自定义类冒充 <code>java.lang.String</code> 等核心类库。</li>
+              <li><strong>Git 三区流转</strong>：代码修改首先处于<strong>工作区</strong>，执行 <code>git add</code> 写入<strong>暂存区（Index）</strong>，执行 <code>git commit</code> 固化至<strong>本地仓库</strong>并生成唯一 SHA 摘要，最后由 <code>git push</code> 同步至远程仓库。</li>
+            </ul>
+            <div class="kb-drawer-ref">延伸阅读：<a href="04-java-concurrent-jvm.html">JVM 原理附录</a> · <a href="09-engineering-docker-vue.html">Git 与 Docker 附录</a> · <a href="https://liaoxuefeng.com/books/git/introduction/index.html" target="_blank" rel="noopener">廖雪峰 Git 教程 ↗</a></div>
+          </div>
+        </details>
       </div>
 
       <div class="figure-box">

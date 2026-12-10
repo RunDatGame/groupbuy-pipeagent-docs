@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Java 后端工程演进与核心知识库</title>
+  <title>Java 后端工程实践手册</title>
   <link rel="stylesheet" href="assets/style.css" />
   <script defer src="assets/app.js"></script>
 </head>
@@ -14,26 +14,16 @@
     <section class="hero-banner">
       <div class="tag-row">
         <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">Java 21 · Spring Boot 3 · MySQL · Redis · RabbitMQ</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">Stage 0 → Stage 7 · 工程演进与底层原理一体化</span>
       </div>
-      <h1>Java 后端工程演进与技术知识库</h1>
+      <h1>Java 后端工程实践手册</h1>
       <p>
-        以典型交易类后端系统的演进周期为主线（单模块 CRUD → 鉴权安全 → 规则解耦与缓存 → 高并发防超卖 → 异步可靠消息 → 履约清结算 → 工程化治理），将系统开发实践与对应阶段涉及的底层原理、面试高频问题统一编排在同一条路径中。
+        按典型交易类后端系统的真实演进顺序（单模块三层 CRUD → 鉴权安全 → 规则解耦与读缓存 → 高并发防超卖 → 异步可靠消息 → 履约清结算 → 工程化治理）编排。每个章节内以可折叠原理抽屉随文嵌入所需基础知识与高频技术问答，保持主线专注清晰。
       </p>
       <div class="search-box">
-        <input id="search-input" type="search" placeholder="全站检索（如：三层架构、MyBatis、JWT、Redis 缓存三防、防超卖、MVCC、Outbox、部分退款）..." />
+        <input id="search-input" type="search" placeholder="检索章节主题（如：三层架构、CRUD、事务、Redis 缓存三防、责任链、对账、Maven、Docker）..." />
       </div>
       <div id="progress-summary" style="margin-top:14px;font-size:13px;color:#cbd5e1;"></div>
     </section>
-
-    <div class="filter-toolbar">
-      <div class="filter-group" id="kind-tabs">
-        <button type="button" class="btn btn-primary" data-kind="all">全部视图（实践 + 原理）</button>
-        <button type="button" class="btn" data-kind="guide">工程实践</button>
-        <button type="button" class="btn" data-kind="deep">底层原理与面试要点</button>
-      </div>
-      <div class="filter-group" id="stage-jump"></div>
-    </div>
 
     <div id="roadmap-container"></div>
   </div>
@@ -43,49 +33,22 @@
       const container = document.getElementById('roadmap-container');
       const input = document.getElementById('search-input');
       const summary = document.getElementById('progress-summary');
-      const kindTabs = document.getElementById('kind-tabs');
-      const stageJump = document.getElementById('stage-jump');
 
-      const params = new URLSearchParams(window.location.search);
-      let currentKind = params.get('kind') || 'all';
-      if (!['all', 'guide', 'deep'].includes(currentKind)) currentKind = 'all';
-
-      const upcomingGuides = {
-        u2: '实践篇撰写中：《用户认证与权限隔离：从 Session 到 JWT + Spring Security + RBAC》。可先阅读下方 Spring Security 与事务原理专题。',
-        u4: '实践篇撰写中：《高并发库存扣减与防重：从数据库乐观锁 CAS 到 Redis Lua 原子预占与幂等切面》。可先阅读下方 InnoDB 锁机制与并发编程专题。',
-        u5: '实践篇撰写中：《异步解耦与可靠投递：RabbitMQ + 本地消息表 Outbox + 消费幂等》。可先阅读下方 MQ 与分布式事务专题。'
+      const upcomingNotes = {
+        u2: '规划中：用户认证与多角色权限控制（Cookie/Session、JWT 令牌、Spring Security 过滤链与 RBAC）。',
+        u4: '规划中：高并发交易防超卖与幂等防重（MySQL 事务 CAS 行锁、Redis Lua 原子预占与 AOP 幂等切面）。',
+        u5: '规划中：支付回调与异步可靠消息（RabbitMQ、本地消息表 Outbox、消费者幂等与定时补偿）。'
       };
-
-      function renderControls() {
-        kindTabs.querySelectorAll('button').forEach(btn => {
-          btn.classList.toggle('btn-primary', btn.getAttribute('data-kind') === currentKind);
-        });
-        const stages = (window.COURSE_STAGES || []).filter(s => s.id !== 'all');
-        stageJump.innerHTML = stages.map(st =>
-          `<a class="btn" href="#stage-${st.id}" style="font-size:12px;padding:4px 9px;">${st.shortName.split('·')[0].trim()}</a>`
-        ).join('');
-      }
-
-      kindTabs.querySelectorAll('button').forEach(btn => {
-        btn.addEventListener('click', () => {
-          currentKind = btn.getAttribute('data-kind');
-          renderControls();
-          renderRoadmap(input.value);
-        });
-      });
 
       function renderCard(c) {
         const isDone = localStorage.getItem('study_done_' + c.id) === '1';
-        const kindBadge = c.kind === 'guide'
-          ? '<span class="pill purple">工程实践</span>'
-          : '<span class="pill">原理与面试</span>';
         return `
           <article class="chapter-card">
             <div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">${kindBadge}<span class="pill ${c.badgeClass}">${c.badge}</span></div>
+                <span class="pill ${c.badgeClass}">${c.badge} · 第 ${c.num} 篇</span>
                 <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};flex-shrink:0;">
-                  ${isDone ? '已阅 ✓' : c.num}
+                  ${isDone ? '已阅 ✓' : ''}
                 </span>
               </div>
               <h3><a href="chapters/${c.file}" style="text-decoration:none;color:inherit;">${c.title}</a></h3>
@@ -94,7 +57,7 @@
             <div>
               <div style="font-size:12px;color:var(--primary);font-weight:600;margin-bottom:10px;">${c.projectTag}</div>
               <div class="card-foot">
-                <a class="btn btn-primary" href="chapters/${c.file}">阅读全文 →</a>
+                <a class="btn btn-primary" href="chapters/${c.file}">开始阅读 →</a>
               </div>
             </div>
           </article>
@@ -111,47 +74,25 @@
         chapters.forEach(c => {
           if (localStorage.getItem('study_done_' + c.id) === '1') doneCount++;
         });
-        summary.innerHTML = `阅读进度：<b>${doneCount} / ${chapters.length}</b> 篇 · 共 8 个演进阶段`;
+        summary.innerHTML = `阅读进度：<b>${doneCount} / ${chapters.length}</b> 篇`;
 
         if (q) {
           const matched = chapters.filter(c =>
-            (currentKind === 'all' || c.kind === currentKind) &&
             (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase().includes(q)
           );
           if (!matched.length) {
-            container.innerHTML = `<div class="callout warn">未找到包含「${esc(filter)}」的内容。</div>`;
+            container.innerHTML = `<div class="callout warn">未找到包含「${esc(filter)}」的章节。</div>`;
             return;
           }
-          container.innerHTML = `<section class="stage-section"><div class="stage-header"><div><h2>检索结果（共 ${matched.length} 篇）</h2></div></div><div class="grid-cards">${matched.map(renderCard).join('')}</div></section>`;
+          container.innerHTML = `<section class="stage-section"><div class="stage-header"><div><h2>检索结果（${matched.length} 篇）</h2></div></div><div class="grid-cards">${matched.map(renderCard).join('')}</div></section>`;
           return;
         }
 
         container.innerHTML = stages.map(st => {
-          const stChapters = chapters.filter(c => c.stage === st.id);
-          const guides = stChapters.filter(c => c.kind === 'guide');
-          const deeps = stChapters.filter(c => c.kind === 'deep');
-          const showGuides = currentKind === 'all' || currentKind === 'guide';
-          const showDeeps = currentKind === 'all' || currentKind === 'deep';
-
-          if (!showGuides && !deeps.length) return '';
-          if (!showDeeps && !guides.length && !upcomingGuides[st.id]) return '';
-
-          const guideBand = showGuides ? `
-            <div class="stage-band">
-              <div class="stage-band-label guide">工程实践</div>
-              ${guides.length
-                ? `<div class="grid-cards">${guides.map(renderCard).join('')}</div>`
-                : `<div class="stage-coming">${upcomingGuides[st.id] || ''}</div>`}
-            </div>
-          ` : '';
-
-          const deepBand = (showDeeps && deeps.length) ? `
-            <div class="stage-band">
-              <div class="stage-band-label deep">关联原理与面试专题</div>
-              <div class="grid-cards">${deeps.map(renderCard).join('')}</div>
-            </div>
-          ` : '';
-
+          const items = chapters.filter(c => c.stage === st.id);
+          const bodyHtml = items.length
+            ? `<div class="grid-cards">${items.map(renderCard).join('')}</div>`
+            : `<div class="stage-coming">${upcomingNotes[st.id] || ''}</div>`;
           return `
             <section class="stage-section" id="stage-${st.id}">
               <div class="stage-header">
@@ -159,17 +100,15 @@
                   <h2>${st.name}</h2>
                   <p class="stage-question"><strong>核心问题：</strong>${st.problem}</p>
                 </div>
-                <span class="pill" style="flex-shrink:0;">${stChapters.length} 篇</span>
+                ${items.length ? `<span class="pill" style="flex-shrink:0;">${items.length} 篇</span>` : ''}
               </div>
-              ${guideBand}
-              ${deepBand}
+              ${bodyHtml}
             </section>
           `;
         }).join('');
       }
 
       input.addEventListener('input', () => renderRoadmap(input.value));
-      renderControls();
       renderRoadmap('');
     });
   </script>
