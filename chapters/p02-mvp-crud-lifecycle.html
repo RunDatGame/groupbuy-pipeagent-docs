@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 04 篇 · 标准三层架构与 CRUD 完整闭环：数据库建模、MyBatis-Plus 与声明式事务 | Java 后端工程演进与知识库</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p02-mvp-crud">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 1 · 第 04 篇</span>
+          <span class="pill">标准三层 CRUD 与事务闭环</span>
+        </div>
+        <h1>标准三层架构与 CRUD 完整闭环：数据库建模、MyBatis-Plus 持久层与声明式事务</h1>
+        <p class="lead">
+          Web 服务在验证完基础 HTTP 接口后，首要任务是打通核心业务的持久化读写闭环（Create / Read / Update / Delete，简称 CRUD）。本文以通用的活动商品下单场景为例，演示业界最标准的单模块三层架构（<code>Controller → Service → Mapper</code>）如何完成数据库建表、对象映射、参数校验与声明式事务控制，并分析该最小闭环在高并发场景下暴露的局限性，作为后续各阶段架构演进的基准。
+        </p>
+        <div class="meta-bar">
+          <span>阅读约 35 分钟</span>
+          <span>涵盖：业务表 DDL 建模 · 标准三层职责 · MyBatis-Plus 读写 · Bean Validation 校验 · @Transactional 事务边界 · 向多模块演进映射</span>
+        </div>
+      </div>
+
+      <!-- ==================== 一、需求与数据模型设计 ==================== -->
+      <h2>一、核心业务需求与关系型数据模型设计</h2>
+
+      <div class="problem-box">
+        <div class="problem-title">1.1 最小业务闭环（MVP）需求定义</div>
+        假设需要构建一个基础的活动售卖系统，首期需支持三项核心操作：<br>
+        1. <strong>查询活动详情</strong>（<code>GET /api/v1/activities/{id}</code>）：返回活动标题、单价及当前剩余库存；<br>
+        2. <strong>创建交易订单</strong>（<code>POST /api/v1/orders</code>）：校验活动有效性与购买数量，计算应付金额，扣减库存并写入订单记录；<br>
+        3. <strong>查询用户订单列表</strong>（<code>GET /api/v1/orders?userId=1001</code>）：按创建时间倒序分页返回订单摘要。
+      </div>
+
+      <p>
+        在编写任何 Java 代码之前，应首先明确数据库表结构契约（DDL）。交易类业务表设计通常遵循以下四项基本规范：使用无业务含义的自增主键 <code>BIGINT</code> 作为聚簇索引、使用 <code>DECIMAL(10,2)</code> 或整数分保存金额（严禁浮点类型）、通过唯一索引约束业务单号防重、不建立数据库物理外键而由应用层维护关联完整性。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>schema.sql（活动表与订单表最小可用建表语句）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="sql" data-hl="2-11,14-26">CREATE TABLE t_activity (
+    id              BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
+    title           VARCHAR(128)  NOT NULL                COMMENT '活动标题',
+    price           DECIMAL(10,2) NOT NULL                COMMENT '单价（元），采用定点数避免精度丢失',
+    stock_available INT           NOT NULL DEFAULT 0      COMMENT '当前可用库存',
+    status          TINYINT       NOT NULL DEFAULT 1      COMMENT '状态：0-下架，1-进行中',
+    created_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_status_created (status, created_at)           -- ① 复合索引：支持按状态筛选与时间排序
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='营销活动表';
+
+CREATE TABLE t_order (
+    id              BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
+    order_no        VARCHAR(32)   NOT NULL                COMMENT '全局唯一业务订单号',
+    user_id         BIGINT        NOT NULL                COMMENT '下单用户 ID',
+    activity_id     BIGINT        NOT NULL                COMMENT '关联活动 ID（逻辑外键，不建物理外键）',
+    activity_title  VARCHAR(128)  NOT NULL                COMMENT '反范式冗余：下单瞬间的活动标题快照',
+    quantity        INT           NOT NULL                COMMENT '购买数量',
+    pay_amount      DECIMAL(10,2) NOT NULL                COMMENT '实付总金额（快照）',
+    status          VARCHAR(16)   NOT NULL DEFAULT 'CREATED' COMMENT '订单状态：CREATED / PAID / CANCELLED',
+    created_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_order_no (order_no),                    -- ② 唯一索引：从数据库层保证订单号全局唯一
+    KEY idx_user_created (user_id, created_at)            -- ③ 联合索引：支撑“查询某用户的历史订单”高频检索
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交易订单表';</pre>
+      </div>
+
+      <div class="line-walkthrough">
+        <div class="lw-head"><span>关键字段 / 索引</span><span>设计要点</span><span>工程原因</span></div>
+        <div class="lw-row">
+          <span class="lw-ln">DECIMAL(10,2)</span>
+          <span class="lw-code">price / pay_amount</span>
+          <div class="lw-desc">二进制浮点数（<code>FLOAT/DOUBLE</code>）无法精确表示 <code>0.1</code> 等十进制小数，在财务累加中会产生舍入误差。交易系统统一使用定点类型 <code>DECIMAL</code> 或以“分”为单位的 <code>BIGINT</code> 整型。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">快照字段</span>
+          <span class="lw-code">activity_title / pay_amount</span>
+          <div class="lw-desc"><strong>反范式设计</strong>：订单一旦落库即代表历史合同快照。即使商家日后修改了 <code>t_activity</code> 中的活动标题或单价，历史订单展示的标题与金额仍保持下单瞬间状态不变。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">索引设计</span>
+          <span class="lw-code">uk_order_no / idx_user_created</span>
+          <div class="lw-desc"><code>idx_user_created</code> 遵循最左前缀原则，同时覆盖按 <code>user_id</code> 等值查询与按 <code>created_at</code> 排序，避免大表产生 <code>Using filesort</code> 临时排序开销。</div>
+        </div>
+      </div>
+
+      <div class="inline-kb">
+        <div class="inline-kb-head">关联底层原理：关系型数据库建模与 SQL 基础</div>
+        关于范式与反范式权衡、字符集 <code>utf8mb4</code> 选型以及复杂 <code>JOIN</code> 与窗口函数语法，可查阅对应专题：
+        <div class="kb-links">
+          <a class="kb-chip" href="02a-mysql-sql-foundations.html">原理 · 数据库设计规范与 MySQL 8 SQL 手册</a>
+          <a class="kb-chip" href="00h-cs-coa-architecture.html">原理 · IEEE 754 浮点精度误差根源</a>
+          <a class="kb-chip ext" href="https://dev.mysql.com/doc/refman/8.0/en/data-types.html" target="_blank" rel="noopener">↗ MySQL 8.0 官方数据类型文档</a>
+        </div>
+      </div>
+
+      <!-- ==================== 二、标准三层架构职责与数据流转 ==================== -->
+      <h2>二、标准单模块三层架构与模型职责划分</h2>
+      <p>
+        在传统且通用的单模块 Spring Boot 项目中，一次完整的写操作沿表现层、业务逻辑层与数据访问层单向流转，并配合三类数据模型实现边界隔离：
+      </p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 920 175" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="标准三层架构数据流转与 DTO/Entity/VO 边界图">
+          <defs>
+            <marker id="crudArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="920" height="175" rx="10" fill="#f8fafc" />
+          <text x="460" y="24" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">单模块三层架构请求处理流与数据对象边界（DTO / Entity / VO）</text>
+
+          <rect x="20" y="48" width="185" height="96" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6" />
+          <text x="112" y="72" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e40af">Controller（表现层）</text>
+          <text x="112" y="94" text-anchor="middle" font-size="10.5" fill="#1e3a8a">接收 CreateOrderRequest</text>
+          <text x="112" y="112" text-anchor="middle" font-size="10.5" fill="#1e3a8a">@Valid 校验基础参数</text>
+          <text x="112" y="130" text-anchor="middle" font-size="10" fill="#3b82f6">返回 Response&lt;OrderVO&gt;</text>
+
+          <rect x="245" y="48" width="225" height="96" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" />
+          <text x="357" y="72" text-anchor="middle" font-size="12" font-weight="bold" fill="#5b21b6">Service（业务逻辑层）</text>
+          <text x="357" y="94" text-anchor="middle" font-size="10.5" fill="#4c1d95">校验活动状态、计算实付金额</text>
+          <text x="357" y="112" text-anchor="middle" font-size="10.5" fill="#4c1d95">声明 @Transactional 事务边界</text>
+          <text x="357" y="130" text-anchor="middle" font-size="10" fill="#6d28d9">编排扣库存与落单并转换 VO</text>
+
+          <rect x="510" y="48" width="185" height="96" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.6" />
+          <text x="602" y="72" text-anchor="middle" font-size="12" font-weight="bold" fill="#92400e">Mapper（数据访问层）</text>
+          <text x="602" y="94" text-anchor="middle" font-size="10.5" fill="#78350f">操作 OrderEntity / ActivityEntity</text>
+          <text x="602" y="112" text-anchor="middle" font-size="10.5" fill="#78350f">MyBatis-Plus 预编译 SQL</text>
+          <text x="602" y="130" text-anchor="middle" font-size="10" fill="#b45309">不含业务判断逻辑</text>
+
+          <rect x="735" y="48" width="165" height="96" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" />
+          <text x="817" y="76" text-anchor="middle" font-size="12" font-weight="bold" fill="#15803d">MySQL 8</text>
+          <text x="817" y="98" text-anchor="middle" font-size="10.5" fill="#14532d">InnoDB 事务引擎</text>
+          <text x="817" y="118" text-anchor="middle" font-size="10" fill="#166534">t_activity / t_order</text>
+
+          <line x1="205" y1="96" x2="241" y2="96" stroke="#2563eb" stroke-width="1.8" marker-end="url(#crudArr)" />
+          <line x1="470" y1="96" x2="506" y2="96" stroke="#2563eb" stroke-width="1.8" marker-end="url(#crudArr)" />
+          <line x1="695" y1="96" x2="731" y2="96" stroke="#2563eb" stroke-width="1.8" marker-end="url(#crudArr)" />
+        </svg>
+        <div class="figure-cap">图 4-1：标准三层架构的职责划分与数据流转方向</div>
+      </div>
+
+      <!-- ==================== 三、精炼主干代码实现 ==================== -->
+      <h2>三、核心业务闭环代码实现</h2>
+      <p>
+        以下按自底向上的顺序给出最小可用闭环的核心代码片段，聚焦关键注解、数据映射与事务控制，省略非必要的样板代码。
+      </p>
+
+      <div class="step-head"><span class="step-num">3.1</span><h3>数据访问层：表实体 <code>OrderEntity</code> 与 <code>OrderMapper</code></h3></div>
+      <p>
+        引入 <code>mybatis-plus-spring-boot3-starter</code> 与 <code>mysql-connector-j</code> 后，通过 <code>@TableName</code> 将 Java 类映射至数据表，继承 <code>BaseMapper&lt;T&gt;</code> 即可获得单表增删改查能力，自定义并发或复杂 SQL 则通过注解或 XML 文件声明。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>model/entity/OrderEntity.java &amp; mapper/OrderMapper.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1-3,13-19">@TableName("t_order")                                         // ① 指定映射的 MySQL 表名
+public class OrderEntity {
+    @TableId(type = IdType.AUTO)                              // ② 声明主键由数据库自增生成，插入后自动回填 id
+    private Long id;
+    private String orderNo;                                   // ③ 开启驼峰映射后自动对应列名 order_no
+    private Long userId;
+    private Long activityId;
+    private String activityTitle;
+    private Integer quantity;
+    private BigDecimal payAmount;
+    private String status;
+    private LocalDateTime createdAt;
+    // 标准 Getter / Setter 省略
+}
+
+@Mapper                                                       // ④ 交由 MyBatis 扫描并生成动态代理对象注册进 Spring 容器
+public interface OrderMapper extends BaseMapper&lt;OrderEntity&gt; {
+    // 继承 BaseMapper 后自动具备 insert / selectById / selectPage / updateById 等基础方法
+}
+
+@Mapper
+public interface ActivityMapper extends BaseMapper&lt;ActivityEntity&gt; {
+    /** 原子条件扣减库存：使用 #{} 预编译参数防止 SQL 注入，同时在 WHERE 中校验余量 */
+    @Update("UPDATE t_activity SET stock_available = stock_available - #{qty} " +
+            "WHERE id = #{id} AND status = 1 AND stock_available &gt;= #{qty}")
+    int deductStock(@Param("id") Long id, @Param("qty") int qty); // ⑤ 返回受影响行数（1=扣减成功，0=库存不足或已下架）
+}</pre>
+      </div>
+
+      <div class="line-walkthrough">
+        <div class="lw-head"><span>要点</span><span>代码片段</span><span>技术原理</span></div>
+        <div class="lw-row">
+          <span class="lw-ln">动态代理</span>
+          <span class="lw-code">@Mapper interface OrderMapper</span>
+          <div class="lw-desc">Mapper 仅为 Java 接口而无手写实现类。启动阶段 MyBatis 通过 <code>MapperFactoryBean</code> 利用 JDK 动态代理生成 <code>MapperProxy</code> 实例，在方法被调用时将其映射至对应的预编译 <code>MappedStatement</code> 执行 SQL。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">参数占位</span>
+          <span class="lw-code">#{id} / #{qty}</span>
+          <div class="lw-desc">MyBatis 将 <code>#{}</code> 编译为 JDBC <code>PreparedStatement</code> 的 <code>?</code> 占位符并由驱动安全绑定参数，从根本上杜绝 SQL 注入；而 <code>${}</code> 为直接字符串拼接，严禁用于接收用户输入值。</div>
+        </div>
+      </div>
+
+      <div class="inline-kb">
+        <div class="inline-kb-head">关联底层原理：JDBC 连接池与 MyBatis 持久层机制</div>
+        <div class="kb-links">
+          <a class="kb-chip" href="00d-mybatis-data-access.html">原理 · JDBC、HikariCP 与 MyBatis-Plus 底层剖析</a>
+          <a class="kb-chip ext" href="https://baomidou.com/introduce/" target="_blank" rel="noopener">↗ MyBatis-Plus 官方文档</a>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">3.2</span><h3>请求与响应契约：<code>CreateOrderRequest</code> 与 <code>OrderVO</code></h3></div>
+      <p>
+        使用 Java 21 <code>record</code> 定义接口入参与出参契约，并在入参字段上使用 Jakarta Bean Validation 注解声明基础合法性约束，避免在业务层编写大量重复的 <code>if (param == null)</code> 判断。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>model/dto/CreateOrderRequest.java &amp; model/vo/OrderVO.java</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1-6,8-14">public record CreateOrderRequest(
+        @NotNull(message = "userId 不能为空") Long userId,     // ① 声明式参数校验（Stage 2 接入鉴权后将改为从 JWT 解析）
+        @NotNull(message = "activityId 不能为空") Long activityId,
+        @NotNull @Min(value = 1, message = "购买数量至少为 1")
+        @Max(value = 20, message = "单笔订单最多购买 20 件") Integer quantity
+) {}
+
+public record OrderVO(                                        // ② 面向前端展示的视图对象，仅暴露必要字段
+        String orderNo,
+        String activityTitle,
+        Integer quantity,
+        BigDecimal payAmount,
+        String status,
+        LocalDateTime createdAt
+) {}</pre>
+      </div>
+
+      <div class="step-head"><span class="step-num">3.3</span><h3>业务逻辑层与声明式事务：<code>OrderService.java</code></h3></div>
+      <p>
+        创建订单涉及两次数据库写操作（更新活动库存 + 插入订单记录），二者必须处于同一个数据库事务中：若插入订单因唯一键冲突或数据库异常失败，先前扣减的库存必须自动回滚以保持数据一致。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>service/OrderService.java（核心写事务与只读查询示例）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1-2,13-14,22-25,36-38">@Service
+public class OrderService {
+
+    private final ActivityMapper activityMapper;
+    private final OrderMapper orderMapper;
+
+    public OrderService(ActivityMapper activityMapper, OrderMapper orderMapper) {
+        this.activityMapper = activityMapper;
+        this.orderMapper = orderMapper;
+    }
+
+    /** 写操作：开启声明式事务，任意异常（含受检异常）均触发回滚 */
+    @Transactional(rollbackFor = Exception.class)             // ① 显式指定 rollbackFor，避免默认仅回滚 RuntimeException
+    public OrderVO createOrder(CreateOrderRequest req) {
+        // 1. 查询活动是否存在且处于上架状态
+        ActivityEntity activity = activityMapper.selectById(req.activityId());
+        if (activity == null || activity.getStatus() != 1) {
+            throw new IllegalStateException("活动不存在或已下架");
+        }
+
+        // 2. 执行数据库原子条件扣减，受影响行数为 0 表明库存不足
+        int updated = activityMapper.deductStock(activity.getId(), req.quantity());
+        if (updated == 0) {
+            throw new IllegalStateException("活动库存不足");
+        }
+
+        // 3. 使用 BigDecimal 精确计算订单实付金额并写入快照
+        BigDecimal payAmount = activity.getPrice().multiply(BigDecimal.valueOf(req.quantity()));
+        OrderEntity order = new OrderEntity();
+        order.setOrderNo("ORD" + System.currentTimeMillis() + (int) (Math.random() * 9000 + 1000));
+        order.setUserId(req.userId());
+        order.setActivityId(activity.getId());
+        order.setActivityTitle(activity.getTitle());          // ② 固化下单瞬间的活动标题快照
+        order.setQuantity(req.quantity());
+        order.setPayAmount(payAmount);
+        order.setStatus("CREATED");
+        orderMapper.insert(order);                            // ③ 落盘订单；若此处抛异常，上一步库存扣减自动回滚
+
+        return toVO(order);
+    }
+
+    /** 只读查询：声明 readOnly = true 供数据库与连接池进行只读优化 */
+    @Transactional(readOnly = true)                           // ④ 纯查询场景避免持写事务锁
+    public List&lt;OrderVO&gt; listByUser(Long userId) {
+        LambdaQueryWrapper&lt;OrderEntity&gt; query = new LambdaQueryWrapper&lt;OrderEntity&gt;()
+                .eq(OrderEntity::getUserId, userId)           // ⑤ Lambda 写法在编译期校验字段名，避免硬编码列名拼写错误
+                .orderByDesc(OrderEntity::getCreatedAt)
+                .last("LIMIT 20");
+        return orderMapper.selectList(query).stream().map(this::toVO).toList();
+    }
+
+    private OrderVO toVO(OrderEntity e) {
+        return new OrderVO(e.getOrderNo(), e.getActivityTitle(),
+                e.getQuantity(), e.getPayAmount(), e.getStatus(), e.getCreatedAt());
+    }
+}</pre>
+      </div>
+
+      <div class="line-walkthrough">
+        <div class="lw-head"><span>行号</span><span>源码片段</span><span>解析</span></div>
+        <div class="lw-row">
+          <span class="lw-ln">第 13 行</span>
+          <span class="lw-code">@Transactional(rollbackFor = Exception.class)</span>
+          <div class="lw-desc">Spring 声明式事务默认仅在抛出非受检异常（<code>RuntimeException</code> 与 <code>Error</code>）时回滚，遇到 <code>IOException</code> 等受检异常不会回滚。工程规范要求统一显式声明 <code>rollbackFor = Exception.class</code>。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">第 22 行</span>
+          <span class="lw-code">activityMapper.deductStock(...)</span>
+          <div class="lw-desc">相比先在内存中判断 <code>stock &gt;= qty</code> 再更新，将条件放入 <code>UPDATE ... WHERE stock_available &gt;= #{qty}</code> 可依赖 InnoDB 排他行锁实现数据库层原子防超卖。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">第 45 行</span>
+          <span class="lw-code">LambdaQueryWrapper&lt;OrderEntity&gt;</span>
+          <div class="lw-desc">通过方法引用 <code>OrderEntity::getUserId</code> 构造条件，配合表上建立的联合索引 <code>idx_user_created(user_id, created_at)</code> 避免全表扫描。</div>
+        </div>
+      </div>
+
+      <div class="step-head"><span class="step-num">3.4</span><h3>表现层控制器：<code>OrderController.java</code></h3></div>
+      <div class="code-wrap">
+        <div class="code-head"><span>controller/OrderController.java（RESTful 路由与参数校验触发）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1-2,13-16,19-22">@RestController
+@RequestMapping("/api/v1/orders")                             // ① RESTful 资源命名：使用复数名词标识资源集合
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    /** 创建订单：POST 语义对应新建资源，@Valid 触发 DTO 字段约束校验 */
+    @PostMapping                                              // ② 映射 POST /api/v1/orders
+    public Response&lt;OrderVO&gt; create(@RequestBody @Valid CreateOrderRequest req) {
+        return Response.success(orderService.createOrder(req));
+    }
+
+    /** 查询用户订单：GET 语义对应只读查询 */
+    @GetMapping                                               // ③ 映射 GET /api/v1/orders?userId=1001
+    public Response&lt;List&lt;OrderVO&gt;&gt; list(@RequestParam Long userId) {
+        return Response.success(orderService.listByUser(userId));
+    }
+}</pre>
+      </div>
+
+      <!-- ==================== 四、向生产系统的演进对照与局限性分析 ==================== -->
+      <h2>四、MVP 闭环的工程局限与后续演进对照</h2>
+      <p>
+        上述单模块三层实现能够快速支撑日均数千单的常规业务。但在实际生产流量与安全要求下，它存在五项明确局限，这些局限正是驱动本站后续 Stage 2 至 Stage 7 架构演进的直接原因：
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>当前 MVP 暴露的局限</th>
+              <th>潜在风险或性能瓶颈</th>
+              <th>演进目标阶段与对应解法</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>接口直接信任入参 <code>userId</code></td>
+              <td>任意客户端可伪造他人身份下单或查询他人订单（水平越权）。</td>
+              <td><strong>Stage 2</strong>：引入 Spring Security + JWT，写入口身份强制由服务端令牌解析。</td>
+            </tr>
+            <tr>
+              <td>每次下单与浏览均直连 MySQL</td>
+              <td>促销期间热点活动读并发打满数据库连接池，复杂满减规则耦合于 <code>OrderService</code>。</td>
+              <td><strong>Stage 3</strong>：引入责任链/策略工厂与 Redis 缓存三防、位图人群筛选。</td>
+            </tr>
+            <tr>
+              <td>高并发抢购直接争抢 MySQL 同行锁</td>
+              <td>热点商品行锁竞争剧烈引发连接阻塞；订单号生成存在碰撞风险，缺乏防重提交机制。</td>
+              <td><strong>Stage 4</strong>：前置 Redis + Lua 原子库存预占、雪花算法单号及 AOP 幂等防重切面。</td>
+            </tr>
+            <tr>
+              <td>后续支付发券、通知同步阻塞</td>
+              <td>核心链路耗时拉长，下游故障影响主交易成功率。</td>
+              <td><strong>Stage 5</strong>：引入 RabbitMQ + 本地消息表 Outbox 实现异步解耦与最终一致。</td>
+            </tr>
+            <tr>
+              <td>所有业务代码共处单模块 <code>service/</code></td>
+              <td>随业务表增至数十张，跨模块耦合加剧、事务与核心规则混杂。</td>
+              <td><strong>Stage 7</strong>：在 <code>group-buy-platform</code> 中演进为 7 模块 COLA 分层（<code>OrderController → trigger</code>、<code>OrderService → application + domain</code>、<code>OrderMapper → infrastructure</code>）。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="inline-kb">
+        <div class="inline-kb-head">延伸阅读：事务原理与架构规范</div>
+        <div class="kb-links">
+          <a class="kb-chip" href="p03-common-types.html">05 · 统一响应信封与业务异常体系</a>
+          <a class="kb-chip" href="05-spring-security-ddd.html">原理 · Spring @Transactional 7 种常见失效场景</a>
+          <a class="kb-chip" href="02-mysql-innodb-tx.html">原理 · InnoDB 事务、MVCC 与行锁机制</a>
+        </div>
+      </div>
+
+      <!-- ==================== 五、常见技术问题与面试要点 ==================== -->
+      <h2>五、常见技术问题与面试要点</h2>
+      <div class="bagu-section">
+        <div class="bagu-title">三层架构、持久层与事务高频问答</div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. RESTful 接口设计中，HTTP 方法（GET / POST / PUT / DELETE）的语义与幂等性规范是什么？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong><code>GET</code></strong>：获取资源，应具备安全性（不修改服务端状态）与幂等性。</li>
+              <li><strong><code>POST</code></strong>：创建新资源或触发非幂等业务动作，连续提交两次通常产生两条记录，故交易下单需额外设计业务幂等键。</li>
+              <li><strong><code>PUT</code></strong>：全量替换目标资源，规范语义上具备幂等性。</li>
+              <li><strong><code>DELETE</code></strong>：删除指定资源，多次执行同一删除请求对资源最终状态的影响一致（幂等）。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. MyBatis 中 <code>#{}</code> 与 <code>${}</code> 的底层处理机制有何区别？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p><code>#{}</code> 属于参数预编译占位符：MyBatis 在解析 SQL 时将其替换为 JDBC <code>?</code>，通过 <code>PreparedStatement</code> 设置参数值，数据库引擎将参数严格视为字面量而非可执行语法，可有效防御 SQL 注入。<code>${}</code> 属于文本直接替换：在 SQL 编译前将变量内容原样拼接进语句中，仅适用于动态表名、排序列名等无法使用占位符的结构位置，且必须通过严格白名单校验。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. <code>@Transactional</code> 基于动态代理实现时，有哪些典型的事务失效场景？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <ol>
+              <li><strong>非 <code>public</code> 方法</strong>：Spring AOP 默认不拦截 <code>private/protected</code> 方法上的事务注解。</li>
+              <li><strong>同类内部自调用（Self-Invocation）</strong>：类内方法 A 直接调用同类标注 <code>@Transactional</code> 的方法 B 时，调用对象为 <code>this</code> 而非代理对象，绕过了事务拦截器。</li>
+              <li><strong>异常被内部 <code>try-catch</code> 吞掉未重新抛出</strong>，导致事务切面感知不到异常而正常提交。</li>
+              <li><strong>未声明 <code>rollbackFor = Exception.class</code></strong> 且方法抛出受检异常（Checked Exception）。</li>
+              <li><strong>方法所在类未被 Spring 管理</strong>，或底层数据库存储引擎不支持事务（如 MyISAM）。</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 互联网生产数据库表设计中为何普遍禁用物理外键（Foreign Key）？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <ul>
+              <li><strong>并发锁冲突与性能损耗</strong>：每次向子表写入或更新时，InnoDB 均需对父表对应记录加共享锁（S 锁）校验引用存在性，高并发下极易扩大锁竞争甚至诱发死锁。</li>
+              <li><strong>演进与分库分表受阻</strong>：物理外键强耦合表间 DDL 变更与数据迁移顺序，且在跨库或分表架构下无法生效。因此引用完整性通常由应用层逻辑与异步对账任务保障。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>5. 项目中何时直接使用 MyBatis-Plus <code>BaseMapper</code>，何时编写原生 XML / 自定义 SQL？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>简单单表增删改查、按主键查询及常规条件过滤适合采用 <code>BaseMapper</code> 与 <code>LambdaQueryWrapper</code> 以减少样板 SQL；但涉及核心并发原子更新（如带 CAS 条件的库存扣减与状态机流转）、多表关联聚合、复杂动态 SQL 或需要精确控制索引命中的查询时，应编写显式原生 SQL（XML 或注解），便于 DBA 审核执行计划（<code>EXPLAIN</code>）与维护。</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本篇目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

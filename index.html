@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Java 后端项目从 0 到 1 演进实战 &amp; 随堂基础八股知识库</title>
+  <title>Java 后端工程演进与核心知识库</title>
   <link rel="stylesheet" href="assets/style.css" />
   <script defer src="assets/app.js"></script>
 </head>
@@ -13,24 +13,24 @@
   <div class="home-wrap">
     <section class="hero-banner">
       <div class="tag-row">
-        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">一条主线贯通全站 · 实战演进与基础八股深度融合</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">Stage 0 → Stage 7 · 需求驱动开发 · 通用正规写法优先</span>
+        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">Java 21 · Spring Boot 3 · MySQL · Redis · RabbitMQ</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">Stage 0 → Stage 7 · 工程演进与底层原理一体化</span>
       </div>
-      <h1>Java 后端项目从 0 到 1 真实演进路线 &amp; 随堂知识库</h1>
+      <h1>Java 后端工程演进与技术知识库</h1>
       <p>
-        不搞割裂的“两张皮”，也不一上来就甩给你 7 个模块和几百行终态源码。本站按<strong>业界正规 Java 后端项目真实成长的 8 个阶段</strong>组织：先从最简单的单模块 CRUD 跑通核心业务，再随需求痛点一步步演进出<strong>鉴权 → 规则解耦与 Redis → 防超卖高并发 → MQ 异步解耦 → 资金对账 → 多模块工程化与上线</strong>。<strong>开发走到哪一步用到什么技术，紧挨着就在同一个阶段里把基础原理、精炼代码与面试八股全部吃透！</strong>
+        以典型交易类后端系统的演进周期为主线（单模块 CRUD → 鉴权安全 → 规则解耦与缓存 → 高并发防超卖 → 异步可靠消息 → 履约清结算 → 工程化治理），将系统开发实践与对应阶段涉及的底层原理、面试高频问题统一编排在同一条路径中。
       </p>
       <div class="search-box">
-        <input id="search-input" type="search" placeholder="全站 34 篇秒搜（如：需求演进、三层架构、JWT、Redis缓存三防、防超卖、MVCC、RabbitMQ Outbox、部分退款）..." />
+        <input id="search-input" type="search" placeholder="全站检索（如：三层架构、MyBatis、JWT、Redis 缓存三防、防超卖、MVCC、Outbox、部分退款）..." />
       </div>
       <div id="progress-summary" style="margin-top:14px;font-size:13px;color:#cbd5e1;"></div>
     </section>
 
     <div class="filter-toolbar">
       <div class="filter-group" id="kind-tabs">
-        <button type="button" class="btn btn-primary" data-kind="all">🌐 全部融合视图（实战 + 随堂原理八股）</button>
-        <button type="button" class="btn" data-kind="guide">🛠️ 只看演进实战课</button>
-        <button type="button" class="btn" data-kind="deep">📘 只看随堂原理与八股</button>
+        <button type="button" class="btn btn-primary" data-kind="all">全部视图（实践 + 原理）</button>
+        <button type="button" class="btn" data-kind="guide">工程实践</button>
+        <button type="button" class="btn" data-kind="deep">底层原理与面试要点</button>
       </div>
       <div class="filter-group" id="stage-jump"></div>
     </div>
@@ -51,9 +51,9 @@
       if (!['all', 'guide', 'deep'].includes(currentKind)) currentKind = 'all';
 
       const upcomingGuides = {
-        u2: '🚧 正在编写本阶段主线实战课：《谁都能改别人数据？从 Cookie/Session 到 JWT + RBAC 多角色鉴权完整演进实战》——先可通过下方随堂专题提前吃透 Spring Security + JWT 与事务原理。',
-        u4: '🚧 正在编写本阶段主线实战课：《1000 人抢 100 份库存绝不超卖：从 if 扣减 → MySQL 事务 CAS → Redis Lua 与 AOP 幂等防重》——先可通过下方随堂专题吃透 InnoDB 行锁/MVCC 与 Java 并发内核。',
-        u5: '🚧 正在编写本阶段主线实战课：《支付回调发券怎么既不超时又绝不丢单？RabbitMQ + 本地消息表 Outbox + 消费幂等实战》——先可通过下方随堂专题吃透 RabbitMQ 与分布式事务全解。'
+        u2: '实践篇撰写中：《用户认证与权限隔离：从 Session 到 JWT + Spring Security + RBAC》。可先阅读下方 Spring Security 与事务原理专题。',
+        u4: '实践篇撰写中：《高并发库存扣减与防重：从数据库乐观锁 CAS 到 Redis Lua 原子预占与幂等切面》。可先阅读下方 InnoDB 锁机制与并发编程专题。',
+        u5: '实践篇撰写中：《异步解耦与可靠投递：RabbitMQ + 本地消息表 Outbox + 消费幂等》。可先阅读下方 MQ 与分布式事务专题。'
       };
 
       function renderControls() {
@@ -77,24 +77,24 @@
       function renderCard(c) {
         const isDone = localStorage.getItem('study_done_' + c.id) === '1';
         const kindBadge = c.kind === 'guide'
-          ? '<span class="pill purple">🛠️ 演进实战</span>'
-          : '<span class="pill">📘 随堂原理与八股</span>';
+          ? '<span class="pill purple">工程实践</span>'
+          : '<span class="pill">原理与面试</span>';
         return `
           <article class="chapter-card">
             <div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">${kindBadge}<span class="pill ${c.badgeClass}">${c.badge}</span></div>
                 <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};flex-shrink:0;">
-                  ${isDone ? '✅ 已掌握' : c.num}
+                  ${isDone ? '已阅 ✓' : c.num}
                 </span>
               </div>
               <h3><a href="chapters/${c.file}" style="text-decoration:none;color:inherit;">${c.title}</a></h3>
               <p>${c.desc}</p>
             </div>
             <div>
-              <div style="font-size:12px;color:var(--primary);font-weight:600;margin-bottom:10px;">🔗 ${c.projectTag}</div>
+              <div style="font-size:12px;color:var(--primary);font-weight:600;margin-bottom:10px;">${c.projectTag}</div>
               <div class="card-foot">
-                <a class="btn btn-primary" href="chapters/${c.file}">进入学习 →</a>
+                <a class="btn btn-primary" href="chapters/${c.file}">阅读全文 →</a>
               </div>
             </div>
           </article>
@@ -111,7 +111,7 @@
         chapters.forEach(c => {
           if (localStorage.getItem('study_done_' + c.id) === '1') doneCount++;
         });
-        summary.innerHTML = `📊 统一学习进度：<b>${doneCount} / ${chapters.length}</b> 篇已掌握 · 8 大需求演进阶段（实战演进与随堂基础/八股已合二为一）`;
+        summary.innerHTML = `阅读进度：<b>${doneCount} / ${chapters.length}</b> 篇 · 共 8 个演进阶段`;
 
         if (q) {
           const matched = chapters.filter(c =>
@@ -119,10 +119,10 @@
             (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase().includes(q)
           );
           if (!matched.length) {
-            container.innerHTML = `<div class="callout warn">全站没有找到包含「${esc(filter)}」的内容，换个关键词试试。</div>`;
+            container.innerHTML = `<div class="callout warn">未找到包含「${esc(filter)}」的内容。</div>`;
             return;
           }
-          container.innerHTML = `<section class="stage-section"><div class="stage-header"><div><h2>🔍 搜索结果（共 ${matched.length} 篇）</h2></div></div><div class="grid-cards">${matched.map(renderCard).join('')}</div></section>`;
+          container.innerHTML = `<section class="stage-section"><div class="stage-header"><div><h2>检索结果（共 ${matched.length} 篇）</h2></div></div><div class="grid-cards">${matched.map(renderCard).join('')}</div></section>`;
           return;
         }
 
@@ -138,7 +138,7 @@
 
           const guideBand = showGuides ? `
             <div class="stage-band">
-              <div class="stage-band-label guide">🛠️ 本阶段项目演进实战（需求痛点 → 业界通用写法 → 精炼核心代码）</div>
+              <div class="stage-band-label guide">工程实践</div>
               ${guides.length
                 ? `<div class="grid-cards">${guides.map(renderCard).join('')}</div>`
                 : `<div class="stage-coming">${upcomingGuides[st.id] || ''}</div>`}
@@ -147,7 +147,7 @@
 
           const deepBand = (showDeeps && deeps.length) ? `
             <div class="stage-band">
-              <div class="stage-band-label deep">📘 本阶段随堂基础、底层原理与面试八股（开发用到什么，就在这里吃透）</div>
+              <div class="stage-band-label deep">关联原理与面试专题</div>
               <div class="grid-cards">${deeps.map(renderCard).join('')}</div>
             </div>
           ` : '';
@@ -157,9 +157,9 @@
               <div class="stage-header">
                 <div>
                   <h2>${st.name}</h2>
-                  <p class="stage-question"><strong>🎯 本阶段要解决的真实工程问题：</strong>${st.problem}</p>
+                  <p class="stage-question"><strong>核心问题：</strong>${st.problem}</p>
                 </div>
-                <span class="pill" style="flex-shrink:0;">共 ${stChapters.length} 篇</span>
+                <span class="pill" style="flex-shrink:0;">${stChapters.length} 篇</span>
               </div>
               ${guideBand}
               ${deepBand}

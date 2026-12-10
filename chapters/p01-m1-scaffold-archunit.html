@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 03 课 · 从 0 搭建 7 模块 Maven 工程：零基础 POM 扫盲与真实 pom.xml 逐行精读 | 从 0 到 1 实战教学博客</title>
+  <title>第 12 篇 · 大型工程模块化拆分：Maven 父子工程、BOM 版本管理与依赖冲突排查 | Java 后端工程演进与知识库</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/vendor/highlight.min.js"></script>
   <script defer src="../assets/app.js"></script>
@@ -18,125 +18,112 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">Stage 1 · 第 03 课</span>
-          <span class="pill">M1 工程骨架 · POM 逐行精读</span>
-          <span class="pill green">8 份真实 pom.xml 全拆解</span>
+          <span class="pill purple">Stage 7 · 第 12 篇</span>
+          <span class="pill">工程化与多模块治理</span>
         </div>
-        <h1>第 03 课 · 从 0 搭建 7 模块 Maven 多模块工程：零基础 POM 扫盲、真实 <code>pom.xml</code> 逐行精读与依赖冲突实战</h1>
+        <h1>大型工程模块化拆分：Maven 父子工程、BOM 版本管理与依赖冲突排查</h1>
         <p class="lead">
-          写第一行 Java 代码之前，我们必须先用 Maven 把整座大楼的“钢筋水泥框架”搭起来——也就是根目录的<strong>父 <code>pom.xml</code></strong> 和 <strong>7 个子模块的 <code>pom.xml</code></strong>。很多零基础学员一打开 180 多行的 XML 配置文件就头晕，不知道 <code>&lt;parent&gt;</code>、<code>&lt;dependencyManagement&gt;</code>、<code>&lt;scope&gt;</code>、<code>&lt;exclusions&gt;</code> 到底在写什么。这节课我们先把 Maven 核心语法彻底扫盲，再<strong>逐行拆解仓库真实根 POM 与全部 7 个子模块 POM</strong>，连真实项目里排除 <code>nacos-client</code> 版本冲突的排坑技巧一并吃透！
+          当业务规模和研发人数持续增长，单模块工程容易演变为跨层任意引用、核心逻辑与中间件实现深度耦合的复杂代码库。在工程化治理阶段，通常需要将单体应用按职责拆分为物理隔离的 Maven 多模块结构，通过编译期依赖边界约束分层规范。本文系统阐述 Maven 核心构建模型、多模块 POM 依赖治理方式以及依赖冲突排查方法。
         </p>
         <div class="meta-bar">
-          <span>⏱️ 精读 + 实操约 40 分钟</span>
-          <span>📊 难度：零基础友好 → 生产级构建</span>
-          <span>🏷️ 核心覆盖：Maven GAV / 继承聚合 / BOM / Scope / 真实 7 模块依赖矩阵 / Jar 冲突排查 / Fat JAR 原理</span>
+          <span>阅读约 30 分钟</span>
+          <span>涵盖：Maven GAV / 继承与聚合 / dependencyManagement / BOM / Scope / 冲突调解 / Fat JAR</span>
         </div>
       </div>
 
-      <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 本课在开发流程中的坐标与收获</div>
-        <ul>
-          <li><strong>所属开发流程</strong>：<strong>M1 里程碑第 1 步（搭骨架）</strong>。本课写完 1 份根 <code>pom.xml</code> + 7 份子模块 <code>pom.xml</code>，编译期就会自动拦住不合法的跨模块调用。</li>
-          <li><strong>零基础吃透 Maven</strong>：彻底分清 GAV 坐标、<code>pom</code> vs <code>jar</code>、<code>dependencyManagement</code> vs <code>dependencies</code>、BOM <code>import</code>、5 种 <code>scope</code> 和构建生命周期命令。</li>
-          <li><strong>逐行读懂真实项目配置</strong>：看懂 <code>Spring Boot 3.5.16</code>、<code>JDK 21</code>、<code>-parameters</code> 编译参数、<code>maven-failsafe-plugin</code> 隔离并发测试、以及 <code>&lt;exclusion&gt;</code> 排除依赖冲突的真实案例。</li>
-          <li><strong>拿下 5 道高频 Maven 面试八股</strong>：冲突仲裁两原则、<code>dependencyManagement</code> 区别、Scope 作用域、Spring Boot Fat JAR 原理。</li>
-        </ul>
-      </div>
-
-      <!-- ==================== 第一部分：零基础 Maven 前置课 ==================== -->
-      <h2>一、零基础前置课：读懂 <code>pom.xml</code> 必须先懂的 7 个 Maven 核心概念</h2>
+      <!-- ==================== 一、Maven 核心模型 ==================== -->
+      <h2>一、Maven 项目对象模型（POM）核心概念</h2>
 
       <div class="primer-box">
-        <div class="primer-title">📘 前置课 1.1 · 5 分钟看懂 XML 与 Maven 的核心语法（零基础速通）</div>
+        <div class="primer-title">1.1 Maven 关键元素定义</div>
         <p>
-          <strong>什么是 XML？</strong>XML 是一种用成对尖括号标签组织配置数据的纯文本格式：比如 <code>&lt;version&gt;21&lt;/version&gt;</code>，以 <code>&lt;标签名&gt;</code> 开头、以 <code>&lt;/标签名&gt;</code> 闭合，注释写在 <code>&lt;!-- 注释内容 --&gt;</code> 里。而 <code>pom.xml</code>（Project Object Model，项目对象模型）就是 Maven 用来管理一个 Java 工程的“总施工图纸”。
+          <code>pom.xml</code>（Project Object Model）采用 XML 结构声明项目的坐标、继承关系、依赖集合及构建插件。理解多模块工程需先明确以下七项基础概念：
         </p>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>核心概念</th>
-                <th>对应 XML 标签</th>
-                <th>零基础生活化白话解释</th>
+                <th>对应 XML 元素</th>
+                <th>定义与作用</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>1. GAV 三维坐标</strong></td>
+                <td><strong>GAV 坐标</strong></td>
                 <td><code>&lt;groupId&gt;</code><br><code>&lt;artifactId&gt;</code><br><code>&lt;version&gt;</code></td>
-                <td>全世界开源 jar 包有几百万个，怎么精准定位某一个？靠三个坐标：<br>· <code>groupId</code> = 公司/作者域名倒写（如 <code>com.fanjingzhi.groupbuy</code>）<br>· <code>artifactId</code> = 具体项目或子模块名（如 <code>groupbuy-domain</code>）<br>· <code>version</code> = 版本号（如 <code>1.0.0-SNAPSHOT</code>）</td>
+                <td>用于在全球仓库中唯一标识构件：<code>groupId</code> 为组织域名倒写（如 <code>com.fanjingzhi.groupbuy</code>），<code>artifactId</code> 为项目或模块名，<code>version</code> 为版本号。</td>
               </tr>
               <tr>
-                <td><strong>2. 打包方式</strong></td>
+                <td><strong>打包类型</strong></td>
                 <td><code>&lt;packaging&gt;</code></td>
-                <td>默认是 <code>jar</code>（编译成一个 Java 零件包）；<strong>父工程必须写 <code>pom</code></strong>，表示它自己不写 Java 代码，只负责统筹管理下面的 7 个子模块。</td>
+                <td>默认为 <code>jar</code>；聚合父工程必须显式声明为 <code>pom</code>，表明其仅负责依赖管理与子模块编排，不产出业务代码包。</td>
               </tr>
               <tr>
-                <td><strong>3. 聚合与继承</strong></td>
+                <td><strong>聚合与继承</strong></td>
                 <td><code>&lt;modules&gt;</code><br><code>&lt;parent&gt;</code></td>
-                <td><strong>聚合（父找子）</strong>：根 <code>pom.xml</code> 用 <code>&lt;modules&gt;</code> 列出 7 个子模块，这样你在根目录敲一条 <code>mvnw compile</code>，Maven 会按依赖顺序一键把 7 个模块全部编完！<br><strong>继承（子认父）</strong>：每个子模块用 <code>&lt;parent&gt;</code> 认根目录作父工程，自动继承 JDK 21 配置、UTF-8 编码和版本管理。</td>
+                <td><strong>聚合</strong>指父工程在 <code>&lt;modules&gt;</code> 中声明子模块列表，使根目录构建命令能够按依赖拓扑顺序统一编译全部子模块；<strong>继承</strong>指子模块通过 <code>&lt;parent&gt;</code> 继承父工程的属性、插件与版本约束。</td>
               </tr>
               <tr>
-                <td><strong>4. 锁版本 vs 真引入</strong></td>
-                <td><code>&lt;dependencyManagement&gt;</code><br>vs<br><code>&lt;dependencies&gt;</code></td>
-                <td><strong>最容易混淆的高频考点！</strong><br>· <code>&lt;dependencyManagement&gt;</code> 只是<strong>“集团统一采购价格表”</strong>：它只声明“如果哪个子模块要用 Redisson，统一用 <code>3.52.0</code>”，但<strong>并不会真的把 jar 包塞进任何模块</strong>；<br>· <code>&lt;dependencies&gt;</code> 才是<strong>“真正放进购物车”</strong>：子模块里写了它，才会真的引入依赖（且不用再写 <code>&lt;version&gt;</code>）。</td>
+                <td><strong>版本锁定与实际引入</strong></td>
+                <td><code>&lt;dependencyManagement&gt;</code><br>与<br><code>&lt;dependencies&gt;</code></td>
+                <td>父 POM 的 <code>&lt;dependencyManagement&gt;</code> 仅统一声明允许使用的依赖版本，并不会自动将其加入子模块类路径；子模块仅在自身 <code>&lt;dependencies&gt;</code> 中显式声明后才真正引入对应依赖（且可省略版本号）。</td>
               </tr>
               <tr>
-                <td><strong>5. BOM 物料清单</strong></td>
+                <td><strong>BOM 物料清单</strong></td>
                 <td><code>&lt;type&gt;pom&lt;/type&gt;</code><br><code>&lt;scope&gt;import&lt;/scope&gt;</code></td>
-                <td>Spring Cloud / Spring Cloud Alibaba 旗下有几十个组件，手动对齐它们的版本号极容易冲突。用 <code>type=pom + scope=import</code> 可以一次性导入官方测试对齐过的整套版本清单（Bill of Materials）。</td>
+                <td>由于单继承限制，在已继承 <code>spring-boot-starter-parent</code> 后，可通过 BOM 导入方式引入 Spring Cloud、Spring Cloud Alibaba 等生态的官方对齐版本集合。</td>
               </tr>
               <tr>
-                <td><strong>6. 依赖作用域</strong></td>
+                <td><strong>依赖作用域</strong></td>
                 <td><code>&lt;scope&gt;</code></td>
-                <td>控制这个 jar 包在什么时候生效：<br>· <code>compile</code>（默认）：写代码编译、跑测试、最终上线打包<strong>全都要</strong>；<br>· <code>test</code>：<strong>只在跑单元测试时用</strong>，绝不打进线上包（如 JUnit、ArchUnit）；<br>· <code>runtime</code>：写代码时只需要接口、真正跑起来才需要驱动实现（如 <code>mysql-connector-j</code>）。</td>
+                <td>限定依赖参与的阶段：<code>compile</code>（编译/测试/运行均生效，默认）、<code>test</code>（仅测试阶段生效）、<code>runtime</code>（编译期不可见，运行与测试期加载）、<code>provided</code>（由目标运行容器提供）。</td>
               </tr>
               <tr>
-                <td><strong>7. 常用构建命令</strong></td>
+                <td><strong>构建生命周期</strong></td>
                 <td><code>clean / compile / test / package / verify</code></td>
-                <td>Maven 的生命周期像流水线，执行后面的命令会自动把前面的全跑一遍：<br><code>clean</code>（清空旧 <code>target/</code>）→ <code>compile</code>（编译源码）→ <code>test</code>（跑单元测试 <code>*Test</code>）→ <code>package</code>（打 jar 包）→ <code>verify</code>（跑集成测试 <code>*IT</code>）。</td>
+                <td>生命周期各阶段顺序执行：<code>clean</code> 清理历史输出，<code>compile</code> 编译主代码，<code>test</code> 执行单元测试（<code>*Test</code>），<code>package</code> 打包，<code>verify</code> 执行集成测试（<code>*IT</code>）。</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p style="margin-bottom:0;">
-          <strong>🔗 延伸系统学习直达</strong>：
-          <a href="05-spring-security-ddd.html">站内第 10 章 · Spring Boot 与 DDD 7 模块</a> ·
-          <a href="https://maven.apache.org/guides/introduction/introduction-to-the-pom.html" target="_blank" rel="noopener">Apache Maven 官方 POM 指南</a> ·
-          <a href="https://javaguide.cn/tools/maven/maven-core-concepts.html" target="_blank" rel="noopener">JavaGuide Maven 核心概念与常见面试题</a>
-        </p>
+        <div class="kb-links">
+          <a class="kb-chip" href="05-spring-security-ddd.html">关联原理 · Spring Boot 自动装配与 DDD 分层</a>
+          <a class="kb-chip ext" href="https://maven.apache.org/guides/introduction/introduction-to-the-pom.html" target="_blank" rel="noopener">↗ Apache Maven POM 官方参考</a>
+          <a class="kb-chip ext" href="https://javaguide.cn/tools/maven/maven-core-concepts.html" target="_blank" rel="noopener">↗ JavaGuide Maven 核心知识</a>
+        </div>
       </div>
 
-      <!-- ==================== 第二部分：根 pom.xml 逐行精读 ==================== -->
-      <h2>二、STEP 1 · 逐行精读真实根 <code>pom.xml</code>（全项目版本总控台）</h2>
+      <!-- ==================== 二、根 POM 解析 ==================== -->
+      <h2>二、聚合父工程根 <code>pom.xml</code> 结构解析</h2>
       <p>
-        在 IDEA 中创建空项目 <code>group-buy-platform</code>，并在根目录编写 <code>pom.xml</code>。下面是真实仓库 187 行根 <code>pom.xml</code> 的核心全貌，我们分段配上清晰翠绿注释和逐行精读表，彻底消灭每一个陌生标签：
+        以 7 模块交易平台工程为例，根 <code>pom.xml</code> 承担四项职责：继承 Spring Boot 父工程、聚合全部子模块、集中维护版本矩阵（<code>&lt;properties&gt;</code> 与 <code>&lt;dependencyManagement&gt;</code>）以及统一配置编译与集成测试插件。
       </p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-platform/pom.xml · 上半部（L1~L46：父继承、7 模块聚合与版本矩阵）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="xml" data-hl="7-12,14-17,22-30,32-46">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+        <div class="code-head"><span>根 pom.xml（L1~L46：父继承、子模块聚合与版本属性）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml" data-hl="7-12,14-17,22-30,32-45">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
 &lt;project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd"&gt;
     &lt;modelVersion&gt;4.0.0&lt;/modelVersion&gt;
 
-    &lt;parent&gt;                                                 &lt;!-- ① 继承 Spring Boot 官方父 POM，自动获得上百个常用组件对齐版本 --&gt;
+    &lt;parent&gt;                                                 &lt;!-- ① 继承 Spring Boot 官方父工程，复用基础构件版本矩阵 --&gt;
         &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
         &lt;artifactId&gt;spring-boot-starter-parent&lt;/artifactId&gt;
-        &lt;version&gt;3.5.16&lt;/version&gt;                            &lt;!-- ② 锁定全站 Spring Boot 版本为 3.5.16 --&gt;
-        &lt;relativePath/&gt;                                      &lt;!-- ③ 空标签表示直接去 Maven 仓库找父 POM，别去上级本地目录瞎找 --&gt;
+        &lt;version&gt;3.5.16&lt;/version&gt;                            &lt;!-- ② 统一锁定 Spring Boot 主版本 --&gt;
+        &lt;relativePath/&gt;                                      &lt;!-- ③ 显式置空，直接从 Maven 仓库解析而非查找本地上级目录 --&gt;
     &lt;/parent&gt;
 
-    &lt;groupId&gt;com.fanjingzhi.groupbuy&lt;/groupId&gt;               &lt;!-- ④ 本项目统一组织坐标 --&gt;
-    &lt;artifactId&gt;group-buy-platform&lt;/artifactId&gt;              &lt;!-- ⑤ 父工程唯一名称 --&gt;
-    &lt;version&gt;1.0.0-SNAPSHOT&lt;/version&gt;                        &lt;!-- ⑥ 当前开发快照版本 --&gt;
-    &lt;packaging&gt;pom&lt;/packaging&gt;                               &lt;!-- ⑦ 必须是 pom！父工程只做统筹管理，自己不打 jar --&gt;
+    &lt;groupId&gt;com.fanjingzhi.groupbuy&lt;/groupId&gt;
+    &lt;artifactId&gt;group-buy-platform&lt;/artifactId&gt;
+    &lt;version&gt;1.0.0-SNAPSHOT&lt;/version&gt;
+    &lt;packaging&gt;pom&lt;/packaging&gt;                               &lt;!-- ④ 聚合父工程打包类型必须为 pom --&gt;
 
     &lt;name&gt;group-buy-platform&lt;/name&gt;
     &lt;description&gt;餐饮到店限时拼团营销平台&lt;/description&gt;
 
-    &lt;modules&gt;                                                &lt;!-- ⑧ 声明并聚合 7 个子模块，按从底层到顶层清晰排布 --&gt;
+    &lt;modules&gt;                                                &lt;!-- ⑤ 聚合声明 7 个物理子模块 --&gt;
         &lt;module&gt;groupbuy-types&lt;/module&gt;
         &lt;module&gt;groupbuy-api&lt;/module&gt;
         &lt;module&gt;groupbuy-domain&lt;/module&gt;
@@ -146,9 +133,9 @@
         &lt;module&gt;group-buy-app&lt;/module&gt;
     &lt;/modules&gt;
 
-    &lt;properties&gt;                                             &lt;!-- ⑨ 集中定义版本号变量，下文用 ${变量名} 引用，升级只改这一处 --&gt;
+    &lt;properties&gt;                                             &lt;!-- ⑥ 集中声明 JDK 与第三方依赖版本常量 --&gt;
         &lt;java.version&gt;21&lt;/java.version&gt;
-        &lt;maven.compiler.release&gt;21&lt;/maven.compiler.release&gt;  &lt;!-- ⑩ 强制编译器生成严格的 JDK 21 字节码 --&gt;
+        &lt;maven.compiler.release&gt;21&lt;/maven.compiler.release&gt;  &lt;!-- ⑦ 使用 --release 21 严格校验目标版本 API 兼容性 --&gt;
         &lt;project.build.sourceEncoding&gt;UTF-8&lt;/project.build.sourceEncoding&gt;
 
         &lt;spring-cloud.version&gt;2025.0.3&lt;/spring-cloud.version&gt;
@@ -162,39 +149,18 @@
     &lt;/properties&gt;</pre>
       </div>
 
-      <div class="line-walkthrough">
-        <div class="lw-head"><span>行号</span><span>源码片段</span><span>逐行讲解（零基础 + 架构细节）</span></div>
-        <div class="lw-row">
-          <span class="lw-ln">第 7~12 行</span>
-          <span class="lw-code">&lt;parent&gt; spring-boot-starter-parent 3.5.16</span>
-          <div class="lw-desc"><strong>①②③ 站在巨人的肩膀上</strong>：继承 <code>spring-boot-starter-parent</code> 后，Jackson、Tomcat、Logback、SLF4J、JUnit 5、Flyway 等上百个第三方库的版本全被 Spring 官方对齐好了。注意第 11 行 <code>&lt;relativePath/&gt;</code>：Maven 默认会先去上一级文件夹 <code>../pom.xml</code> 找父工程，加上这个自闭合空标签能消除 IDEA 的路径告警，直接从远程仓库读取。</div>
-        </div>
-        <div class="lw-row">
-          <span class="lw-ln">第 34 行</span>
-          <span class="lw-code">&lt;maven.compiler.release&gt;21&lt;/maven.compiler.release&gt;</span>
-          <div class="lw-desc"><strong>⑩ 为什么用 <code>release</code> 而不是老式 <code>source/target</code>？</strong>JDK 9+ 推出的 <code>--release 21</code> 不仅限定语法和字节码版本，还会严格校验你没有误用到非 JDK 21 标准库的 API，彻底杜绝“本机编得过、服务器跑报错”的跨版本陷阱。</div>
-        </div>
-        <div class="lw-row">
-          <span class="lw-ln">第 37~45 行</span>
-          <span class="lw-code">Spring Cloud / SCA / MP / Redisson / Aviator</span>
-          <div class="lw-desc"><strong>版本矩阵对齐原则</strong>：Spring Cloud Alibaba <code>2025.0.0.0</code> 是官方专门适配 Spring Boot <code>3.5.x</code> + Spring Cloud <code>2025.0.x</code> 的大版本；所有核心依赖版本集中在 <code>&lt;properties&gt;</code> 一目了然，面试官问你“你们项目 Spring Boot / Redisson / MyBatis-Plus 用的什么版本”时张口就能报出精确数字！</div>
-        </div>
-      </div>
-
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-platform/pom.xml · 下半部（L48~L187：依赖版本锁死与编译/集成测试插件）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="xml" data-hl="1-9,18-32,48-58,64-78">&lt;dependencyManagement&gt;                                       &lt;!-- ① 只“锁版本”，不直接给子模块加依赖！ --&gt;
+        <div class="code-head"><span>根 pom.xml（下半部：依赖版本锁定、编译参数与集成测试隔离插件）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml" data-hl="1-8,10-24,33-42,46-57">&lt;dependencyManagement&gt;                                       &lt;!-- ① 仅做版本约束，不向子模块强制传递依赖 --&gt;
     &lt;dependencies&gt;
-        &lt;!-- 内部 6 个模块统一用 ${project.version}（即 1.0.0-SNAPSHOT），子模块互引免写版本号 --&gt;
         &lt;dependency&gt;
             &lt;groupId&gt;com.fanjingzhi.groupbuy&lt;/groupId&gt;
             &lt;artifactId&gt;groupbuy-types&lt;/artifactId&gt;
-            &lt;version&gt;${project.version}&lt;/version&gt;
+            &lt;version&gt;${project.version}&lt;/version&gt;            &lt;!-- ② 内部模块统一引用父工程版本号 --&gt;
         &lt;/dependency&gt;
-        &lt;!-- 其余 groupbuy-api / domain / application / infrastructure / trigger 同理省略展示 --&gt;
+        &lt;!-- 其余内部子模块声明结构相同 --&gt;
 
-        &lt;!-- ② 导入 Spring Cloud 与 Spring Cloud Alibaba 官方 BOM 版本清单 --&gt;
-        &lt;dependency&gt;
+        &lt;dependency&gt;                                         &lt;!-- ③ 导入 Spring Cloud 与 SCA 官方 BOM 清单 --&gt;
             &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
             &lt;artifactId&gt;spring-cloud-dependencies&lt;/artifactId&gt;
             &lt;version&gt;${spring-cloud.version}&lt;/version&gt;
@@ -209,28 +175,7 @@
             &lt;scope&gt;import&lt;/scope&gt;
         &lt;/dependency&gt;
 
-        &lt;!-- ③ 锁定 MyBatis-Plus / Aviator / Redisson / JJWT / Knife4j / ArchUnit 精确版本 --&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;com.baomidou&lt;/groupId&gt;
-            &lt;artifactId&gt;mybatis-plus-spring-boot3-starter&lt;/artifactId&gt;
-            &lt;version&gt;${mybatis-plus.version}&lt;/version&gt;
-        &lt;/dependency&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;com.googlecode.aviator&lt;/groupId&gt;
-            &lt;artifactId&gt;aviator&lt;/artifactId&gt;
-            &lt;version&gt;${aviator.version}&lt;/version&gt;
-        &lt;/dependency&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;org.redisson&lt;/groupId&gt;
-            &lt;artifactId&gt;redisson-spring-boot-starter&lt;/artifactId&gt;
-            &lt;version&gt;${redisson.version}&lt;/version&gt;
-        &lt;/dependency&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;com.tngtech.archunit&lt;/groupId&gt;
-            &lt;artifactId&gt;archunit-junit5&lt;/artifactId&gt;
-            &lt;version&gt;${archunit.version}&lt;/version&gt;
-            &lt;scope&gt;test&lt;/scope&gt;
-        &lt;/dependency&gt;
+        &lt;!-- MyBatis-Plus / Aviator / Redisson / JJWT / Knife4j / ArchUnit 版本锁定条目 --&gt;
     &lt;/dependencies&gt;
 &lt;/dependencyManagement&gt;
 
@@ -242,14 +187,13 @@
                 &lt;artifactId&gt;maven-compiler-plugin&lt;/artifactId&gt;
                 &lt;configuration&gt;
                     &lt;release&gt;${maven.compiler.release}&lt;/release&gt;
-                    &lt;parameters&gt;true&lt;/parameters&gt;            &lt;!-- ④ 必开！把方法参数名保留到字节码里，Spring Boot 3 强依赖 --&gt;
+                    &lt;parameters&gt;true&lt;/parameters&gt;            &lt;!-- ④ 保留方法参数名元数据至字节码，供 Spring 6.1+ 反射绑定 --&gt;
                 &lt;/configuration&gt;
             &lt;/plugin&gt;
         &lt;/plugins&gt;
     &lt;/pluginManagement&gt;
     &lt;plugins&gt;
-        &lt;!-- ⑤ 集成测试插件：把需要 Docker 容器的 *IT 并发测试隔离到 mvn verify 阶段执行 --&gt;
-        &lt;plugin&gt;
+        &lt;plugin&gt;                                             &lt;!-- ⑤ 将依赖真实容器的 *IT 集成测试绑定至 verify 阶段 --&gt;
             &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
             &lt;artifactId&gt;maven-failsafe-plugin&lt;/artifactId&gt;
             &lt;executions&gt;
@@ -266,125 +210,90 @@
       </div>
 
       <div class="line-walkthrough">
-        <div class="lw-head"><span>关键点</span><span>源码片段</span><span>为什么这样写？（生产避坑精华）</span></div>
+        <div class="lw-head"><span>配置项</span><span>源码片段</span><span>技术原理与工程意义</span></div>
         <div class="lw-row">
-          <span class="lw-ln">④ 编译参数</span>
+          <span class="lw-ln">编译参数</span>
           <span class="lw-code">&lt;parameters&gt;true&lt;/parameters&gt;</span>
-          <div class="lw-desc"><strong>Spring Boot 3.2+ 超级大坑！</strong>从 Spring Framework 6.1 开始，框架不再靠老式调试符号猜 Controller 方法的参数名。如果不加 <code>&lt;parameters&gt;true&lt;/parameters&gt;</code>，你写 <code>@GetMapping("/{id}") ... @PathVariable Long id</code> 时运行时会直接崩溃报错 <code>Name for argument of type [Long] not specified</code>！这一行把参数名原样保留在 <code>.class</code> 字节码里，一劳永逸解决问题。</div>
+          <div class="lw-desc">自 Spring Framework 6.1 起，框架移除了基于本地变量表解析方法参数名的回退机制，要求字节码包含标准 <code>-parameters</code> 元数据。开启此项可保证 <code>@PathVariable</code>、<code>@RequestParam</code> 等注解在省略参数名时正常绑定。</div>
         </div>
         <div class="lw-row">
-          <span class="lw-ln">⑤ 测试分层</span>
+          <span class="lw-ln">测试分层</span>
           <span class="lw-code">maven-failsafe-plugin</span>
-          <div class="lw-desc"><strong>快慢测试物理隔离</strong>：日常敲代码跑 <code>.\mvnw.cmd test</code> 只跑轻量级单元测试（<code>*Test.java</code>，几秒跑完）；而需要 Testcontainers 拉起真实 MySQL + Redis 容器的并发压测类全部命名为 <code>*IT.java</code>，由 <code>failsafe</code> 插件接管，只在你执行 <code>.\mvnw.cmd verify</code> 时运行，绝不拖慢日常开发节奏！</div>
+          <div class="lw-desc">默认 <code>maven-surefire-plugin</code> 在 <code>test</code> 阶段仅执行 <code>*Test</code> 单元测试以维持快速反馈；依赖 Testcontainers 启动真实数据库/缓存容器的并发集成测试统一命名为 <code>*IT</code>，由 <code>failsafe</code> 在 <code>mvn verify</code> 阶段执行。</div>
         </div>
       </div>
 
-      <!-- ==================== 第三部分：7 个子模块 pom.xml 精读与对比 ==================== -->
-      <h2>三、STEP 2 · 7 个子模块 <code>pom.xml</code> 依赖设计精读（绝不乱引一个多余 jar 包！）</h2>
+      <!-- ==================== 三、子模块依赖矩阵与冲突排查 ==================== -->
+      <h2>三、子模块依赖隔离矩阵与传递依赖冲突治理</h2>
       <p>
-        新建 7 个子模块（在 IDEA 里右键根工程 → <code>New → Module</code>，均选 Maven 并指定 Parent 为 <code>group-buy-platform</code>）。<strong>新手最常犯的错误是“不管哪个模块都把 <code>spring-boot-starter-web</code> 和 <code>mybatis-plus</code> 粘一遍”</strong>——那样分层架构形同虚设！看看我们真实仓库是怎么用 <code>pom.xml</code> 像手术刀一样精准控制每一层权限的：
+        多模块架构发挥约束效力的前提是<strong>最小依赖原则</strong>：每一层仅引入履行自身职责所需的最小依赖集合，防止底层框架类型向上渗透。下表为 7 个子模块的编译期依赖边界：
       </p>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>子模块名</th>
-              <th>依赖的内部模块</th>
-              <th>允许引入的外部核心依赖（真实仓库核验）</th>
-              <th>严格禁止引入的东西（架构红线）</th>
+              <th>子模块</th>
+              <th>内部模块依赖</th>
+              <th>外部核心依赖</th>
+              <th>编译期隔离边界</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>1. <code>groupbuy-types</code></strong></td>
-              <td>无（最底层）</td>
-              <td><strong>零运行时依赖！</strong>（仅 <code>test</code> 作用域测试包）</td>
-              <td>禁止依赖 Spring、MyBatis、Redis 等一切框架，保持纯 Java！</td>
-            </tr>
-            <tr>
-              <td><strong>2. <code>groupbuy-api</code></strong></td>
               <td><code>groupbuy-types</code></td>
-              <td>仅 <code>jakarta.validation-api</code>（给请求 DTO 贴 <code>@NotNull</code> 等校验接口注解）</td>
-              <td>禁止业务逻辑、禁止依赖数据库或 Web 实现。</td>
+              <td>无</td>
+              <td>无运行时依赖（仅 <code>test</code> 作用域测试库）</td>
+              <td>不依赖 Spring 或任何第三方运行时框架</td>
             </tr>
             <tr>
-              <td><strong>3. <code>groupbuy-domain</code></strong></td>
               <td><code>groupbuy-api</code></td>
-              <td>仅 <code>spring-context</code>（用 <code>@Service</code>）+ <code>slf4j-api</code>（打日志接口）</td>
-              <td><strong>严禁引入 Web/Tomcat、MyBatis、Redis、RabbitMQ、Aviator 实现！</strong></td>
+              <td><code>groupbuy-types</code></td>
+              <td><code>jakarta.validation-api</code></td>
+              <td>仅声明对外请求/响应契约与校验注解，不含实现</td>
             </tr>
             <tr>
-              <td><strong>4. <code>groupbuy-application</code></strong></td>
               <td><code>groupbuy-domain</code></td>
-              <td><code>spring-context</code> + <code>spring-tx</code>（声明 <code>@Transactional</code>）+ <code>spring-security-crypto</code>（仅 BCrypt 加密）+ <code>micrometer-core</code>（指标 API）</td>
-              <td>禁止直接引 <code>infrastructure</code>、禁止引 Web <code>HttpServletRequest</code>、禁止引 Security 过滤链。</td>
+              <td><code>groupbuy-api</code></td>
+              <td><code>spring-context</code>、<code>slf4j-api</code></td>
+              <td>隔离 Web、ORM、缓存、消息队列及规则引擎具体实现</td>
             </tr>
             <tr>
-              <td><strong>5. <code>groupbuy-infrastructure</code></strong></td>
-              <td><code>groupbuy-domain</code><br>（依赖倒置！）</td>
-              <td><code>mybatis-plus</code> + <code>mysql-connector-j (runtime)</code> + <code>redisson</code> + <code>spring-boot-starter-amqp</code> + <code>aviator</code> + <code>spring-aop</code></td>
-              <td>禁止反向依赖 <code>application</code> 或 <code>trigger</code>！</td>
-            </tr>
-            <tr>
-              <td><strong>6. <code>groupbuy-trigger</code></strong></td>
               <td><code>groupbuy-application</code></td>
-              <td><code>spring-boot-starter-web</code> + <code>security</code> + <code>jjwt</code> + <code>sentinel</code> + <code>validation</code> + <code>xxl-job-core</code></td>
-              <td>禁止直接依赖 <code>infrastructure</code>，Controller 禁止绕过 <code>application</code> 直调 <code>domain</code>！</td>
+              <td><code>groupbuy-domain</code></td>
+              <td><code>spring-tx</code>、<code>spring-security-crypto</code>、<code>micrometer-core</code></td>
+              <td>不依赖基础设施实现层与 Servlet Web API</td>
             </tr>
             <tr>
-              <td><strong>7. <code>group-buy-app</code></strong></td>
-              <td><code>groupbuy-trigger</code> +<br><code>groupbuy-infrastructure</code></td>
-              <td><code>flyway-core/mysql</code> + <code>actuator</code> + <code>prometheus</code> + <code>nacos-config</code> + <code>sentinel-datasource-nacos</code> + <code>knife4j</code> + <code>archunit (test)</code> + <code>testcontainers (test)</code></td>
-              <td>总装厂把所有模块汇合打包成唯一可执行 Fat JAR，自身不写业务规则。</td>
+              <td><code>groupbuy-infrastructure</code></td>
+              <td><code>groupbuy-domain</code>（依赖倒置）</td>
+              <td><code>mybatis-plus</code>、<code>mysql-connector-j (runtime)</code>、<code>redisson</code>、<code>amqp</code>、<code>aviator</code>、<code>spring-aop</code></td>
+              <td>反向实现领域仓储/端口接口，不得反向依赖应用层或触发器层</td>
+            </tr>
+            <tr>
+              <td><code>groupbuy-trigger</code></td>
+              <td><code>groupbuy-application</code></td>
+              <td><code>spring-boot-starter-web</code>、<code>security</code>、<code>jjwt</code>、<code>sentinel</code>、<code>xxl-job-core</code></td>
+              <td>仅调用应用层执行器，不跨层直接依赖基础设施层</td>
+            </tr>
+            <tr>
+              <td><code>group-buy-app</code></td>
+              <td><code>groupbuy-trigger</code> + <code>groupbuy-infrastructure</code></td>
+              <td><code>flyway</code>、<code>actuator</code>、<code>prometheus</code>、<code>nacos-config</code>、<code>sentinel-datasource-nacos</code>、<code>archunit (test)</code></td>
+              <td>负责应用装配、配置管理与可执行 Fat JAR 打包</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <p>我们挑出最具教学价值的 <strong>2 份真实子模块 <code>pom.xml</code></strong>（纯净业务层 <code>groupbuy-domain</code> 与总装厂 <code>group-buy-app</code>）逐行精读，尤其留意 <code>group-buy-app</code> 里<strong>用 <code>&lt;exclusions&gt;</code> 解决真实依赖冲突</strong>的教科书级写法：</p>
+      <p>
+        以总装模块 <code>group-buy-app/pom.xml</code> 为例，展示依赖冲突排除（<code>&lt;exclusions&gt;</code>）与 Spring Boot 可执行包（<code>repackage</code>）的标准配置：
+      </p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>groupbuy-domain/pom.xml（37 行完整真实源码 · 感受“零中间件污染”的纯净之美）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="xml" data-hl="7-11,17-36">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
-&lt;project xmlns="http://maven.apache.org/POM/4.0.0" ...&gt;
-    &lt;modelVersion&gt;4.0.0&lt;/modelVersion&gt;
-
-    &lt;parent&gt;                                                 &lt;!-- ① 认根目录 group-buy-platform 为父工程 --&gt;
-        &lt;groupId&gt;com.fanjingzhi.groupbuy&lt;/groupId&gt;
-        &lt;artifactId&gt;group-buy-platform&lt;/artifactId&gt;
-        &lt;version&gt;1.0.0-SNAPSHOT&lt;/version&gt;
-    &lt;/parent&gt;
-
-    &lt;artifactId&gt;groupbuy-domain&lt;/artifactId&gt;                 &lt;!-- ② 省略了 groupId 和 version，自动继承父工程！ --&gt;
-    &lt;description&gt;领域层：领域模型 + 领域服务 + 仓储/端口接口（依赖倒置）&lt;/description&gt;
-
-    &lt;dependencies&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;com.fanjingzhi.groupbuy&lt;/groupId&gt;
-            &lt;artifactId&gt;groupbuy-api&lt;/artifactId&gt;            &lt;!-- ③ 只依赖 api（会顺带传递获得 types），免写版本号 --&gt;
-        &lt;/dependency&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;org.springframework&lt;/groupId&gt;
-            &lt;artifactId&gt;spring-context&lt;/artifactId&gt;          &lt;!-- ④ 只引入极轻量的 IoC 上下文（支持 @Service/@Value），不含 Web/DB --&gt;
-        &lt;/dependency&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;org.slf4j&lt;/groupId&gt;
-            &lt;artifactId&gt;slf4j-api&lt;/artifactId&gt;               &lt;!-- ⑤ 日志门面接口（只用标准 Logger，不绑定具体日志实现） --&gt;
-        &lt;/dependency&gt;
-        &lt;dependency&gt;
-            &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
-            &lt;artifactId&gt;spring-boot-starter-test&lt;/artifactId&gt;
-            &lt;scope&gt;test&lt;/scope&gt;                              &lt;!-- ⑥ 仅测试期生效，不污染运行时 --&gt;
-        &lt;/dependency&gt;
-    &lt;/dependencies&gt;
-&lt;/project&gt;</pre>
-      </div>
-
-      <div class="code-wrap">
-        <div class="code-head"><span>group-buy-app/pom.xml · 精华片段（真实依赖冲突排除 + Fat JAR 打包插件逐行精读）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="xml" data-hl="4-13,20-35">&lt;!-- ① 真实生产排坑：Sentinel 规则的 Nacos 数据源会传递带进老旧的 nacos-client 1.4.2，
-     必须用 &lt;exclusions&gt; 把它剔除，强制统一走 SCA BOM 里的 nacos-client 3.0.3！ --&gt;
+        <div class="code-head"><span>group-buy-app/pom.xml（依赖冲突排除与 Fat JAR 打包配置节选）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="xml" data-hl="3-12,17-33">&lt;!-- ① 依赖冲突治理：sentinel-datasource-nacos 1.8.9 默认传递引入旧版 nacos-client 1.4.2，
+     需显式排除以统一使用 SCA BOM 管理的 nacos-client 3.x，防止运行期 NoSuchMethodError --&gt;
 &lt;dependency&gt;
     &lt;groupId&gt;com.alibaba.csp&lt;/groupId&gt;
     &lt;artifactId&gt;sentinel-datasource-nacos&lt;/artifactId&gt;
@@ -398,18 +307,18 @@
 &lt;/dependency&gt;
 
 &lt;build&gt;
-    &lt;finalName&gt;group-buy-platform&lt;/finalName&gt;                &lt;!-- ② 最终打出来的包名：target/group-buy-platform.jar --&gt;
+    &lt;finalName&gt;group-buy-platform&lt;/finalName&gt;
     &lt;plugins&gt;
         &lt;plugin&gt;
             &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
             &lt;artifactId&gt;spring-boot-maven-plugin&lt;/artifactId&gt;
             &lt;configuration&gt;
-                &lt;mainClass&gt;com.fanjingzhi.groupbuy.Application&lt;/mainClass&gt; &lt;!-- ③ 告诉打包插件唯一启动入口类 --&gt;
+                &lt;mainClass&gt;com.fanjingzhi.groupbuy.Application&lt;/mainClass&gt; &lt;!-- ② 指定唯一应用启动主类 --&gt;
             &lt;/configuration&gt;
             &lt;executions&gt;
                 &lt;execution&gt;
                     &lt;goals&gt;
-                        &lt;goal&gt;repackage&lt;/goal&gt;               &lt;!-- ④ 关键！二次打包成包含全部依赖的可执行 Fat JAR --&gt;
+                        &lt;goal&gt;repackage&lt;/goal&gt;               &lt;!-- ③ 将子模块与全部运行期依赖重打包为嵌套可执行 Fat JAR --&gt;
                     &lt;/goals&gt;
                 &lt;/execution&gt;
             &lt;/executions&gt;
@@ -419,116 +328,89 @@
       </div>
 
       <div class="line-walkthrough">
-        <div class="lw-head"><span>亮点位置</span><span>源码片段</span><span>逐行拆解（面试直接能讲的真实排坑经历！）</span></div>
+        <div class="lw-head"><span>要点</span><span>源码片段</span><span>原理解析</span></div>
         <div class="lw-row">
-          <span class="lw-ln">① 依赖排除</span>
+          <span class="lw-ln">冲突排除</span>
           <span class="lw-code">&lt;exclusion&gt; nacos-client &lt;/exclusion&gt;</span>
-          <div class="lw-desc"><strong>真实 Jar 冲突案例</strong>：我们升级到 Spring Cloud Alibaba 2025 后，引入 <code>sentinel-datasource-nacos:1.8.9</code> 时，它内部默认传递依赖了老版本 <code>nacos-client:1.4.2</code>，与 Nacos 3.0 协议完全不兼容，启动直接报 <code>NoSuchMethodError</code>！用 <code>.\mvnw.cmd dependency:tree</code> 揪出罪魁祸首后，加上这 6 行 <code>&lt;exclusions&gt;</code> 剔除旧版，问题瞬间迎刃而解。</div>
+          <div class="lw-desc">可通过 <code>.\mvnw.cmd dependency:tree -Dverbose</code> 查看依赖传递树定位多版本冲突，再用 <code>&lt;exclusions&gt;</code> 切断低版本传递路径。</div>
         </div>
         <div class="lw-row">
-          <span class="lw-ln">④ 二次打包</span>
+          <span class="lw-ln">可执行打包</span>
           <span class="lw-code">&lt;goal&gt;repackage&lt;/goal&gt;</span>
-          <div class="lw-desc"><strong>为什么只有 <code>group-buy-app</code> 配了这个插件，其他 6 个子模块都没配？</strong>因为其他 6 个模块只是给别人引用的普通库 jar；只有 <code>group-buy-app</code> 需要最终放到服务器上执行 <code>java -jar group-buy-platform.jar</code>，<code>repackage</code> 会把 Tomcat、Spring、全部 6 个子模块和第三方依赖统统塞进一个独立的“胖包（Fat JAR）”里！</div>
+          <div class="lw-desc">仅总装启动模块配置 <code>repackage</code>，其余 6 个模块保持普通类库 jar 结构，以支持跨模块编译引用。</div>
         </div>
       </div>
 
-      <!-- ==================== 第四部分：STEP 3 验收编译 ==================== -->
-      <h2>四、STEP 3 · 一键编译 7 个模块验证骨架打通</h2>
-      <p>在仓库根目录打开终端执行下面命令，亲眼看 Maven 自动计算出正确的编译顺序（称为 <strong>Reactor Build Order</strong>）：</p>
+      <h2>四、多模块拓扑编译验证</h2>
+      <p>在根目录执行编译命令时，Maven Reactor 引擎会自动解析子模块间的有向无环图（DAG），按从底层到顶层的顺序依次编译：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell 验证 7 模块编译顺序与零报错通关</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="bash" data-hl="1,4-10">.\mvnw.cmd clean compile                                     # ① 清理并按依赖顺序一次性编译全部 7 个子模块
+        <div class="code-head"><span>PowerShell 验证多模块编译拓扑顺序</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1,4-11">.\mvnw.cmd clean compile
 
-# 期望看到的 Reactor 构建顺序（从最底层 types 一路编到最顶层 app）：
+# Reactor 自动计算的拓扑构建顺序：
 [INFO] Reactor Build Order:
-[INFO]   group-buy-platform                                  [pom]   # 1. 父工程
-[INFO]   groupbuy-types                                      [jar]   # 2. 最底层公共类型
-[INFO]   groupbuy-api                                        [jar]   # 3. 对外 DTO
-[INFO]   groupbuy-domain                                     [jar]   # 4. 业务核心层
-[INFO]   groupbuy-application                                [jar]   # 5. 用例编排层
-[INFO]   groupbuy-infrastructure                             [jar]   # 6. 基础设施实现层
-[INFO]   groupbuy-trigger                                    [jar]   # 7. 入口触发器层
-[INFO]   group-buy-app                                       [jar]   # 8. 总装启动厂
+[INFO]   group-buy-platform                                  [pom]
+[INFO]   groupbuy-types                                      [jar]
+[INFO]   groupbuy-api                                        [jar]
+[INFO]   groupbuy-domain                                     [jar]
+[INFO]   groupbuy-application                                [jar]
+[INFO]   groupbuy-infrastructure                             [jar]
+[INFO]   groupbuy-trigger                                    [jar]
+[INFO]   group-buy-app                                       [jar]
 [INFO] BUILD SUCCESS</pre>
       </div>
 
-      <!-- ==================== 第五部分：5 道高频面试八股 ==================== -->
-      <h2>五、本课必考 5 道 Maven 与构建工程化面试八股</h2>
+      <!-- ==================== 五、常见问题与技术要点 ==================== -->
+      <h2>五、常见问题与技术要点</h2>
       <div class="bagu-section">
-        <div class="bagu-title">💼 第 03 课 · 5 道高频面试八股</div>
+        <div class="bagu-title">Maven 依赖治理与打包原理问答</div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>1. 面试超高频：Maven 的 <code>&lt;dependencyManagement&gt;</code> 和 <code>&lt;dependencies&gt;</code> 有什么本质区别？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>1. 父 POM 中 <code>&lt;dependencyManagement&gt;</code> 与 <code>&lt;dependencies&gt;</code> 的本质差异是什么？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <ul>
-              <li><strong><code>&lt;dependencies&gt;</code></strong>：在父 POM 里直接写在这里的依赖，会被<strong>所有子模块强制无条件继承</strong>——如果把 <code>mybatis-plus</code> 写进父 POM 的 <code>&lt;dependencies&gt;</code>，就会把纯净的 <code>groupbuy-types</code> 和 <code>groupbuy-domain</code> 全部污染！</li>
-              <li><strong><code>&lt;dependencyManagement&gt;</code></strong>：只做<strong>版本号声明与统一锁定</strong>，绝不会自动引入任何依赖。只有当某个子模块在自己的 <code>&lt;dependencies&gt;</code> 里显式点了名（不用写 <code>&lt;version&gt;</code>），Maven 才会按父工程锁定的版本拉取。</li>
-            </ul>
+            <p>声明在父 POM <code>&lt;dependencies&gt;</code> 下的依赖会被全部子模块无条件继承，容易造成底层纯净模块（如 <code>types</code>、<code>domain</code>）的类路径污染；而 <code>&lt;dependencyManagement&gt;</code> 仅统一约定版本号与作用域，子模块按需在自身 <code>&lt;dependencies&gt;</code> 中声明后才实际引入。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>2. 面试超高频：Maven 出现依赖版本冲突（Jar Hell，如 <code>NoSuchMethodError / ClassNotFoundException</code>）时，底层按哪两条原则仲裁？线上怎么排查和修复？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>2. Maven 发生传递依赖版本冲突时，遵循哪两条仲裁原则？如何定位与修复？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <p><strong>Maven 依赖调解的两大铁律</strong>：</p>
             <ol>
-              <li><strong>第一原则：路径最短优先</strong>。假设 <code>A → B → C → X(1.0)</code>（路径长 3），而 <code>A → D → X(2.0)</code>（路径长 2），Maven 会选择路径更短的 <code>X(2.0)</code>。</li>
-              <li><strong>第二原则：声明顺序优先</strong>。如果两条路径长度一样（都是 2），谁在 <code>pom.xml</code> 里排在上面，就采用谁传递进来的版本。</li>
+              <li><strong>路径最短优先</strong>：若同一构件通过两条传递路径引入，优先选用依赖树深度更浅的版本。</li>
+              <li><strong>声明顺序优先</strong>：若两条路径长度相等，优先选用在 <code>pom.xml</code> 中声明位置靠前的依赖传递引入的版本。</li>
             </ol>
-            <p><strong>排查与修复三板斧</strong>：① 执行 <code>.\mvnw.cmd dependency:tree -Dverbose -Dincludes=冲突包名</code>（或用 IDEA 的 <strong>Maven Helper</strong> 插件一键看 Conflicts 红标）；② 用 <code>&lt;exclusions&gt;</code> 精准剔除传递进来的旧版本（如本项目剔除 <code>sentinel-datasource-nacos</code> 带来的 <code>nacos-client</code>）；③ 在根 POM 的 <code>&lt;dependencyManagement&gt;</code> 里显式锁死统一版本。</p>
+            <p>排查时使用 <code>mvn dependency:tree -Dverbose -Dincludes=&lt;groupId&gt;:&lt;artifactId&gt;</code> 查看完整冲突树，通过 <code>&lt;exclusions&gt;</code> 排除旧版本并在根 POM <code>&lt;dependencyManagement&gt;</code> 中显式锁定目标版本。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>3. 面试高频：Maven 依赖的 <code>&lt;scope&gt;</code> 有哪几种？为什么我们把 <code>mysql-connector-j</code> 设为 <code>runtime</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>3. 为何数据库驱动 <code>mysql-connector-j</code> 推荐声明为 <code>&lt;scope&gt;runtime&lt;/scope&gt;</code>？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <ul>
-              <li><code>compile</code>（默认）：编译、测试、运行、打包全部有效。</li>
-              <li><code>test</code>：仅编译和运行测试代码有效（如 JUnit、ArchUnit、Testcontainers），绝不打进生产包。</li>
-              <li><code>runtime</code>：<strong>编译源码时不需要，运行和测试时才加载</strong>。我们的代码只面向 Java 标准 JDBC 接口（<code>java.sql.Connection</code>）或 MyBatis 编程，编译期根本不应该硬编码依赖 <code>com.mysql.cj.jdbc.*</code> 具体驱动类；把 MySQL 驱动设为 <code>runtime</code> 能在编译期杜绝误用底层驱动私有类！</li>
-              <li><code>provided</code>：编译和测试需要，但运行时由外部容器（如外置 Tomcat 或 JDK）提供，不打进包（如 <code>servlet-api</code>）。</li>
-              <li><code>import</code>：仅用在 <code>&lt;dependencyManagement&gt;</code> 中导入其他 <code>pom</code> 类型的 BOM 版本清单。</li>
-            </ul>
+            <p>业务代码与 ORM 框架面向标准 JDBC 接口（<code>java.sql.*</code>）编程，编译期不应直接引用具体数据库厂商的内部驱动类（<code>com.mysql.cj.*</code>）。将驱动设为 <code>runtime</code> 作用域可在编译阶段强制隔离具体实现类，仅在测试与运行阶段通过 SPI 机制动态加载驱动。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>4. 面试高频：Spring Boot 为什么打出来的单个 <code>.jar</code> 能直接 <code>java -jar</code> 运行，而普通 Maven 项目打的 jar 不行？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>4. Spring Boot 打包生成的可执行 Fat JAR 为何可以直接通过 <code>java -jar</code> 运行？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <p>标准 JVM 默认不支持“jar 包里面再套 jar 包”来加载类，所以普通 <code>mvn package</code> 打出的 jar 里只含你自己的 <code>.class</code>，直接跑会报找不到 Spring 类。</p>
-            <p>而 <code>spring-boot-maven-plugin</code> 的 <code>repackage</code> 目标会生成一个特殊的 <strong>可执行 Fat JAR（嵌套包）</strong>，解压开看里面有三块：① <code>BOOT-INF/classes/</code> 放你的业务代码和 <code>application.yml</code>；② <code>BOOT-INF/lib/</code> 放所有第三方依赖 jar（包括内嵌 Tomcat）；③ <code>META-INF/MANIFEST.MF</code> 把真正启动入口指向 Spring Boot 提供的 <strong><code>JarLauncher</code></strong>，它启动后会用自定义的 <code>LaunchedClassLoader</code> 把嵌套在 <code>BOOT-INF/lib/</code> 里的所有 jar 加载进 JVM，最后再反射调用你的 <code>Application.main()</code>！</p>
+            <p>标准 JVM 类加载器不支持直接加载嵌套在 JAR 内部的依赖 JAR。<code>spring-boot-maven-plugin</code> 的 <code>repackage</code> 目标会将项目编译产物放入 <code>BOOT-INF/classes/</code>、将全部第三方依赖放入 <code>BOOT-INF/lib/</code>，并将 <code>META-INF/MANIFEST.MF</code> 的 <code>Main-Class</code> 指向 Spring Boot 的 <code>JarLauncher</code>。启动时由自定义类加载器（<code>LaunchedClassLoader</code>）加载嵌套依赖并反射调用应用主类。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>5. 面试加分题：多模块 Maven 项目中只编译测试某一个子模块（比如 <code>group-buy-app</code>），为什么要用 <code>-pl group-buy-app -am</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>5. 多模块工程中局部构建命令 <code>-pl group-buy-app -am</code> 各参数的含义是什么？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <p><code>-pl</code>（<code>--projects</code>）指定只构建哪个模块；但如果你刚改了底层 <code>groupbuy-domain</code> 里的代码，直接单独编 <code>group-buy-app</code> 会读到旧缓存！加上 <strong><code>-am</code>（<code>--also-make</code>）</strong> 会让 Maven 自动把 <code>group-buy-app</code> 所依赖的上游内部模块一起重新编译，既比全量构建快，又保证永远用到最新改动。</p>
+            <p><code>-pl</code>（<code>--projects</code>）限定目标构建模块；<code>-am</code>（<code>--also-make</code>）指示 Maven 自动将其上游依赖的内部模块一并构建，确保上游模块的本地改动及时生效而无需每次全量构建所有无关模块。</p>
           </div>
         </div>
-      </div>
-
-      <div class="checklist-box">
-        <div class="checklist-title">📝 第 03 课自测清单</div>
-        <ul>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_03_a" /><span>我能解释 GAV 坐标、<code>&lt;dependencyManagement&gt;</code> 与 <code>&lt;dependencies&gt;</code> 的区别，以及 <code>compile / runtime / test / import</code> 作用域。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_03_b" /><span>我理解为什么 <code>groupbuy-types</code> 零 Spring 依赖、<code>groupbuy-domain</code> 不允许引 MyBatis/Redis、而 <code>groupbuy-infrastructure</code> 反向依赖 <code>domain</code>。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_03_c" /><span>我能在根目录跑通 <code>.\mvnw.cmd clean compile</code> 并看到 7 个模块按 Reactor 顺序全部 <code>BUILD SUCCESS</code>。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_03_d" /><span>我能说出 Maven 解决依赖冲突的两条仲裁原则，以及本项目用 <code>&lt;exclusions&gt;</code> 排除 <code>nacos-client</code> 的真实案例。</span></label></li>
-        </ul>
-      </div>
-
-      <div class="verify-box">
-        <div class="verify-title">🚀 7 模块钢筋骨架已立稳！下一课开始敲整套项目的第一批真实 Java 代码</div>
-        骨架搭完，第 04 课我们从最底层的 <code>groupbuy-types</code> 出发，手把手写出全站共用的 5 个公共底座文件（<code>ResponseCode</code>、<code>AppException</code>、<code>Response&lt;T&gt;</code>、<code>TraceConstants</code> 等），同样配齐零基础语法课与逐行源码精读：<a href="p03-common-types.html">前往第 04 课：编写公共底座 <code>groupbuy-types</code> 全家桶 →</a>
       </div>
 
       <div id="chapter-footer"></div>
     </main>
 
     <aside class="toc">
-      <div class="side-title">本课目录</div>
+      <div class="side-title">本篇目录</div>
       <div id="toc-list"></div>
     </aside>
   </div>

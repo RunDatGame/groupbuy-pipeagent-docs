@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 02 课 · 零基础开发机环境搭建：JDK 21、Maven、Git、IDEA 与 Docker 底层原理 | 从 0 到 1 实战教学博客</title>
+  <title>第 02 篇 · Java 21 开发环境配置与核心工具链原理 | Java 后端工程演进与知识库</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/vendor/highlight.min.js"></script>
   <script defer src="../assets/app.js"></script>
@@ -18,381 +18,307 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">Stage 1 · 第 02 课</span>
-          <span class="pill">零基础环境准备 · 原理+实操</span>
-          <span class="pill green">真实项目开发第 0 步</span>
+          <span class="pill purple">Stage 0 · 第 02 篇</span>
+          <span class="pill">工具链原理与环境配置</span>
         </div>
-        <h1>第 02 课 · 零基础搭建 Java 21 开发机：JDK、Maven、Git、IDEA 与 Docker 到底是什么、怎么配不踩坑</h1>
+        <h1>Java 21 开发环境配置与核心工具链原理</h1>
         <p class="lead">
-          很多零基础教程一上来就甩给你 5 个下载链接和一串环境变量配置，配完依然云里雾里：“JDK 和 JVM 有啥区别？为什么配 <code>JAVA_HOME</code>？仓库里的 <code>mvnw.cmd</code>、<code>.mvn/</code>、<code>.gitignore</code> 又是干嘛的？”这节课我们先把<strong>这 5 大开发工具的底层原理用大白话彻底扫盲</strong>，再带你一步步配好开发机，顺手逐行读懂仓库里的 <code>maven-wrapper.properties</code> 和 <code>.gitignore</code> 真实文件！
+          现代 Java 后端开发依赖于五个基础工具组件：Java 开发工具包（JDK）、项目管理与构建工具（Maven）、分布式版本控制系统（Git）、集成开发环境（IntelliJ IDEA）以及容器运行环境（Docker）。本文首先阐述各组件的基本工作原理，随后给出标准化的安装配置步骤与关键工程配置文件解析。
         </p>
         <div class="meta-bar">
-          <span>⏱️ 精读 + 配置约 35 分钟</span>
-          <span>📊 难度：零基础必做</span>
-          <span>🏷️ 核心覆盖：JDK/JRE/JVM 原理 · 环境变量 · Maven 镜像与 Wrapper · Git 工作流与 .gitignore · IDEA 防坑 · Docker 原理</span>
+          <span>阅读约 25 分钟</span>
+          <span>涵盖：JDK/JRE/JVM 编译执行模型 · 环境变量 · Maven 镜像与 Wrapper · Git 与 .gitignore · Docker 容器基础</span>
         </div>
       </div>
 
-      <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 本课在项目开发流程中的坐标与目标</div>
-        <ul>
-          <li><strong>所属开发流程</strong>：<strong>M1 建工程之前（Day 0 准备阶段）</strong>。对应仓库根目录下的 <code>.mvn/wrapper/maven-wrapper.properties</code>、<code>mvnw.cmd</code>、<code>.gitignore</code>。</li>
-          <li><strong>彻底搞懂底层概念</strong>：分清 JDK / JRE / JVM、理解 <code>.java → .class → 机器码</code>、理解环境变量 <code>PATH</code>、理解 Maven 依赖管理和 Git 版本控制。</li>
-          <li><strong>一次性把开发机配到位</strong>：装好 JDK 21 + 阿里云 Maven 镜像 + Git + IntelliJ IDEA + Docker Desktop，跑通最终的 4 项环境体检命令。</li>
-          <li><strong>拿下 5 道高频基础面试题</strong>：JDK/JRE/JVM、字节码与 JIT、Maven 仓库顺序与 SNAPSHOT、Git 常见命令区别、Docker vs 虚拟机。</li>
-        </ul>
-      </div>
-
-      <!-- ==================== 第一部分：零基础前置原理扫盲 ==================== -->
-      <h2>一、零基础前置课：安装之前，先弄懂这 5 个工具分别干什么用</h2>
+      <!-- ==================== 一、基础工具链原理 ==================== -->
+      <h2>一、基础工具链工作原理</h2>
 
       <div class="primer-box">
-        <div class="primer-title">📘 前置课 1.1 · 5 分钟彻底扫盲：JDK / Maven / Git / IDEA / Docker</div>
+        <div class="primer-title">1.1 核心开发工具职责与基本概念</div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>工具名称</th>
-                <th>白话比喻</th>
-                <th>零基础必须搞懂的核心原理</th>
+                <th>组件</th>
+                <th>定位</th>
+                <th>核心机制说明</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>JDK 21</strong><br>（含 JRE + JVM）</td>
-                <td><strong>翻译官 + 发电机</strong></td>
-                <td>电脑 CPU 只认 <code>0</code> 和 <code>1</code>。我们写的 <code>.java</code> 源码需要先由 JDK 里的 <code>javac</code> 编译成跨平台的 <strong><code>.class</code> 字节码</strong>，再由 <strong>JVM（Java 虚拟机）</strong> 解释/即时编译（JIT）成机器码运行。<strong>关系：JDK（开发工具包）⊃ JRE（运行环境）⊃ JVM（虚拟机）</strong>。</td>
+                <td><strong>JDK 21</strong><br>（含 JRE 与 JVM）</td>
+                <td>编译与运行时基础</td>
+                <td>Java 源代码（<code>.java</code>）首先由 <code>javac</code> 编译器编译为与平台无关的字节码（<code>.class</code>），再由 Java 虚拟机（JVM）通过解释执行与即时编译（JIT）转化为目标平台的本地机器指令。三者呈包含关系：<strong>JDK ⊃ JRE ⊃ JVM</strong>。</td>
               </tr>
               <tr>
                 <td><strong>环境变量</strong><br>（<code>JAVA_HOME</code> / <code>PATH</code>）</td>
-                <td><strong>电脑的全局通讯录</strong></td>
-                <td>装好 JDK 后，<code>java.exe</code> 藏在 <code>C:\Program Files\...\bin</code> 里。把路径写进系统 <code>PATH</code> 后，不管你在哪个黑框目录敲 <code>java -version</code>，Windows 都能立刻找到它；而 Maven 和 IDEA 会专门读取 <code>JAVA_HOME</code> 来定位你的 JDK。</td>
+                <td>系统级可执行文件寻址</td>
+                <td>操作系统通过 <code>PATH</code> 环境变量定位命令行可执行文件（如 <code>java</code>、<code>javac</code>）；Maven、Gradle 与 IDE 则依据 <code>JAVA_HOME</code> 确定构建所使用的 JDK 安装根目录。</td>
               </tr>
               <tr>
-                <td><strong>Maven 3.9.9</strong><br>（含 <code>mvnw</code>）</td>
-                <td><strong>包工头 + 零件采购员</strong></td>
-                <td>写 Spring Boot 项目要用到上百个开源 jar 包（Tomcat、MyBatis、Redis 驱动等）。Maven 读 <code>pom.xml</code> 采购清单，自动把 jar 包从网上下载到本机缓存目录（<code>C:\Users\你的用户名\.m2\repository</code>），并按顺序编译、测试、打包。</td>
+                <td><strong>Maven 3.9</strong><br>（含 Maven Wrapper）</td>
+                <td>依赖管理与构建生命周期工具</td>
+                <td>依据项目对象模型文件（<code>pom.xml</code>）自动解析并下载第三方依赖至本地仓库（默认路径 <code>~/.m2/repository</code>），并按标准生命周期执行清理、编译、测试与打包。</td>
               </tr>
               <tr>
                 <td><strong>Git</strong></td>
-                <td><strong>代码时光机 + 多人协作器</strong></td>
-                <td>每写完一个小功能就拍一张“版本快照”（<code>git commit</code>）。改崩了可以一秒回滚，多人同时开发可以开分支（Branch）互不干扰。</td>
+                <td>分布式版本控制系统</td>
+                <td>通过工作区、暂存区（Index）与本地仓库三层结构记录代码变更历史，支持分支隔离开发、合并与版本回溯。</td>
               </tr>
               <tr>
                 <td><strong>IntelliJ IDEA</strong></td>
-                <td><strong>专业代码驾驶舱（IDE）</strong></td>
-                <td>比记事本强一万倍的写代码神器：实时语法标红、<code>Alt+Enter</code> 自动导包、<code>Ctrl+N</code> 毫秒搜类名、红点单步 Debug（第 05 课已演示）。</td>
+                <td>集成开发环境（IDE）</td>
+                <td>提供静态语法分析、符号索引、自动依赖导入、可视化断点调试与测试执行能力。</td>
               </tr>
               <tr>
                 <td><strong>Docker Desktop</strong></td>
-                <td><strong>标准集装箱货柜</strong></td>
-                <td>以前装 MySQL、Redis、RabbitMQ 要在 Windows 折腾两天还容易残留垃圾。用 Docker 只需一条命令，几秒钟就能把官方打包好的 Linux <strong>镜像（Image）</strong> 启动成互相隔离的<strong>容器（Container）</strong>，用完一键删干净！</td>
+                <td>轻量级应用容器引擎</td>
+                <td>基于操作系统内核隔离机制将 MySQL、Redis、RabbitMQ 等中间件打包为标准化镜像，实现开发、测试与生产环境的一致化部署。</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p style="margin-bottom:0;">
-          <strong>🔗 延伸系统学习直达</strong>：
-          <a href="04-java-concurrent-jvm.html">站内第 07 章 · JVM 原理</a> ·
-          <a href="09-engineering-docker-vue.html">站内第 21 章 · Docker 工程化</a> ·
-          <a href="https://liaoxuefeng.com/books/git/introduction/index.html" target="_blank" rel="noopener">廖雪峰 Git 教程（外部免费神作）</a> ·
-          <a href="https://javabetter.cn/maven/maven.html" target="_blank" rel="noopener">二哥 Maven 零基础指南</a> ·
-          <a href="https://docs.docker.com/get-started/" target="_blank" rel="noopener">Docker 官方 Get Started</a>
-        </p>
+        <div class="kb-links">
+          <a class="kb-chip" href="04-java-concurrent-jvm.html">关联原理 · JVM 内存与类加载机制</a>
+          <a class="kb-chip" href="09-engineering-docker-vue.html">关联原理 · Git 分支流与 Docker 容器化</a>
+          <a class="kb-chip ext" href="https://liaoxuefeng.com/books/git/introduction/index.html" target="_blank" rel="noopener">↗ 廖雪峰 Git 教程</a>
+          <a class="kb-chip ext" href="https://docs.docker.com/get-started/" target="_blank" rel="noopener">↗ Docker 官方文档</a>
+        </div>
       </div>
 
       <div class="figure-box">
-        <svg viewBox="0 0 900 135" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Java 源码编译到 JVM 运行全过程">
+        <svg viewBox="0 0 900 135" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Java 源码编译到 JVM 运行过程示意图">
           <defs>
             <marker id="jvmArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
             </marker>
           </defs>
           <rect x="0" y="0" width="900" height="135" rx="10" fill="#f8fafc" />
-          <text x="450" y="23" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">零基础秒懂：为什么 Java 能“一次编译，Windows / Linux / macOS 到处运行”？</text>
+          <text x="450" y="23" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">Java 跨平台执行模型：一次编译，多平台运行（Write Once, Run Anywhere）</text>
 
           <rect x="20" y="44" width="165" height="68" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5" />
-          <text x="102" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e40af">① 源代码 .java</text>
-          <text x="102" y="92" text-anchor="middle" font-size="10.5" fill="#1e3a8a">人类能看懂的 Java 代码</text>
+          <text x="102" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e40af">1. 源代码 (.java)</text>
+          <text x="102" y="92" text-anchor="middle" font-size="10.5" fill="#1e3a8a">高级语言文本文件</text>
 
           <rect x="225" y="44" width="165" height="68" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5" />
-          <text x="307" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#5b21b6">② javac 编译器</text>
-          <text x="307" y="92" text-anchor="middle" font-size="10.5" fill="#4c1d95">语法检查 + 编译翻译</text>
+          <text x="307" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#5b21b6">2. javac 编译器</text>
+          <text x="307" y="92" text-anchor="middle" font-size="10.5" fill="#4c1d95">词法/语法分析与字节码生成</text>
 
           <rect x="430" y="44" width="185" height="68" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5" />
-          <text x="522" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#92400e">③ 字节码 .class / .jar</text>
-          <text x="522" y="92" text-anchor="middle" font-size="10.5" fill="#78350f">全平台统一的中间暗号</text>
+          <text x="522" y="70" text-anchor="middle" font-size="12" font-weight="bold" fill="#92400e">3. 字节码 (.class / .jar)</text>
+          <text x="522" y="92" text-anchor="middle" font-size="10.5" fill="#78350f">平台无关的标准中间指令集</text>
 
           <rect x="655" y="44" width="225" height="68" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5" />
-          <text x="767" y="68" text-anchor="middle" font-size="12" font-weight="bold" fill="#15803d">④ 各系统专属 JVM（JDK 21）</text>
-          <text x="767" y="88" text-anchor="middle" font-size="10.5" fill="#14532d">解释执行 + JIT 热点编译成机器码</text>
-          <text x="767" y="103" text-anchor="middle" font-size="9.5" fill="#166534">Windows JVM / Linux JVM 各翻各的</text>
+          <text x="767" y="68" text-anchor="middle" font-size="12" font-weight="bold" fill="#15803d">4. 目标平台 JVM (JDK 21)</text>
+          <text x="767" y="88" text-anchor="middle" font-size="10.5" fill="#14532d">解释执行 + JIT 热点即时编译</text>
+          <text x="767" y="103" text-anchor="middle" font-size="9.5" fill="#166534">由各操作系统对应的 JVM 翻译为机器码</text>
 
           <line x1="185" y1="78" x2="221" y2="78" stroke="#2563eb" stroke-width="1.7" marker-end="url(#jvmArr)" />
           <line x1="390" y1="78" x2="426" y2="78" stroke="#2563eb" stroke-width="1.7" marker-end="url(#jvmArr)" />
           <line x1="615" y1="78" x2="651" y2="78" stroke="#2563eb" stroke-width="1.7" marker-end="url(#jvmArr)" />
         </svg>
-        <div class="figure-cap">图 2-1：你在 Windows 电脑里用 Maven 打出的 <code>group-buy-platform.jar</code>，不用重新改代码，直接传到阿里云 Linux 服务器就能跑起来，靠的就是 JVM 这层“同声传译”！</div>
+        <div class="figure-cap">图 2-1：Java 编译期与运行期执行流程示意图</div>
       </div>
 
-      <!-- ==================== 第二部分：保姆级 5 步配置 + 真实配置文件逐行精读 ==================== -->
-      <h2>二、保姆级 5 步实操：从零配好开发机 + 读懂项目根目录配置文件</h2>
+      <!-- ==================== 二、环境安装与配置 ==================== -->
+      <h2>二、标准化开发环境配置与关键文件解析</h2>
 
-      <!-- STEP 1 -->
-      <div class="step-head"><span class="step-num">STEP 1</span><h3>安装 JDK 21（LTS 长期支持版）并配置环境变量</h3></div>
+      <div class="step-head"><span class="step-num">2.1</span><h3>安装 JDK 21（LTS）并配置系统环境变量</h3></div>
       <p>
-        为什么本项目强制使用 <strong>JDK 21</strong> 而不是老旧的 JDK 8？因为我们用到了两大现代王牌特性：① <strong><code>record</code> 不可变数据类</strong>（替代黑盒 Lombok）；② <strong>Project Loom 虚拟线程</strong>（<code>spring.threads.virtual.enabled=true</code>，同步代码跑出高并发）。且 Spring Boot 3.5 官方要求最低 JDK 17，JDK 21 是当前最新的企业级 LTS 版本。
+        Spring Boot 3.x 系列最低要求 JDK 17，推荐使用长期支持版本（LTS）<strong>JDK 21</strong>，以获得不可变记录类（<code>record</code>）与虚拟线程（Project Loom）支持。
       </p>
       <ol>
-        <li>前往 Eclipse Adoptium 免费开源官网下载 <strong>Temurin 21 (LTS) Windows x64 <code>.msi</code> 安装包</strong>：<a href="https://adoptium.net/temurin/releases/?version=21" target="_blank" rel="noopener">https://adoptium.net/temurin/releases/?version=21</a>。</li>
-        <li>双击安装时，在自定义选项页把 <strong><code>Set JAVA_HOME variable</code></strong> 和 <strong><code>Add to PATH</code></strong> 全部勾选为“将安装在本地硬盘上”（安装程序会自动帮你配好环境变量，零手动出错！）。</li>
-        <li>重新打开一个 PowerShell / 终端窗口，运行下面两条验证命令：</li>
+        <li>从 Eclipse Adoptium 获取 Temurin 21 LTS 安装包（<a href="https://adoptium.net/temurin/releases/?version=21" target="_blank" rel="noopener">adoptium.net</a>）。</li>
+        <li>在安装向导中勾选 <code>Set JAVA_HOME variable</code> 与 <code>Add to PATH</code>，使安装程序自动注册环境变量。</li>
+        <li>重新打开终端执行以下校验命令：</li>
       </ol>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell 验证 JDK 21 与环境变量</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="bash" data-hl="1,4,6">java -version                  # ① 检查 Java 运行时（JVM）版本号，必须是 21.0.x
-javac -version                 # ② 检查 Java 编译器版本号（有 javac 说明装的是完整 JDK，不只是 JRE）
-echo $env:JAVA_HOME            # ③ 检查 PowerShell 下的 JAVA_HOME 环境变量是否指向 JDK 21 目录
+        <div class="code-head"><span>PowerShell 校验 JDK 21 与环境变量</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1-3,6">java -version                  # ① 校验 Java 运行时版本，应输出 21.0.x
+javac -version                 # ② 校验编译器存在且版本与运行时一致
+echo $env:JAVA_HOME            # ③ 校验 JAVA_HOME 指向 JDK 21 根目录
 
-# 期望看到类似输出：
+# 标准预期输出示例：
 openjdk version "21.0.5" 2024-10-15 LTS
 OpenJDK Runtime Environment Temurin-21.0.5+11 (build 21.0.5+11-LTS)
 OpenJDK 64-Bit Server VM Temurin-21.0.5+11 (build 21.0.5+11-LTS, mixed mode, sharing)</pre>
       </div>
 
       <div class="line-walkthrough">
-        <div class="lw-head"><span>输出关键词</span><span>对应含义</span><span>零基础扫盲</span></div>
+        <div class="lw-head"><span>输出标识</span><span>技术含义</span><span>说明</span></div>
         <div class="lw-row">
           <span class="lw-ln">LTS</span>
           <span class="lw-code">Long-Term Support</span>
-          <div class="lw-desc">长期支持版（官方维护 5~8 年）。企业生产环境只认 LTS 版本：Java 8 → Java 11 → Java 17 → <strong>Java 21</strong>。</div>
+          <div class="lw-desc">长期支持版本（Java 8、11、17、21），提供长期安全更新，为生产环境标准选型。</div>
         </div>
         <div class="lw-row">
           <span class="lw-ln">mixed mode</span>
           <span class="lw-code">混合执行模式</span>
-          <div class="lw-desc">HotSpot JVM 默认开启<strong>解释器 + JIT 即时编译器</strong>混合运行：冷代码先解释跑以加快启动，被频繁调用的“热点方法”直接编译成本地机器码飞速执行！</div>
+          <div class="lw-desc">HotSpot JVM 默认启用解释器与 JIT 编译器协同工作：冷路径解释执行以降低启动耗时，高频调用的热点代码编译为本地机器码以提升吞吐。</div>
         </div>
       </div>
 
-      <!-- STEP 2 -->
-      <div class="step-head"><span class="step-num">STEP 2</span><h3>配置 Maven 阿里云镜像 &amp; 读懂仓库自带的 <code>mvnw</code>（Maven Wrapper）</h3></div>
+      <div class="step-head"><span class="step-num">2.2</span><h3>配置 Maven 镜像源与理解 Maven Wrapper</h3></div>
       <p>
-        打开我们的仓库根目录，你会看到 <code>mvnw</code>、<code>mvnw.cmd</code> 和 <code>.mvn/wrapper/maven-wrapper.properties</code>。很多新手不知道它们是干嘛的——来看仓库里的真实文件内容：
+        为避免团队成员本机安装的 Maven 版本差异引起构建行为不一致，规范的 Java 工程通常在根目录提供 <strong>Maven Wrapper</strong>（<code>mvnw</code> / <code>mvnw.cmd</code>）及其版本声明文件 <code>.mvn/wrapper/maven-wrapper.properties</code>：
       </p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-platform/.mvn/wrapper/maven-wrapper.properties（100% 仓库真实文件）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="yaml" data-hl="1-3">wrapperVersion=3.3.4                                                                          # ① Wrapper 自身版本
-distributionType=only-script                                                                  # ② 纯脚本模式（无需在 Git 提交二进制 jar）
-distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.9/apache-maven-3.9.9-bin.zip  # ③ 锁定全团队统一使用 Maven 3.9.9</pre>
-      </div>
-
-      <div class="line-walkthrough">
-        <div class="lw-head"><span>行号</span><span>源码片段</span><span>逐行讲解</span></div>
-        <div class="lw-row">
-          <span class="lw-ln">第 3 行</span>
-          <span class="lw-code">apache-maven-3.9.9-bin.zip</span>
-          <div class="lw-desc"><strong>为什么强烈推荐用 <code>.\mvnw.cmd</code> 而不是本机乱装的 <code>mvn</code>？</strong>团队里 A 同学电脑装了 Maven 3.6，B 同学装了 Maven 3.9，构建同一个项目可能表现不一致。有了 Maven Wrapper，只要你在项目根目录执行 <code>.\mvnw.cmd test</code>，它就会自动下载并使用精确的 <strong>Maven 3.9.9</strong>，全团队构建结果 100% 一致！</div>
-        </div>
+        <div class="code-head"><span>.mvn/wrapper/maven-wrapper.properties（版本锁定配置示例）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="yaml" data-hl="1-3">wrapperVersion=3.3.4                                                                          # ① Maven Wrapper 工具自身版本
+distributionType=only-script                                                                  # ② 仅脚本分发模式，无需向版本库提交二进制 jar
+distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.9/apache-maven-3.9.9-bin.zip  # ③ 锁定构建使用的 Maven 精确版本为 3.9.9</pre>
       </div>
 
       <p>
-        不过 Maven 默认连接国外中央仓库 <code>repo.maven.apache.org</code>，在国内下载上百个 jar 包极慢甚至超时。我们需要在 <code>C:\Users\你的用户名\.m2\settings.xml</code>（如果 <code>.m2</code> 文件夹不存在就手动新建）里配置<strong>阿里云镜像加速</strong>：
+        由于 Maven 中央仓库服务器位于海外，国内网络环境建议在用户目录 <code>~/.m2/settings.xml</code>（Windows 为 <code>C:\Users\&lt;用户名&gt;\.m2\settings.xml</code>）中配置国内镜像加速：
       </p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>C:\Users\你的用户名\.m2\settings.xml（逐行注释版 · 直接复制使用）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <div class="code-head"><span>~/.m2/settings.xml（阿里云中央仓库镜像配置）</span><button class="copy-btn" type="button">复制代码</button></div>
         <pre data-lang="xml" data-hl="5-11">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
 &lt;settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd"&gt;
-    &lt;mirrors&gt;                                                 &lt;!-- ① 镜像列表：把国外仓库流量转发到国内镜像 --&gt;
+    &lt;mirrors&gt;                                                 &lt;!-- ① 镜像配置节 --&gt;
         &lt;mirror&gt;
-            &lt;id&gt;aliyunmaven&lt;/id&gt;                              &lt;!-- ② 镜像唯一编号 --&gt;
-            &lt;mirrorOf&gt;central&lt;/mirrorOf&gt;                      &lt;!-- ③ 只代理官方 central 仓库（保留其他自定义私服） --&gt;
+            &lt;id&gt;aliyunmaven&lt;/id&gt;                              &lt;!-- ② 镜像唯一标识 --&gt;
+            &lt;mirrorOf&gt;central&lt;/mirrorOf&gt;                      &lt;!-- ③ 仅代理 Maven 官方 central 仓库，不影响私有仓库 --&gt;
             &lt;name&gt;阿里云公共仓库&lt;/name&gt;
-            &lt;url&gt;https://maven.aliyun.com/repository/public&lt;/url&gt; &lt;!-- ④ 阿里云公开镜像地址，下载速度提升 10 倍 --&gt;
+            &lt;url&gt;https://maven.aliyun.com/repository/public&lt;/url&gt; &lt;!-- ④ 镜像服务 URL --&gt;
         &lt;/mirror&gt;
     &lt;/mirrors&gt;
 &lt;/settings&gt;</pre>
       </div>
 
       <div class="line-walkthrough">
-        <div class="lw-head"><span>行号</span><span>配置片段</span><span>逐行讲解（避开老教程的坑！）</span></div>
+        <div class="lw-head"><span>配置项</span><span>取值说明</span><span>工程考量</span></div>
         <div class="lw-row">
-          <span class="lw-ln">第 8 行</span>
-          <span class="lw-code">&lt;mirrorOf&gt;central&lt;/mirrorOf&gt;</span>
-          <div class="lw-desc"><strong>关键细节</strong>：网上很多老教程教你写 <code>&lt;mirrorOf&gt;*&lt;/mirrorOf&gt;</code>（把所有仓库全部劫持到阿里云），但某些新发布的 Spring 里程碑包或公司内网私服包在阿里云上没有，写 <code>*</code> 会导致怎么都下不下来！写成 <code>central</code> 只加速官方中央仓库，是最稳妥的工程写法。</div>
+          <span class="lw-ln">mirrorOf</span>
+          <span class="lw-code">central</span>
+          <div class="lw-desc">相比通配符 <code>*</code>（会拦截全部自定义仓库，可能导致企业内部私服或特定里程碑构件无法解析），仅代理 <code>central</code> 是更为稳健的规范写法。</div>
         </div>
       </div>
 
-      <!-- STEP 3 -->
-      <div class="step-head"><span class="step-num">STEP 3</span><h3>安装 Git &amp; 逐行读懂仓库里的 <code>.gitignore</code>（哪些文件绝不能提交？）</h3></div>
+      <div class="step-head"><span class="step-num">2.3</span><h3>Git 基础配置与 <code>.gitignore</code> 规范</h3></div>
       <p>
-        Windows 安装 Git（<a href="https://git-scm.com/downloads" target="_blank" rel="noopener">https://git-scm.com/downloads</a>），一路 Next 默认即可（会顺带装好非常好用的 <strong>Git Bash</strong> 终端）。装完后先登记你的提交署名，再看看我们仓库里真实的 <code>.gitignore</code> 文件怎么防止把密码和垃圾文件推上 GitHub：
+        安装 Git（<a href="https://git-scm.com/downloads" target="_blank" rel="noopener">git-scm.com</a>）后，需先配置提交者身份信息。标准工程根目录的 <code>.gitignore</code> 文件用于过滤构建产物、IDE 个人配置及敏感凭据，防止其进入代码仓库：
       </p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>Git 初次署名配置与基础常用 5 条命令</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="bash" data-hl="1-2,5-8">git config --global user.name "你的名字"                 # ① 以后每次 commit 都会署这个名字
-git config --global user.email "your@email.com"          # ② 署名邮箱（与 GitHub 账号邮箱一致即可）
+        <div class="code-head"><span>Git 全局身份配置与高频基础命令</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1-2,5-8">git config --global user.name "Your Name"                # ① 配置全局提交用户名
+git config --global user.email "your@email.com"          # ② 配置全局提交邮箱
 
-# 日常开发最常用的 5 条 Git 命令（零基础先背这 5 条就够用 90% 场景）
-git status                                               # ③ 查看当前哪些文件被修改了、哪些还没提交
-git diff                                                 # ④ 查看具体改了哪几行代码
-git add .                                                # ⑤ 把修改放进“暂存区”（准备打包）
-git commit -m "feat(m1): 完成系统探活接口"               # ⑥ 拍下永久快照并写清本次改动说明</pre>
+git status                                               # ③ 查看工作区与暂存区状态
+git diff                                                 # ④ 查看未暂存文件的具体行级差异
+git add .                                                # ⑤ 将当前变更加入暂存区
+git commit -m "feat: 初始化工程基础结构"                  # ⑥ 生成新的本地提交快照</pre>
       </div>
 
       <div class="code-wrap">
-        <div class="code-head"><span>group-buy-platform/.gitignore（仓库真实文件精选 · 零基础看懂为何忽略这些目录）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="bash" data-hl="2,6,11,15-19">### Java / Maven ###
-target/                          # ① Maven 编译生成的 .class 和 .jar 产物（随时可重新编译，绝不进 Git）
+        <div class="code-head"><span>标准 Java 工程 .gitignore 核心规则</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="2,6,10,14-18">### 编译与构建产物 ###
+target/                          # ① Maven 编译生成的字节码与 jar 产物，可随时重编译，不应纳入版本控制
 *.class
 
-### IDE ###
-.idea/                           # ② IntelliJ IDEA 的个人窗口/字体配置（每台电脑不同，提交会引发冲突）
+### IDE 局部工作区配置 ###
+.idea/                           # ② 不同开发者本地 IDE 视图与路径配置存在差异，纳入仓库易引发合并冲突
 *.iml
 
-### 本地运行产物 ###
-logs/                            # ③ 本地跑程序生成的日志文件（动辄几百 MB）
+### 运行日志 ###
+logs/                            # ③ 运行期产生的日志文件体积较大且随环境变化
 *.log
 
-### 本地环境文件（安全红线：禁止提交任何真实密码/私钥！） ###
-.env                             # ④ 本地环境变量文件（可能含数据库/JWT/支付密钥）
+### 敏感凭据与本地覆写配置（安全基线） ###
+.env                             # ④ 本地环境变量文件，常含数据库口令或签名密钥
 .env.*
-!.env.example                    # ⑤ 感叹号 ! 表示“例外”：不含真密码的模板示例文件允许提交
-application-local.yml            # ⑥ 本地个人覆盖配置，不进仓库
-*.pem                            # ⑦ TLS/签名私钥文件，绝对禁止泄露到公开仓库！
-frontend/node_modules/           # ⑧ 前端依赖包目录（几万个零碎文件，靠 npm install 还原）</pre>
+!.env.example                    # ⑤ 前缀 ! 表示例外规则：脱敏的配置模板文件允许入库
+application-local.yml            # ⑥ 个人本地覆盖配置
+*.pem                            # ⑦ 私钥与证书文件严禁提交至代码仓库</pre>
       </div>
 
-      <div class="line-walkthrough">
-        <div class="lw-head"><span>忽略规则</span><span>含义</span><span>真实安全教训</span></div>
-        <div class="lw-row">
-          <span class="lw-ln">target/</span>
-          <span class="lw-code">编译输出目录</span>
-          <div class="lw-desc">每次运行 <code>mvnw compile</code> 都会重新生成 <code>target/</code>。如果误把它提交到 Git，仓库体积会瞬间暴涨几十 MB 且每次合并代码全是二进制冲突。</div>
-        </div>
-        <div class="lw-row">
-          <span class="lw-ln">.env / *.pem</span>
-          <span class="lw-code">凭据安全防线</span>
-          <div class="lw-desc">线上事故高发区！GitHub 上有自动爬虫 24 小时扫描新提交的密钥。我们的 <code>.gitignore</code> 把 <code>.env</code>、<code>application-local.yml</code>、<code>*.pem</code> 全部拦截在外，只放行脱敏的 <code>!.env.example</code> 模板。</div>
-        </div>
-      </div>
-
-      <!-- STEP 4 -->
-      <div class="step-head"><span class="step-num">STEP 4</span><h3>IntelliJ IDEA 4 项必改关键设置（少踩 80% 报错坑）</h3></div>
+      <div class="step-head"><span class="step-num">2.4</span><h3>IntelliJ IDEA 核心工程选项配置</h3></div>
       <p>
-        打开 IntelliJ IDEA（Community 免费版或 Ultimate 旗舰版均可完成全部后端开发），打开 <code>group-buy-platform</code> 根目录的 <code>pom.xml</code>（选 <strong>Open as Project</strong>），立刻核对下面 4 处设置：
+        使用 IntelliJ IDEA 导入 Maven 项目（选择根目录 <code>pom.xml</code> 作为 Project 打开）后，应核对以下四项基础配置：
       </p>
       <ol>
-        <li><strong>确认 JDK 21 生效</strong>：<code>File → Project Structure → Project</code> → <code>SDK</code> 选 <strong>21 (Temurin-21)</strong>，<code>Language level</code> 选 <strong>21</strong>。</li>
-        <li><strong>确认使用项目自带 Maven 3.9.9</strong>：<code>Settings → Build, Execution, Deployment → Build Tools → Maven</code> → <code>Maven home path</code> 选 <strong>Use Maven wrapper</strong>（自动读取前面看到的 <code>maven-wrapper.properties</code>）。</li>
-        <li><strong>全工程强制 UTF-8（防 Windows 中文注释和日志乱码！）</strong>：<code>Settings → Editor → File Encodings</code> → 把 Global Encoding、Project Encoding、Default encoding for properties files 全部设为 <strong>UTF-8</strong>，勾选 <code>Transparent native-to-ascii conversion</code>。</li>
-        <li><strong>开启自动导包（写代码效率翻倍）</strong>：<code>Settings → Editor → General → Auto Import</code> → 勾选 <code>Add unambiguous imports on the fly</code> 与 <code>Optimize imports on the fly</code>。</li>
+        <li><strong>项目 JDK 与语言级别</strong>：<code>File → Project Structure → Project</code> 中将 <code>SDK</code> 与 <code>Language level</code> 均设为 <strong>21</strong>。</li>
+        <li><strong>构建工具版本</strong>：<code>Settings → Build, Execution, Deployment → Build Tools → Maven</code> 中将 <code>Maven home path</code> 设为 <strong>Use Maven wrapper</strong>。</li>
+        <li><strong>统一字符编码</strong>：<code>Settings → Editor → File Encodings</code> 中将 Global Encoding、Project Encoding 与 Properties 文件编码全部设为 <strong>UTF-8</strong>，避免跨平台中文乱码。</li>
+        <li><strong>自动导包</strong>：<code>Settings → Editor → General → Auto Import</code> 中启用 <code>Add unambiguous imports on the fly</code> 与 <code>Optimize imports on the fly</code>。</li>
       </ol>
 
-      <!-- STEP 5 -->
-      <div class="step-head"><span class="step-num">STEP 5</span><h3>安装 Docker Desktop + 运行最终 4 件套环境体检</h3></div>
+      <div class="step-head"><span class="step-num">2.5</span><h3>Docker 环境准备与工具链整体验证</h3></div>
       <p>
-        <strong>Stage 1（第 01~07 课）零中间件即可直接跑通</strong>，所以即使暂时还没装 Docker 也不影响你立刻往下学！但在进入 Stage 2（第 08 课一键启动 MySQL/Redis/RabbitMQ/Nacos/Sentinel）之前，请安装 <a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noopener">Docker Desktop</a>（Windows 需开启 WSL 2，按安装向导点一步即可）。装好后，在项目根目录执行下面 4 条体检命令：
+        前期单模块应用开发不强制依赖容器；待引入 MySQL、Redis、RabbitMQ 等中间件时，可安装 <a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noopener">Docker Desktop</a>（Windows 平台建议启用 WSL 2 后端）。配置完成后执行以下校验命令确认工具链就绪：
       </p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>PowerShell 开发机四件套体检命令（全绿灯即通关）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="bash" data-hl="1-4">java -version                  # ① 期望：openjdk version "21.0.x"
-.\mvnw.cmd -v                  # ② 期望：Apache Maven 3.9.9 + Java version: 21.0.x
-git --version                  # ③ 期望：git version 2.4x.x
-docker --version               # ④ 期望：Docker version 27.x / 28.x（Stage 2 才用到）</pre>
+        <div class="code-head"><span>终端整体验证命令</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1-4">java -version                  # ① 期望输出 21.0.x
+.\mvnw.cmd -v                  # ② 期望输出 Apache Maven 3.9.9 与 Java 21
+git --version                  # ③ 期望输出 Git 版本号
+docker --version               # ④ 期望输出 Docker 版本号（引入容器化中间件前需就绪）</pre>
       </div>
 
-      <!-- ==================== 第三部分：5 道基础与面试八股 ==================== -->
-      <h2>三、本课必考 5 道基础与工具链面试八股</h2>
+      <!-- ==================== 三、常见问题与面试要点 ==================== -->
+      <h2>三、常见问题与技术要点</h2>
       <div class="bagu-section">
-        <div class="bagu-title">💼 第 02 课 · 5 道高频面试八股</div>
+        <div class="bagu-title">基础工具链与运行机制问答</div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>1. 面试基础必考：JDK、JRE、JVM 三者什么关系？为什么说 Java 是“半编译、半解释型语言”？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>1. JDK、JRE 与 JVM 三者的包含关系是什么？为什么称 Java 兼具编译与解释特性？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
             <ul>
-              <li><strong>包含关系</strong>：<code>JDK ⊃ JRE ⊃ JVM</code>。<strong>JVM</strong> 是真正运行字节码的虚拟机；<strong>JRE</strong> = JVM + Java 核心基础类库（<code>java.lang</code>、<code>java.util</code> 等）；<strong>JDK</strong> = JRE + 开发工具集（<code>javac</code> 编译器、<code>jstack / jmap / jstat</code> 线上排障神器等）。</li>
-              <li><strong>半编译、半解释</strong>：首先通过 <code>javac</code> 把 <code>.java</code> <strong>编译</strong>为与平台无关的 <code>.class</code> 字节码；运行时 JVM 里的解释器逐行<strong>解释</strong>执行字节码（启动快），同时监控哪些方法被调用次数多（热点代码），触发 <strong>JIT（Just-In-Time）即时编译器</strong>把热点字节码直接编译成当前 CPU 的本地机器码缓存起来，达到接近 C/C++ 的运行速度！</li>
+              <li><strong>包含关系</strong>：<code>JDK ⊃ JRE ⊃ JVM</code>。JVM 负责加载并执行字节码；JRE 包含 JVM 与 Java 标准核心类库；JDK 在 JRE 基础上补充了编译器（<code>javac</code>）、打包工具及诊断工具（<code>jstack</code>、<code>jmap</code>、<code>jstat</code> 等）。</li>
+              <li><strong>执行机制</strong>：源码首先通过 <code>javac</code> 编译为与硬件无关的 <code>.class</code> 字节码；运行时 JVM 通过解释器逐条执行以缩短启动时间，同时统计热点方法与循环体，触发 JIT（Just-In-Time）编译器将其编译为本地机器码缓存执行。</li>
             </ul>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>2. 面试高频：Maven 下载一个 jar 包时的查找顺序是什么？版本号后面的 <code>-SNAPSHOT</code>（如 <code>1.0.0-SNAPSHOT</code>）是什么意思？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>2. Maven 解析依赖构件的仓库查找顺序是什么？<code>SNAPSHOT</code> 与 <code>RELEASE</code> 版本有何区别？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
             <ul>
-              <li><strong>查找顺序</strong>：① 先查本机<strong>本地仓库</strong>（<code>~/.m2/repository</code>）；② 找不到则查 <code>settings.xml</code> 或 <code>pom.xml</code> 配置的<strong>镜像/公司私服（Nexus/阿里云）</strong>；③ 私服也没有时由私服去<strong>Maven 中央仓库（Central）</strong>拉取并缓存下来。</li>
-              <li><strong><code>SNAPSHOT</code>（快照版）vs <code>RELEASE</code>（正式发布版）</strong>：<code>1.0.0-SNAPSHOT</code> 代表“正在开发中的不稳定版本”，Maven 默认每天会自动检查远程仓库有没有更新的快照（加 <code>-U</code> 参数强制立刻更新）；而 <code>1.0.0</code> 正式版一旦发布就<strong>不可变</strong>，本地缓存后永远不会再去远程重复拉取。</li>
+              <li><strong>查找顺序</strong>：首先检索本机缓存仓库（<code>~/.m2/repository</code>）；若缺失则向配置的镜像或企业私服（Nexus）请求；若私服未缓存则由私服代理访问 Maven 中央仓库并拉取缓存。</li>
+              <li><strong>版本语义</strong>：<code>SNAPSHOT</code> 表示开发中的快照版本，构建时 Maven 会按更新策略（默认每日检查，<code>-U</code> 强制刷新）拉取最新构件；<code>RELEASE</code> 为正式发布版本，发布后内容不可变，本地缓存后不再重复校验远程更新。</li>
             </ul>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>3. 面试高频：Git 的 <code>git fetch</code> 和 <code>git pull</code> 有什么区别？<code>git reset</code> 的 <code>--soft / --mixed / --hard</code> 有什么区别？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>3. <code>git fetch</code> 与 <code>git pull</code>、以及 <code>git reset</code> 的三种模式有何区别？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
             <ul>
-              <li><strong><code>fetch</code> vs <code>pull</code></strong>：<code>git fetch</code> 只把远程仓库的最新提交拉回本地隐藏分支（<code>origin/main</code>），<strong>绝不自动改你手头正在写的代码</strong>，最安全；<code>git pull</code> ≈ <code>git fetch + git merge</code>，拉下来立刻自动合并。</li>
-              <li><strong><code>git reset</code> 三档回退</strong>（按破坏力从小到大）：
-                <ul>
-                  <li><code>--soft</code>：只回退提交记录（HEAD 指针），代码保留在<strong>暂存区</strong>（最常用来把 3 次零碎提交合并成 1 次漂亮提交）；</li>
-                  <li><code>--mixed</code>（默认）：回退提交记录并清空暂存区，但<strong>保留你工作区硬盘上的代码改动</strong>；</li>
-                  <li><code>--hard</code>：提交记录、暂存区、工作区代码<strong>全部强制抹回目标版本</strong>（高危！未提交的代码会直接消失）。</li>
-                </ul>
-              </li>
+              <li><strong><code>fetch</code> 与 <code>pull</code></strong>：<code>git fetch</code> 仅同步远程仓库最新提交到本地远程跟踪分支，不修改当前工作区；<code>git pull</code> 等价于 <code>git fetch</code> 后立即执行合并（或变基）。</li>
+              <li><strong><code>git reset</code> 三种模式</strong>：<code>--soft</code> 仅移动 <code>HEAD</code> 指针，保留暂存区与工作区修改；<code>--mixed</code>（默认）重置 <code>HEAD</code> 与暂存区，保留工作区文件修改；<code>--hard</code> 同时重置 <code>HEAD</code>、暂存区与工作区文件，未提交改动将被丢弃。</li>
             </ul>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>4. 面试高频：<code>git merge</code> 和 <code>git rebase</code> 合并分支有什么区别？团队协作里什么场景绝对不能用 <code>rebase</code>？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>4. <code>git merge</code> 与 <code>git rebase</code> 的适用边界是什么？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <ul>
-              <li><strong><code>git merge</code></strong>：保留完整分支分叉历史，并多生成一个“合并提交节点（Merge Commit）”，优点是绝不改写历史、安全可追溯。</li>
-              <li><strong><code>git rebase</code>（变基）</strong>：把你当前分支的提交“剪下来”，重新一个个贴到目标分支最新提交的后面，提交历史是一条极其清爽的直线。</li>
-              <li><strong>黄金铁律</strong>：<strong>已经推送到远程、且有其他同事在上面协作的公共分支（如 <code>main / develop</code>），绝对禁止 <code>rebase</code>！</strong>因为 rebase 会改写历史 commit hash，导致别人拉代码时产生灾难性历史分叉。只在自己私人的特性分支整理提交时使用 rebase。</li>
-            </ul>
+            <p><code>git merge</code> 保留完整的历史分支拓扑并生成合并提交；<code>git rebase</code> 将当前分支的提交重放至目标分支顶端，形成线性提交历史。由于 <code>rebase</code> 会改写提交哈希值，仅应在个人未共享的特性分支上整理历史，严禁对已推送至远程的公共协作分支（如 <code>main</code>）执行变基操作。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>5. 面试高频：Docker 容器和传统虚拟机（VMware）底层核心区别是什么？为什么 Docker 能毫秒/秒级启动？</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>5. Docker 容器与传统虚拟机在隔离实现上的核心差异是什么？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <p>传统虚拟机（Hypervisor）在宿主机上完整虚拟出硬件并启动一整套独立的 Guest OS（操作系统内核），开机要几十秒、吃掉几个 GB 内存；而 <strong>Docker 容器直接共享宿主机的 Linux 内核</strong>，底层只是宿主机上的一个普通受限进程，依靠 Linux 内核的两大核心机制实现隔离：</p>
-            <ul>
-              <li><strong><code>Namespace</code>（命名空间）</strong>：实现视图隔离（让容器以为自己独占进程号 PID、网络网卡、文件系统挂载点）；</li>
-              <li><strong><code>Cgroups</code>（控制组）</strong>：实现资源限额（限制这个 MySQL 容器最多只能用 2 核 CPU 和 1GB 内存，防止把宿主机拖死）；</li>
-              <li><strong><code>UnionFS</code>（联合文件系统）</strong>：镜像分层复用、写时复制（Copy-on-Write），所以启动一个容器不需要引导操作系统，秒级即可就绪！</li>
-            </ul>
+            <p>传统虚拟机通过 Hypervisor 模拟底层硬件并运行完整的独立客户机操作系统（Guest OS），资源占用高且启动耗时较长；Docker 容器直接复用宿主机操作系统内核，本质为受限的宿主机进程，借助 Linux <code>Namespace</code>（进程、网络、挂载点视图隔离）、<code>Cgroups</code>（CPU 与内存资源配额限制）及 <code>UnionFS</code>（分层镜像与写时复制）实现隔离与秒级启动。</p>
           </div>
         </div>
-      </div>
-
-      <div class="checklist-box">
-        <div class="checklist-title">📝 第 02 课自测清单</div>
-        <ul>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_02_a" /><span>我在终端运行 <code>java -version</code> 和 <code>javac -version</code> 均看到 <code>21.0.x</code>。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_02_b" /><span>我已配置好 <code>~/.m2/settings.xml</code> 阿里云镜像，并理解仓库里的 <code>mvnw.cmd</code> 锁定了 Maven 3.9.9。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_02_c" /><span>我看懂了 <code>.gitignore</code> 为什么忽略 <code>target/</code>、<code>.idea/</code>、<code>.env</code>、<code>*.pem</code>。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="s1_02_d" /><span>我已把 IDEA 的 SDK、Language Level、UTF-8 编码和 Maven Wrapper 设置到位。</span></label></li>
-        </ul>
-      </div>
-
-      <div class="verify-box">
-        <div class="verify-title">🚀 武器库已全部就绪！下一课动手敲出 7 模块工程骨架与全部 <code>pom.xml</code></div>
-        开发机配好了，第 03 课我们正式进入编码实操，从零新建父工程和 7 个子模块，并<strong>逐行精读真实仓库的根 <code>pom.xml</code> 与核心子模块 <code>pom.xml</code></strong>（连解决 <code>nacos-client</code> 版本冲突的真实案例都讲透）：<a href="p01-m1-scaffold-archunit.html">前往第 03 课：从 0 搭建 7 模块 Maven 工程与 POM 逐行精读 →</a>
       </div>
 
       <div id="chapter-footer"></div>
     </main>
 
     <aside class="toc">
-      <div class="side-title">本课目录</div>
+      <div class="side-title">本篇目录</div>
       <div id="toc-list"></div>
     </aside>
   </div>
