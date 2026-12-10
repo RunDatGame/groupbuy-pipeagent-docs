@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>团购项目从 0 到 1 实战教学 &amp; Java 后端全栈知识库</title>
+  <title>Java 后端项目从 0 到 1 演进实战 &amp; 随堂基础八股知识库</title>
   <link rel="stylesheet" href="assets/style.css" />
   <script defer src="assets/app.js"></script>
 </head>
@@ -13,135 +13,79 @@
   <div class="home-wrap">
     <section class="hero-banner">
       <div class="tag-row">
-        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">group-buy-platform &amp; PipeScope 零基础到精通</span>
-        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">两大核心板块 · 从 0 到 1 项目实战与源码精讲 (12) · 基础与八股百科 (22)</span>
+        <span class="pill" style="background:rgba(96,165,250,0.22);color:#bfdbfe;">一条主线贯通全站 · 实战演进与基础八股深度融合</span>
+        <span class="pill green" style="background:rgba(52,211,153,0.2);color:#a7f3d0;">Stage 0 → Stage 7 · 需求驱动开发 · 通用正规写法优先</span>
       </div>
-      <h1>团购项目从 0 到 1 逐行源码教学 &amp; Java 后端知识库</h1>
+      <h1>Java 后端项目从 0 到 1 真实演进路线 &amp; 随堂知识库</h1>
       <p>
-        面向<strong>零 Java 与零技术栈基础</strong>、想彻底吃透 <code>group-buy-platform</code> 真实项目与背后全部技术的学习者：站内融合顶级博客的<strong>基础扫盲与深度八股</strong>，配套<strong>从 0 到 1 项目开发全过程 + 每一行源码的清晰注释与逐行精读表</strong>。
+        不搞割裂的“两张皮”，也不一上来就甩给你 7 个模块和几百行终态源码。本站按<strong>业界正规 Java 后端项目真实成长的 8 个阶段</strong>组织：先从最简单的单模块 CRUD 跑通核心业务，再随需求痛点一步步演进出<strong>鉴权 → 规则解耦与 Redis → 防超卖高并发 → MQ 异步解耦 → 资金对账 → 多模块工程化与上线</strong>。<strong>开发走到哪一步用到什么技术，紧挨着就在同一个阶段里把基础原理、精炼代码与面试八股全部吃透！</strong>
       </p>
       <div class="search-box">
-        <input id="search-input" type="search" placeholder="全站 34 篇秒搜（如：零基础、构造器注入、责任链、Aviator、位图分片、部分退款、对账、MVCC、虚拟线程）..." />
+        <input id="search-input" type="search" placeholder="全站 34 篇秒搜（如：需求演进、三层架构、JWT、Redis缓存三防、防超卖、MVCC、RabbitMQ Outbox、部分退款）..." />
       </div>
       <div id="progress-summary" style="margin-top:14px;font-size:13px;color:#cbd5e1;"></div>
     </section>
 
-    <div class="track-bar" id="track-bar">
-      <button type="button" class="track-card devlog" data-track="devlog">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill purple">🔥 核心主打 · 零基础到真实源码</span>
-          <span style="font-size:12px;font-weight:700;color:var(--accent);">12 篇（全站精工重构中）</span>
-        </div>
-        <div style="font-size:17px;font-weight:800;margin-bottom:4px;">从 0 到 1 项目开发教学与源码逐行精讲</div>
-        <div style="font-size:13.5px;color:var(--text-muted);line-height:1.6;">按 M1 → M2 → M3 → M4 → v3.1 真实开发顺序推进：每课先讲零基础前置语法，再逐行精读真实仓库源码，附断点实操与对应八股。</div>
-      </button>
-
-      <button type="button" class="track-card wiki" data-track="wiki">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="pill">📚 基础与八股体系 · 22 篇</span>
-          <span style="font-size:12px;font-weight:700;color:var(--primary);">22 篇完整百科</span>
-        </div>
-        <div style="font-size:17px;font-weight:800;margin-bottom:4px;">Java 后端基础、中间件与面试八股百科</div>
-        <div style="font-size:13.5px;color:var(--text-muted);line-height:1.6;">计算机网络/OS/计组/算法、Java 语法与并发 JVM、Spring/MyBatis/设计模式、MySQL/Redis/RabbitMQ、v3.1 履约清结算与 AI RAG。</div>
-      </button>
+    <div class="filter-toolbar">
+      <div class="filter-group" id="kind-tabs">
+        <button type="button" class="btn btn-primary" data-kind="all">🌐 全部融合视图（实战 + 随堂原理八股）</button>
+        <button type="button" class="btn" data-kind="guide">🛠️ 只看演进实战课</button>
+        <button type="button" class="btn" data-kind="deep">📘 只看随堂原理与八股</button>
+      </div>
+      <div class="filter-group" id="stage-jump"></div>
     </div>
 
-    <div id="stage-tabs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;align-items:center;"></div>
-
-    <section class="grid-cards" id="chapter-grid"></section>
+    <div id="roadmap-container"></div>
   </div>
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      const grid = document.getElementById('chapter-grid');
+      const container = document.getElementById('roadmap-container');
       const input = document.getElementById('search-input');
       const summary = document.getElementById('progress-summary');
-      const tabsWrap = document.getElementById('stage-tabs');
-      const trackBar = document.getElementById('track-bar');
+      const kindTabs = document.getElementById('kind-tabs');
+      const stageJump = document.getElementById('stage-jump');
 
       const params = new URLSearchParams(window.location.search);
-      let currentTrack = params.get('track') || 'devlog';
-      if (!['devlog', 'wiki'].includes(currentTrack)) currentTrack = 'devlog';
-      let currentStage = 'all';
+      let currentKind = params.get('kind') || 'all';
+      if (!['all', 'guide', 'deep'].includes(currentKind)) currentKind = 'all';
 
-      function renderTracks() {
-        trackBar.querySelectorAll('.track-card').forEach(btn => {
-          btn.classList.toggle('active', btn.getAttribute('data-track') === currentTrack);
+      const upcomingGuides = {
+        u2: '🚧 正在编写本阶段主线实战课：《谁都能改别人数据？从 Cookie/Session 到 JWT + RBAC 多角色鉴权完整演进实战》——先可通过下方随堂专题提前吃透 Spring Security + JWT 与事务原理。',
+        u4: '🚧 正在编写本阶段主线实战课：《1000 人抢 100 份库存绝不超卖：从 if 扣减 → MySQL 事务 CAS → Redis Lua 与 AOP 幂等防重》——先可通过下方随堂专题吃透 InnoDB 行锁/MVCC 与 Java 并发内核。',
+        u5: '🚧 正在编写本阶段主线实战课：《支付回调发券怎么既不超时又绝不丢单？RabbitMQ + 本地消息表 Outbox + 消费幂等实战》——先可通过下方随堂专题吃透 RabbitMQ 与分布式事务全解。'
+      };
+
+      function renderControls() {
+        kindTabs.querySelectorAll('button').forEach(btn => {
+          btn.classList.toggle('btn-primary', btn.getAttribute('data-kind') === currentKind);
         });
+        const stages = (window.COURSE_STAGES || []).filter(s => s.id !== 'all');
+        stageJump.innerHTML = stages.map(st =>
+          `<a class="btn" href="#stage-${st.id}" style="font-size:12px;padding:4px 9px;">${st.shortName.split('·')[0].trim()}</a>`
+        ).join('');
       }
 
-      trackBar.querySelectorAll('.track-card').forEach(btn => {
+      kindTabs.querySelectorAll('button').forEach(btn => {
         btn.addEventListener('click', () => {
-          currentTrack = btn.getAttribute('data-track');
-          currentStage = 'all';
-          input.value = '';
-          renderTracks();
-          renderTabs();
-          renderCards('');
+          currentKind = btn.getAttribute('data-kind');
+          renderControls();
+          renderRoadmap(input.value);
         });
       });
 
-      function renderTabs() {
-        const stages = (window.COURSE_STAGES || []).filter(st => st.id === 'all' || st.track === currentTrack);
-        tabsWrap.innerHTML = stages.map(st => {
-          const active = st.id === currentStage ? 'btn-primary' : '';
-          const label = st.id === 'all'
-            ? (currentTrack === 'devlog' ? '全部 12 篇实战与源码课' : '全部 22 篇基础与八股百科')
-            : st.name;
-          return `<button type="button" class="btn ${active}" data-stage="${st.id}">${label}</button>`;
-        }).join('');
-        tabsWrap.querySelectorAll('button').forEach(btn => {
-          btn.addEventListener('click', () => {
-            currentStage = btn.getAttribute('data-stage');
-            renderTabs();
-            renderCards(input.value);
-          });
-        });
-      }
-
-      function renderCards(filter) {
-        const q = (filter || '').trim().toLowerCase();
-        const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-        const chapters = window.COURSE_CHAPTERS || [];
-
-        let doneCount = 0;
-        chapters.forEach(c => {
-          if (localStorage.getItem('study_done_' + c.id) === '1') doneCount++;
-        });
-        summary.innerHTML = `📊 全站打卡进度：<b>${doneCount} / ${chapters.length}</b> 篇已掌握（进度自动保存在本机）`;
-
-        if (q) {
-          const matchedChapters = chapters.filter(c =>
-            (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase().includes(q)
-          );
-          if (!matchedChapters.length) {
-            grid.innerHTML = `<div class="callout warn" style="grid-column:1/-1;">全站 ${chapters.length} 篇中没有找到包含「${esc(filter)}」的内容，换个关键词试试。</div>`;
-            return;
-          }
-          grid.innerHTML = matchedChapters.map(renderChapterCard).join('');
-          return;
-        }
-
-        const matched = chapters.filter(c => {
-          const cTrack = c.stage.startsWith('p') ? 'devlog' : 'wiki';
-          if (cTrack !== currentTrack) return false;
-          if (currentStage !== 'all' && c.stage !== currentStage) return false;
-          return true;
-        });
-
-        grid.innerHTML = matched.map(renderChapterCard).join('');
-      }
-
-      function renderChapterCard(c) {
+      function renderCard(c) {
         const isDone = localStorage.getItem('study_done_' + c.id) === '1';
-        const numLabel = (c.num.startsWith('第') || c.num.startsWith('M')) ? c.num : ('第 ' + c.num + ' 章');
+        const kindBadge = c.kind === 'guide'
+          ? '<span class="pill purple">🛠️ 演进实战</span>'
+          : '<span class="pill">📘 随堂原理与八股</span>';
         return `
           <article class="chapter-card">
             <div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                <span class="pill ${c.badgeClass}">${c.badge}</span>
-                <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};">
-                  ${isDone ? '✅ 已学完' : numLabel}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">${kindBadge}<span class="pill ${c.badgeClass}">${c.badge}</span></div>
+                <span style="font-size:12px;font-weight:700;color:${isDone ? 'var(--success)' : 'var(--text-faint)'};flex-shrink:0;">
+                  ${isDone ? '✅ 已掌握' : c.num}
                 </span>
               </div>
               <h3><a href="chapters/${c.file}" style="text-decoration:none;color:inherit;">${c.title}</a></h3>
@@ -157,10 +101,76 @@
         `;
       }
 
-      input.addEventListener('input', () => renderCards(input.value));
-      renderTracks();
-      renderTabs();
-      renderCards('');
+      function renderRoadmap(filter) {
+        const q = (filter || '').trim().toLowerCase();
+        const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const chapters = window.COURSE_CHAPTERS || [];
+        const stages = (window.COURSE_STAGES || []).filter(s => s.id !== 'all');
+
+        let doneCount = 0;
+        chapters.forEach(c => {
+          if (localStorage.getItem('study_done_' + c.id) === '1') doneCount++;
+        });
+        summary.innerHTML = `📊 统一学习进度：<b>${doneCount} / ${chapters.length}</b> 篇已掌握 · 8 大需求演进阶段（实战演进与随堂基础/八股已合二为一）`;
+
+        if (q) {
+          const matched = chapters.filter(c =>
+            (currentKind === 'all' || c.kind === currentKind) &&
+            (c.title + ' ' + c.desc + ' ' + c.projectTag + ' ' + c.keywords).toLowerCase().includes(q)
+          );
+          if (!matched.length) {
+            container.innerHTML = `<div class="callout warn">全站没有找到包含「${esc(filter)}」的内容，换个关键词试试。</div>`;
+            return;
+          }
+          container.innerHTML = `<section class="stage-section"><div class="stage-header"><div><h2>🔍 搜索结果（共 ${matched.length} 篇）</h2></div></div><div class="grid-cards">${matched.map(renderCard).join('')}</div></section>`;
+          return;
+        }
+
+        container.innerHTML = stages.map(st => {
+          const stChapters = chapters.filter(c => c.stage === st.id);
+          const guides = stChapters.filter(c => c.kind === 'guide');
+          const deeps = stChapters.filter(c => c.kind === 'deep');
+          const showGuides = currentKind === 'all' || currentKind === 'guide';
+          const showDeeps = currentKind === 'all' || currentKind === 'deep';
+
+          if (!showGuides && !deeps.length) return '';
+          if (!showDeeps && !guides.length && !upcomingGuides[st.id]) return '';
+
+          const guideBand = showGuides ? `
+            <div class="stage-band">
+              <div class="stage-band-label guide">🛠️ 本阶段项目演进实战（需求痛点 → 业界通用写法 → 精炼核心代码）</div>
+              ${guides.length
+                ? `<div class="grid-cards">${guides.map(renderCard).join('')}</div>`
+                : `<div class="stage-coming">${upcomingGuides[st.id] || ''}</div>`}
+            </div>
+          ` : '';
+
+          const deepBand = (showDeeps && deeps.length) ? `
+            <div class="stage-band">
+              <div class="stage-band-label deep">📘 本阶段随堂基础、底层原理与面试八股（开发用到什么，就在这里吃透）</div>
+              <div class="grid-cards">${deeps.map(renderCard).join('')}</div>
+            </div>
+          ` : '';
+
+          return `
+            <section class="stage-section" id="stage-${st.id}">
+              <div class="stage-header">
+                <div>
+                  <h2>${st.name}</h2>
+                  <p class="stage-question"><strong>🎯 本阶段要解决的真实工程问题：</strong>${st.problem}</p>
+                </div>
+                <span class="pill" style="flex-shrink:0;">共 ${stChapters.length} 篇</span>
+              </div>
+              ${guideBand}
+              ${deepBand}
+            </section>
+          `;
+        }).join('');
+      }
+
+      input.addEventListener('input', () => renderRoadmap(input.value));
+      renderControls();
+      renderRoadmap('');
     });
   </script>
 </body>
