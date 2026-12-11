@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 07 篇 · 用户认证与多角色权限控制：BCrypt、JWT 与 Spring Security 过滤链 | Java 后端工程演进与知识库</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p08-auth-jwt">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 2 · 第 07 篇</span>
+          <span class="pill">身份认证与访问控制</span>
+        </div>
+        <h1>用户认证与多角色权限控制：BCrypt、JWT 与 Spring Security 过滤链</h1>
+        <p class="lead">
+          在 Stage 1 完成最小 CRUD 闭环后，系统面临的首要生产安全边界是<strong>认证（Authentication，确认“你是谁”）</strong>与<strong>授权（Authorization，确认“你能访问哪些资源”）</strong>。本文系统阐述口令哈希存储规范、无状态 JWT 令牌签发与验签机制、Spring Security 过滤链的默认拒绝（Fail-Closed）配置模型以及水平越权防御边界。
+        </p>
+        <div class="meta-bar">
+          <span>阅读约 30 分钟</span>
+          <span>涵盖：越权威胁模型 · BCrypt 加盐哈希 · JWT 结构与验签 · SecurityFilterChain 默认拒绝 · 可信身份收敛</span>
+        </div>
+      </div>
+
+      <!-- ==================== 一、安全问题与演进背景 ==================== -->
+      <h2>一、接口裸奔带来的三类典型安全风险</h2>
+      <div class="problem-box">
+        <div class="problem-title">Stage 1 MVP 阶段暴露的核心安全缺陷</div>
+        1. <strong>水平越权（IDOR）</strong>：写接口直接接收请求体或查询参数中的 <code>userId</code>，攻击者遍历修改该参数即可查询他人订单或以他人身份发起交易。<br>
+        2. <strong>垂直越权</strong>：未按角色隔离接口路径，普通消费者可调用商家活动管理、经营统计或门店核销接口。<br>
+        3. <strong>凭据泄露与重放</strong>：若数据库明文存储或采用无盐 MD5 存储密码，一旦数据库泄露即导致全部账号沦陷。
+      </div>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 920 185" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="JWT 无状态认证与 Spring Security 过滤链流转图">
+          <defs>
+            <marker id="secArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#4f46e5" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="920" height="185" rx="10" fill="#f8fafc" />
+          <text x="460" y="24" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">无状态 JWT 认证与多角色访问控制流程（Spring Security 过滤链）</text>
+
+          <rect x="18" y="48" width="145" height="92" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5" />
+          <text x="90" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e40af">1. 客户端请求</text>
+          <text x="90" y="94" text-anchor="middle" font-size="10" fill="#1e3a8a">Authorization:</text>
+          <text x="90" y="112" text-anchor="middle" font-size="10" fill="#1e3a8a">Bearer &lt;JWT&gt;</text>
+
+          <rect x="196" y="48" width="200" height="92" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5" />
+          <text x="296" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#5b21b6">2. JwtAuthFilter</text>
+          <text x="296" y="94" text-anchor="middle" font-size="10" fill="#4c1d95">校验 HMAC 签名与过期时间</text>
+          <text x="296" y="112" text-anchor="middle" font-size="10" fill="#4c1d95">写入 SecurityContextHolder</text>
+          <text x="296" y="129" text-anchor="middle" font-size="9.5" fill="#6d28d9">（携带 subject / role / storeId）</text>
+
+          <rect x="428" y="48" width="215" height="92" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5" />
+          <text x="535" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#92400e">3. AuthorizationFilter</text>
+          <text x="535" y="94" text-anchor="middle" font-size="10" fill="#78350f">按路径校验角色权限</text>
+          <text x="535" y="112" text-anchor="middle" font-size="10" fill="#78350f">未认证 → 401 JSON｜无权限 → 403</text>
+          <text x="535" y="129" text-anchor="middle" font-size="9.5" fill="#b45309">未登记路径默认 denyAll()</text>
+
+          <rect x="676" y="48" width="224" height="92" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5" />
+          <text x="788" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#15803d">4. Controller + IdentityResolver</text>
+          <text x="788" y="94" text-anchor="middle" font-size="10" fill="#14532d">强制从 SecurityContext 读取主体</text>
+          <text x="788" y="112" text-anchor="middle" font-size="10" fill="#14532d">忽略请求体伪造的 userId</text>
+          <text x="788" y="129" text-anchor="middle" font-size="9.5" fill="#166534">阻断水平越权（IDOR）</text>
+
+          <line x1="163" y1="94" x2="192" y2="94" stroke="#4f46e5" stroke-width="1.7" marker-end="url(#secArr)" />
+          <line x1="396" y1="94" x2="424" y2="94" stroke="#4f46e5" stroke-width="1.7" marker-end="url(#secArr)" />
+          <line x1="643" y1="94" x2="672" y2="94" stroke="#4f46e5" stroke-width="1.7" marker-end="url(#secArr)" />
+        </svg>
+        <div class="figure-cap">图 7-1：基于 Spring Security 的无状态 JWT 认证与身份收敛链路</div>
+      </div>
+
+      <!-- ==================== 二、核心组件设计与实现 ==================== -->
+      <h2>二、认证与授权核心实现</h2>
+
+      <div class="step-head"><span class="step-num">2.1</span><h3>口令安全存储：BCrypt 自适应哈希</h3></div>
+      <p>
+        用户注册与登录校验严禁明文比对或使用普通摘要算法（MD5 / SHA-256 计算速度过快，易受 GPU 彩虹表离线暴力破解）。标准做法采用 <code>spring-security-crypto</code> 提供的 <strong><code>BCryptPasswordEncoder</code></strong>：每次加密自动生成随机盐值（Salt）并内嵌于密文串中，通过可调工作因子（默认 10 轮）刻意增加哈希计算成本。
+      </p>
+      <div class="code-wrap">
+        <div class="code-head"><span>BCryptPasswordEncoder 标准注册与登录比对用法</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1,4,7">private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+// 注册阶段：相同明文每次生成的哈希串均不同（因随机盐内嵌于密文中）
+String passwordHash = passwordEncoder.encode(rawPassword);
+
+// 登录校验阶段：从库中取出 passwordHash，由 matches() 提取盐值并恒定时间比对
+boolean valid = passwordEncoder.matches(inputPassword, storedPasswordHash);</pre>
+      </div>
+
+      <div class="step-head"><span class="step-num">2.2</span><h3>JWT 令牌签发与验签：<code>JwtUtil</code></h3></div>
+      <p>
+        登录校验通过后，服务端使用 <code>jjwt 0.12</code> 签发结构化令牌。载荷（Claims）中仅写入必要的最小身份信息（主体 ID <code>subject</code>、角色 <code>role</code> 及店员归属门店 <code>storeId</code>），严禁放入密码或隐私明文（JWT Payload 仅作 Base64URL 编码而非加密）。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>JwtUtil.java（基于 HS256 对称签名的 JWT 签发与校验）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="7-11,13-22,25-31">@Component
+public class JwtUtil {
+
+    private final SecretKey key;
+    private final long ttlSeconds;
+
+    /** 生产环境密钥须 >= 32 字节（256 位），通过环境变量或配置中心注入，严禁硬编码进代码库 */
+    public JwtUtil(@Value("${app.jwt.secret}") String secret,
+                   @Value("${app.jwt.ttl-seconds:7200}") long ttlSeconds) {
+        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.ttlSeconds = ttlSeconds;
+    }
+
+    public String issue(String subject, String role, Long storeId) {
+        Date now = new Date();
+        var builder = Jwts.builder()
+                .subject(subject)                                  // ① 主体唯一 ID（userId / staffId / merchantId）
+                .claim("role", role)                               // ② 业务角色（USER / STAFF / MERCHANT）
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + ttlSeconds * 1000)); // ③ 令牌绝对过期时间（exp）
+        if (storeId != null) builder.claim("storeId", storeId);    // ④ 店员角色绑定所属门店，防止跨店核销
+        return builder.signWith(key).compact();
+    }
+
+    /** 验签并解析载荷：签名篡改、格式非法或已过期均返回 null */
+    public Claims parse(String token) {
+        try {
+            return Jwts.parser().verifyWith(key).build()
+                    .parseSignedClaims(token).getPayload();        // ⑤ 自动校验 HMAC 签名与 exp 有效期
+        } catch (Exception e) {
+            return null;
+        }
+    }
+}</pre>
+      </div>
+
+      <details class="kb-drawer">
+        <summary>基础原理：JWT 三段式结构、HS256 与 RS256 选型及 Session 对比</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>三段式结构</strong>：<code>Header.Payload.Signature</code>，前两段经 Base64URL 编码（任何人均可解码阅读，不可存放机密），第三段由前两段加密钥计算签名以防篡改。</li>
+            <li><strong>HS256 vs RS256</strong>：HS256 为对称签名，签发与验签共用同一密钥，性能高，适用于单体或受信任内网；RS256 为非对称签名，认证中心持私钥签发、各业务网关仅持公钥验签，适用于跨信任域的微服务体系。</li>
+            <li><strong>Session 与 JWT 权衡</strong>：Session 依赖服务端状态存储（多机部署需共享 Redis Session），但支持立刻吊销；JWT 服务端无状态，易水平扩展，但天然难以提前作废，通常需缩短有效期并搭配 Refresh Token 或 Redis 黑名单处理强制下线。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="05-spring-security-ddd.html">Spring Security 完整附录</a> · <a href="https://datatracker.ietf.org/doc/html/rfc7519" target="_blank" rel="noopener">RFC 7519 JWT 标准规范 ↗</a></div>
+        </div>
+      </details>
+
+      <div class="step-head"><span class="step-num">2.3</span><h3>无状态认证过滤器：<code>JwtAuthFilter</code></h3></div>
+      <p>
+        继承 <code>OncePerRequestFilter</code> 确保同一次 HTTP 请求内部转发时仅执行一次令牌解析。解析成功后将 <code>Claims</code> 与角色权限（注意 Spring Security <code>hasRole("MERCHANT")</code> 约定权限前缀为 <code>ROLE_</code>）存入 <code>SecurityContextHolder</code>。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>JwtAuthFilter.java（解析 Bearer 令牌并填充安全上下文）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1,10-19">@Component
+public class JwtAuthFilter extends OncePerRequestFilter {
+
+    private final JwtUtil jwtUtil;
+
+    public JwtAuthFilter(JwtUtil jwtUtil) { this.jwtUtil = jwtUtil; }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse resp, FilterChain chain)
+            throws ServletException, IOException {
+        String header = req.getHeader("Authorization");
+        if (header != null &amp;&amp; header.startsWith("Bearer ")) {      // ① 提取标准 Bearer Token
+            Claims claims = jwtUtil.parse(header.substring(7));
+            if (claims != null) {
+                String role = claims.get("role", String.class);
+                var auth = new UsernamePasswordAuthenticationToken(
+                        claims, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))); // ② 必须加 ROLE_ 前缀
+                SecurityContextHolder.getContext().setAuthentication(auth);
+            }
+        }
+        chain.doFilter(req, resp);                                 // ③ 无令牌或无效令牌均放行至后续授权过滤器统一判定 401
+    }
+}</pre>
+      </div>
+
+      <div class="step-head"><span class="step-num">2.4</span><h3>默认拒绝（Fail-Closed）安全过滤链：<code>SecurityConfig</code></h3></div>
+      <p>
+        安全配置的核心工程原则是<strong>最小权限与默认拒绝（Fail-Closed）</strong>：必须显式枚举公开白名单（登录、公开商品浏览、探针及带独立验签的支付回调），按业务路径绑定角色权限，并在末尾以 <code>anyRequest().denyAll()</code> 兜底。若写成 <code>anyRequest().permitAll()</code>，后续新增管理接口一旦忘记登记即会静默暴露于公网。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>SecurityConfig.java（无状态会话、角色分域与默认拒绝策略）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="6-7,10-15,18-23,26,28-32">@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter) throws Exception {
+        http.csrf(csrf -&gt; csrf.disable())                          // ① 纯无状态 Bearer Token 接口不依赖浏览器 Cookie，可关闭 CSRF
+                .sessionManagement(sm -&gt; sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS)) // ② 禁用 HTTP Session
+                .authorizeHttpRequests(auth -&gt; auth
+                        // 1. 显式公开白名单
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/callback/pay").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/market/activities", "/api/v1/system/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()
+                        // 2. 写入口需登录认证
+                        .requestMatchers(HttpMethod.POST, "/api/v1/trade/lock", "/api/v1/market/trial").authenticated()
+                        // 3. 角色域隔离（RBAC）
+                        .requestMatchers("/api/v1/merchant/**").hasRole("MERCHANT") // ③ 商家管理与经营数据域
+                        .requestMatchers("/api/v1/coupon/**", "/api/v1/trade/my-orders").hasRole("USER") // ④ 消费者个人域
+                        .requestMatchers("/api/v1/redeem/**").hasRole("STAFF")      // ⑤ 门店核销域
+                        // 4. Fail-Closed 兜底：白名单与角色规则之外一律拒绝
+                        .anyRequest().denyAll()                                     // ⑥ 漏配即报错，杜绝新接口静默裸奔
+                )
+                .exceptionHandling(ex -&gt; ex                        // ⑦ 过滤链层 401/403 统一输出同构 JSON（无法被 ControllerAdvice 捕获）
+                        .authenticationEntryPoint((req, resp, e) -&gt; writeJson(resp, 401, "5001", "未登录或登录已过期"))
+                        .accessDeniedHandler((req, resp, e) -&gt; writeJson(resp, 403, "5002", "无权访问该资源")))
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+        return http.build();
+    }
+}</pre>
+      </div>
+
+      <div class="step-head"><span class="step-num">2.5</span><h3>水平越权唯一信任边界：<code>IdentityResolver</code></h3></div>
+      <p>
+        即便接口要求 <code>authenticated()</code>，若控制器仍从请求体读取 <code>req.userId()</code>，已登录的用户 A 依然可以传入用户 B 的 ID 发起越权操作。以 <code>group-buy-platform</code> 的 <code>IdentityResolver</code> 为例，生产模式（<code>allow-body-identity=false</code>）下所有写入口强制从 <code>SecurityContextHolder</code> 中的 JWT <code>Claims</code> 提取主体 ID，同时校验 ID 数值区间以防御下游位图偏移越界攻击。
+      </p>
+
+      <details class="kb-drawer">
+        <summary>基础原理：前后端分离中的 CORS 跨域、CSRF 与 XSS 安全攻防概要</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>CORS（跨域资源共享）</strong>：浏览器基于同源策略拦截跨协议/域名/端口的 Ajax 请求；携带自定义请求头（如 <code>Authorization</code>）的非简单请求会先发送 <code>OPTIONS</code> 预检请求，服务端需在响应头中返回允许的 <code>Access-Control-Allow-Origin / Methods / Headers</code>。</li>
+            <li><strong>CSRF（跨站请求伪造）</strong>：攻击页面诱骗浏览器自动携带目标站点的 Cookie 发起请求。采用 <code>Authorization: Bearer</code> 请求头传递 JWT 时，浏览器不会自动附加该头，因此天然免疫传统 Cookie-CSRF；若改用 HttpOnly Cookie 存储令牌，则需同时配置 <code>SameSite=Lax/Strict</code> 与 CSRF Token。</li>
+            <li><strong>XSS（跨站脚本攻击）</strong>：攻击者注入恶意脚本窃取 <code>localStorage</code> 中的 JWT。防御重点在于输入校验、输出编码转义、配置内容安全策略（CSP）并合理缩短访问令牌有效期。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="00c-web-http-mvc.html">Web 安全攻防附录</a> · <a href="https://docs.spring.io/spring-security/reference/servlet/architecture.html" target="_blank" rel="noopener">Spring Security 官方架构文档 ↗</a></div>
+        </div>
+      </details>
+
+      <!-- ==================== 三、常见问题与技术要点 ==================== -->
+      <h2>三、常见问题与技术要点</h2>
+      <div class="bagu-section">
+        <div class="bagu-title">认证授权与接口安全高频问答</div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. Spring Security 过滤链中的 <code>401 Unauthorized</code> 与 <code>403 Forbidden</code> 在语义与触发时机上有何区别？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p><code>401</code> 表示<strong>未通过身份认证</strong>（缺少令牌、签名无效或令牌已过期），由 <code>AuthenticationEntryPoint</code> 处理；<code>403</code> 表示<strong>已认证但权限不足</strong>（例如 <code>USER</code> 角色访问 <code>/api/v1/merchant/**</code>，或命中 <code>anyRequest().denyAll()</code>），由 <code>AccessDeniedHandler</code> 处理。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 为什么说 <code>anyRequest().denyAll()</code> 比 <code>anyRequest().permitAll()</code> 具备更高的工程安全性？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p><code>permitAll()</code> 属于“失败开放（Fail-Open）”模型：一旦开发新增敏感管理接口但遗漏在 <code>SecurityConfig</code> 中配置权限，该接口将直接匿名暴露；<code>denyAll()</code> 属于“失败关闭（Fail-Closed）”模型，任何未显式授权的端点均默认返回 403，联调测试阶段即可第一时间暴露遗漏配置。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 如何在分布式无状态 JWT 架构下实现“强制下线 / 禁用账号即时生效”？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>常见混合方案有两类：① <strong>短效 AccessToken（如 15~30 分钟）+ 服务端可控的 RefreshToken</strong>，禁用账号时撤销 RefreshToken；② 在 Redis 中维护轻量级黑名单或用户状态版本号（<code>token_version</code> / <code>disabled_staff</code>），过滤器或关键写接口校验令牌版本，兼顾高并发性能与即时封禁能力（本项目对核销店员额外实施在职状态与门店归属实时校验）。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 第三方支付回调接口（如 <code>POST /api/v1/callback/pay</code>）为何必须配置为 <code>permitAll()</code>？如何确保其安全性？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>支付回调由外部支付网关服务器异步发起，不具备前端用户登录态 JWT，故必须在 Security 链放行。其安全边界由应用层接管，实施三重校验：① <strong>HMAC / RSA 数字签名验签</strong>（防止伪造支付成功通知）；② <strong>时间戳防重放窗口校验</strong>；③ <strong>订单号/渠道交易号幂等防重处理</strong>。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>5. 为何 RBAC 权限模型中不推荐将权限直接写死在用户表字段上？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>标准 RBAC（Role-Based Access Control）通过“用户 → 角色 → 权限（资源/动作）”三层解耦：调整某一岗位（如店长与普通店员）的操作权限时，仅需修改角色权限映射，无需批量更新全量用户记录，同时易于扩展数据范围权限（如仅可操作所属 <code>storeId</code> 门店的核销与反核销）。</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本篇目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

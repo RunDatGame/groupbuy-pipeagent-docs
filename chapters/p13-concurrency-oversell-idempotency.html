@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 11 篇 · 高并发写交易：库存防超卖演进、Redis Lua 原子预占与幂等防重 | Java 后端工程演进与知识库</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p13-oversell">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 4 · 第 11 篇</span>
+          <span class="pill">高并发写保护与交易幂等</span>
+        </div>
+        <h1>高并发写交易：库存防超卖演进、Redis Lua 原子预占与幂等防重</h1>
+        <p class="lead">
+          在限时拼团、秒杀与抢票等高并发写场景下，多个请求在同一毫秒内争抢同一份有限库存，极易触发竞态超卖与弱网重复下单。本文沿着“内存先查后改反例 → MySQL InnoDB 排他行锁与 CAS 条件更新 → Redis Lua 原子预占与安全回滚 → 数据库唯一索引与 AOP 幂等防重”的演进路径，系统阐述高并发写交易的核心保障机制。
+        </p>
+        <div class="meta-bar">
+          <span>阅读约 35 分钟</span>
+          <span>涵盖：TOCTOU 超卖原理 · InnoDB 行锁 CAS · Redis Lua 预占与存在性回滚 · 幂等重放顺序 · 并发限购唯一守卫</span>
+        </div>
+      </div>
+
+      <!-- ==================== 一、超卖问题根源与演进层次 ==================== -->
+      <h2>一、超卖与重复下单的并发根源</h2>
+      <div class="problem-box">
+        <div class="problem-title">典型“先查后改（Check-Then-Act）”竞态缺陷</div>
+        若应用层按 <code>stock = selectStock(id); if (stock &gt;= qty) updateStock(id, stock - qty);</code> 编写扣减逻辑：当剩余库存为 <code>1</code> 时，线程 A 与线程 B 同时读到 <code>stock = 1</code> 并通过判断，二者均向数据库提交扣减，最终造成两笔订单均创建成功而库存被超扣或覆盖。此外，客户端弱网超时重试若缺少幂等控制，会在单次购买意图下生成多笔重复交易单。
+      </div>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 920 185" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="高并发下单多层防超卖与幂等防线架构图">
+          <defs>
+            <marker id="s4Arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="920" height="185" rx="10" fill="#f8fafc" />
+          <text x="460" y="24" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">高并发写交易纵深防线：先幂等重放，再内存预占挡流量，最后由数据库 ACID 事务最终裁决</text>
+
+          <rect x="18" y="48" width="192" height="96" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6" />
+          <text x="114" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e40af">1. 入口幂等预检</text>
+          <text x="114" y="93" text-anchor="middle" font-size="10" fill="#1e3a8a">校验 requestKey / outTradeNo</text>
+          <text x="114" y="111" text-anchor="middle" font-size="10" fill="#1e3a8a">重放请求先于限购试算</text>
+          <text x="114" y="129" text-anchor="middle" font-size="9.5" fill="#1d4ed8">已下单直接返回原单</text>
+
+          <rect x="242" y="48" width="205" height="96" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" />
+          <text x="344" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#5b21b6">2. 事务外试算与算价</text>
+          <text x="344" y="93" text-anchor="middle" font-size="10" fill="#4c1d95">复用 TrialQryExe 计算权威价</text>
+          <text x="344" y="111" text-anchor="middle" font-size="10" fill="#4c1d95">禁止信任客户端提交金额</text>
+          <text x="344" y="129" text-anchor="middle" font-size="9.5" fill="#6d28d9">不占用 DB 连接（短事务原则）</text>
+
+          <rect x="479" y="48" width="200" height="96" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.6" />
+          <text x="579" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#92400e">3. Redis Lua 预占（大促可选）</text>
+          <text x="579" y="93" text-anchor="middle" font-size="10" fill="#78350f">单线程原子判断与扣减</text>
+          <text x="579" y="111" text-anchor="middle" font-size="10" fill="#78350f">毫秒级拦截无效售罄流量</text>
+          <text x="579" y="129" text-anchor="middle" font-size="9.5" fill="#b45309">回滚脚本校验 EXISTS 防写小值</text>
+
+          <rect x="711" y="48" width="191" height="96" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" />
+          <text x="806" y="72" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#15803d">4. MySQL 事务最终裁决</text>
+          <text x="806" y="93" text-anchor="middle" font-size="10" fill="#14532d">行锁 CAS 扣减持久库存</text>
+          <text x="806" y="111" text-anchor="middle" font-size="10" fill="#14532d">uk_out_trade_no 唯一防重</text>
+          <text x="806" y="129" text-anchor="middle" font-size="9.5" fill="#166534">uk_activity_user_seq 限购守卫</text>
+
+          <line x1="210" y1="96" x2="238" y2="96" stroke="#2563eb" stroke-width="1.7" marker-end="url(#s4Arr)" />
+          <line x1="447" y1="96" x2="475" y2="96" stroke="#2563eb" stroke-width="1.7" marker-end="url(#s4Arr)" />
+          <line x1="679" y1="96" x2="707" y2="96" stroke="#2563eb" stroke-width="1.7" marker-end="url(#s4Arr)" />
+        </svg>
+        <div class="figure-cap">图 11-1：高并发交易锁单的多层防超卖与幂等纵深防线</div>
+      </div>
+
+      <!-- ==================== 二、第一层防线：MySQL CAS 与唯一约束 ==================== -->
+      <h2>二、核心防线一：MySQL 事务内 CAS 条件行锁与唯一索引守卫</h2>
+      <p>
+        关系型数据库是交易事实的最终权威源（Source of Truth）。无论前置是否使用缓存，落库事务必须独立保证不超卖、不超限购与不重复建单：
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>MySQL 并发安全核心 SQL（CAS 扣库存 + 拼团人数封顶 + 唯一键防重）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="sql" data-hl="2-4,7-9,12-13">-- 1. 库存原子扣减：依靠主键/索引命中 InnoDB 排他行锁（X 锁），同时把余量条件写入 WHERE
+UPDATE stock_account
+SET available_stock = available_stock - #{qty}, locked_stock = locked_stock + #{qty}
+WHERE sku_id = #{skuId} AND available_stock &gt;= #{qty};
+
+-- 2. 拼团名额原子占坑：将 lock_count &lt; target_count 条件与递增合并为单条原子 SQL，防超人头成团
+UPDATE group_team
+SET lock_count = lock_count + 1
+WHERE team_id = #{teamId} AND status = 'OPEN' AND lock_count &lt; target_count;
+
+-- 3. 订单与限购唯一约束（DDL 层硬防线，捕获 DuplicateKeyException 转语义响应）
+UNIQUE KEY uk_trade_user_request_key (user_id, request_key)  -- 防同一用户重复提交同一请求键
+UNIQUE KEY uk_activity_user_seq (activity_id, user_id, seq)  -- 并发限购守卫：即便双端同时下单也无法突破上限</pre>
+      </div>
+
+      <details class="kb-drawer">
+        <summary>基础原理：InnoDB 行锁、间隙锁（Next-Key Lock）、MVCC 与死锁成因</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>快照读与当前读</strong>：普通 <code>SELECT</code> 在可重复读（RR）隔离级别下走 MVCC ReadView 快照读（无锁）；而 <code>UPDATE / DELETE / SELECT ... FOR UPDATE</code> 属于<strong>当前读</strong>，直接读取最新已提交版本并加排他行锁（X 锁），因此单条 <code>UPDATE ... WHERE available_stock &gt;= #{qty}</code> 不会读取过期的 MVCC 旧值。</li>
+            <li><strong>行锁退化为表锁风险</strong>：InnoDB 行锁加在索引记录上；若 <code>WHERE</code> 条件未命中任何索引，将扫描整张聚簇索引并对所有记录加锁，引发严重并发阻塞。</li>
+            <li><strong>避免死锁原则</strong>：当同一事务需要更新多行（如先锁团记录再锁库存行）时，全系统所有写路径必须严格遵循一致的加锁顺序。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="02-mysql-innodb-tx.html">InnoDB 事务、MVCC 与锁机制完整附录</a> · <a href="https://xiaolincoding.com/mysql/lock/mysql_lock.html" target="_blank" rel="noopener">小林 coding MySQL 锁专题 ↗</a></div>
+        </div>
+      </details>
+
+      <!-- ==================== 三、第二层防线：Redis + Lua 原子预占 ==================== -->
+      <h2>三、核心防线二：超高并发前置挡枪——Redis + Lua 原子预占与安全释放</h2>
+      <p>
+        当瞬时抢购并发达到数千至数万 QPS 且库存仅有百余份时，所有请求直接冲入 MySQL 争夺同一行 <code>stock_account</code> 的排他锁，会迅速耗尽数据库连接池。此时可在落库前引入 <strong>Redis + Lua 原子脚本</strong>（以 <code>group-buy-platform</code> 的 <code>StockGateImpl</code> 为例）在内存中 0.1ms 完成余量判定与扣减，将 99% 的售罄无效流量阻挡在数据库之外。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>lua/stock_preempt.lua &amp; lua/stock_release.lua（预占与存在性安全回滚脚本）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="lua" data-hl="4-12,17-20">-- 【脚本 1】stock_preempt.lua：惰性初始化 + 余量校验 + 原子扣减
+-- KEYS[1] = gbp:stock:sku:{skuId} | ARGV[1] = 预占数量 | ARGV[2] = DB 总名额（仅首次惰性初始化使用）
+-- 返回值：&gt;=0 扣减后剩余名额；-1 库存不足
+local stock = redis.call('GET', KEYS[1])
+if not stock then
+    redis.call('SET', KEYS[1], ARGV[2])
+    stock = ARGV[2]
+end
+if tonumber(stock) &lt; tonumber(ARGV[1]) then
+    return -1
+end
+return redis.call('DECRBY', KEYS[1], ARGV[1])
+
+-- 【脚本 2】stock_release.lua：释放预占（超时关单或落库失败回滚）
+-- 关键防线：仅当库存 Key 存在时才执行 INCRBY！
+-- 若 Redis 发生重启或驱逐导致 Key 丢失，直接 INCRBY 1 会凭空新建值为 1 的键，导致整个活动被误判售罄！
+if redis.call('EXISTS', KEYS[1]) == 0 then
+    return -1                                                 -- 键不存在则跳过回滚，下次预占按 DB 名额重建
+end
+return redis.call('INCRBY', KEYS[1], ARGV[1])</pre>
+      </div>
+
+      <div class="line-walkthrough">
+        <div class="lw-head"><span>关键机制</span><span>脚本片段</span><span>并发安全说明</span></div>
+        <div class="lw-row">
+          <span class="lw-ln">原子性</span>
+          <span class="lw-code">GET + SET + DECRBY</span>
+          <div class="lw-desc">Redis 单线程事件循环将整个 Lua 脚本视为单条原子命令执行，脚本运行期间不会插入任何其他客户端指令，彻底消除“查询余量”与“扣减库存”之间的竞态窗口。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">EVALSHA 复用</span>
+          <span class="lw-code">DefaultRedisScript&lt;Long&gt;</span>
+          <div class="lw-desc">Java 端 <code>StockGateImpl</code> 在 <code>@PostConstruct</code> 仅加载一次脚本并复用实例，Spring Data Redis 自动缓存脚本 SHA1 摘要并通过 <code>EVALSHA</code> 调用，避免每次请求重复传输脚本文本。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">回滚防误写</span>
+          <span class="lw-code">if redis.call('EXISTS', KEYS[1]) == 0</span>
+          <div class="lw-desc">若 Redis 缓存被清空后收到一条超时关单的释放消息，直接执行 <code>INCRBY key 1</code> 会把原本还有 500 份的库存 Key 初始化成 <code>1</code>。通过 <code>EXISTS</code> 守卫可彻底避免该类隐蔽故障。</div>
+        </div>
+      </div>
+
+      <!-- ==================== 四、幂等防重设计与边界细节 ==================== -->
+      <h2>四、交易幂等防重编排与并发异常收敛</h2>
+      <p>
+        分布式网络环境中，“客户端超时但服务端实际已执行成功”是常态。安全的下单用例（参考 <code>TradeLockCmdExe</code>）必须遵守两项核心编排原则：
+      </p>
+      <ol>
+        <li><strong>幂等重放判定必须位于限购试算之前</strong>：若活动限购 1 份且用户首单已成功但网络断连，客户端携带相同 <code>requestKey</code> 重试时，必须先查出已有订单直接返回原结果；否则重试请求进入试算层将被误判为“超出限购次数（<code>TAKE_LIMIT_EXCEEDED</code>）”。</li>
+        <li><strong>精准区分不同唯一约束冲突</strong>：高并发双请求同时穿过入口预检并落库时，后到者会触发数据库 <code>DuplicateKeyException</code>。代码必须按约束名精确分流：命中请求键约束（<code>uk_trade_user_request_key</code> / <code>uk_out_trade_no</code>）按幂等重放查询原单返回；命中限购守卫约束（<code>uk_activity_user_seq</code>）则返回明确的超限购业务码，绝不能笼统抛出 9001 系统异常。</li>
+      </ol>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>TradeLockCmdExe.java（幂等前置、短事务边界与唯一约束精确分流节选）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="2-7,10-12,15-26">// 1. [事务外] 幂等重放检查优先于限购试算，避免重试已成功订单被误判超限购
+Optional&lt;TradeOrder&gt; idempotent = loadByRequestKeyCompat(req);
+if (idempotent.isPresent()) {
+    assertSameRequest(req, idempotent.get());                 // ① 校验重复请求键携带的 skuId/activityId 参数一致，防误用
+    return idempotentResponse(idempotent.get());              // ② 幂等返回原订单快照
+}
+
+// 2. [事务外] 执行试算预检与权威价格计算（不持有数据库连接）
+TrialRespDTO trial = trialQryExe.execute(
+        new TrialReqDTO(req.activityId(), req.skuId(), req.userId(), req.count()));
+
+// 3. [事务内] 落库：并发限购守卫 + 行锁扣库存 + 写订单
+try {
+    return saveOrderInTransaction(req, trial, activity);
+} catch (DuplicateKeyException e) {
+    String msg = String.valueOf(e.getMessage());
+    if (msg.contains("uk_trade_user_request_key") || msg.contains("uk_out_trade_no")) {
+        TradeOrder existing = loadByRequestKeyCompat(req).orElseThrow();
+        assertSameRequest(req, existing);
+        return idempotentResponse(existing);                  // ③ 并发撞上幂等唯一键：优雅收敛为原单返回
+    }
+    if (msg.contains("uk_activity_user_seq")) {
+        throw new AppException(ResponseCode.TAKE_LIMIT_EXCEEDED); // ④ 撞上限购守卫唯一键：拦截并发超限购
+    }
+    throw new AppException(ResponseCode.UN_ERROR);
+}</pre>
+      </div>
+
+      <details class="kb-drawer">
+        <summary>基础原理：Java 并发锁机制（CAS / AQS / synchronized）与自定义 AOP 幂等切面</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>单机锁与分布式锁边界</strong>：Java 的 <code>synchronized</code> 与基于 AQS 的 <code>ReentrantLock</code> 仅在单个 JVM 进程内生效，多实例集群部署下无法互斥，因此跨节点并发控制必须依托 MySQL 行锁/唯一索引或 Redis（Lua / Redisson 分布式锁）。</li>
+            <li><strong>自定义 <code>@Idempotent</code> AOP 切面</strong>：对于不涉及订单唯一键的常规写接口（如商家创建活动），可通过自定义注解配合 Spring AOP 在方法执行前以 <code>SET key 1 NX EX 5</code> 对 <code>userId + URI + 参数摘要</code> 短期占位，拦截毫秒级连续重复点击。</li>
+            <li><strong>Redisson 看门狗（Watchdog）</strong>：使用 Redisson <code>RLock</code> 且未手动指定 <code>leaseTime</code> 时，默认加锁 30 秒并启动后台看门狗每 10 秒自动续期，防止业务未执行完锁提前过期引发并发失控。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="04-java-concurrent-jvm.html">Java 并发编程与 JVM 附录</a> · <a href="01-redis-mastery.html">Redisson 分布式锁附录</a></div>
+        </div>
+      </details>
+
+      <!-- ==================== 五、常见问题与技术要点 ==================== -->
+      <h2>五、常见问题与技术要点</h2>
+      <div class="bagu-section">
+        <div class="bagu-title">高并发防超卖与幂等控制高频问答</div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 既然 Redis Lua 已经保证了原子扣减，为什么数据库落库时仍要保留 <code>WHERE available_stock &gt;= #{qty}</code> 条件？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>Redis 属于易失性内存缓存（存在主从异步复制丢数据、节点重启或人工清理可能），只应承担“高并发挡枪限流”职责，绝不能作为交易库存的唯一事实源。MySQL 事务内的条件更新是保障资金与库存零超卖的最终兜底防线，即使缓存与库出现短暂偏差也能确保数据库绝不出现负库存。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 使用数据库悲观锁（<code>SELECT ... FOR UPDATE</code>）与乐观条件更新（<code>UPDATE ... WHERE stock &gt;= qty</code>）有何取舍？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p><code>SELECT ... FOR UPDATE</code> 会从查询阶段一直持有排他行锁直至整个事务提交，锁持有时间长、并发吞吐较低，适合需要读取数据后执行复杂多步决策再修改的场景；直接执行单条 <code>UPDATE ... WHERE stock &gt;= qty</code> 仅在更新语句执行瞬间加行锁，减少一次网络往返并缩短持锁窗口，在纯数值扣减场景下吞吐明显更高。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 如果 Redis 预扣库存成功，但紧接着写 MySQL 订单事务失败（或应用进程崩溃），预扣的库存怎么办？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>需建立两层恢复机制：① <strong>同步异常回滚</strong>：在 <code>catch</code> 块中调用 <code>stock_release.lua</code> 释放预占名额；② <strong>异步兜底恢复</strong>：若进程在调用释放前宕机，可通过定时对账任务定期比对 MySQL 持久化可用库存与 Redis 缓存值（或在用户超期未支付关单时由定时任务统一回补），避免长期“少卖”库存泄漏。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 为何强调将试算、人群校验等只读操作放在 <code>@Transactional</code> 事务外部执行？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>Spring 事务在方法入口即向 HikariCP 连接池借用一条物理数据库连接并持有至事务结束。将远程 Redis 调用、表达式求值等耗时操作置于事务内会大幅拉长单个连接占用时长（长事务），在高并发下迅速耗尽数据库连接池并放大行锁争用范围。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>5. 幂等重放时为何必须执行 <code>assertSameRequest()</code> 比对核心参数？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>若客户端或调用方存在缺陷，复用了同一 <code>requestKey</code> 但传入了不同的 <code>skuId</code> 或 <code>activityId</code>，直接返回旧订单会导致用户实际买到错误套餐而毫不知情。校验核心参数一致性可在发现键复用冲突时明确报错拒绝，确保幂等语义严格成立。</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本篇目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

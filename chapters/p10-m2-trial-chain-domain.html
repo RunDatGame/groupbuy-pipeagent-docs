@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>M2 核心源码精讲（上）：一次聚合快照、4 节责任链成本排序与试算边界防护 | 项目深度剖析</title>
+  <title>第 08 篇 · 多条件校验解耦：责任链模式、聚合快照与成本递增短路 | Java 后端工程演进与知识库</title>
   <link rel="stylesheet" href="../assets/style.css" />
   <script defer src="../assets/vendor/highlight.min.js"></script>
   <script defer src="../assets/app.js"></script>
@@ -18,76 +18,73 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">Stage 3 · M2 活动域核心（上）</span>
-          <span class="pill green">真实源码深挖 · 非入门科普</span>
+          <span class="pill purple">Stage 3 · 第 08 篇</span>
+          <span class="pill">复杂校验解耦与入口限流</span>
         </div>
-        <h1>M2 营销试算心脏：一次聚合快照、4 节责任链成本排序与 Sentinel 入口限流</h1>
+        <h1>多条件校验解耦：责任链模式、聚合快照与成本递增短路</h1>
         <p class="lead">
-          在餐饮团购交易链里，<strong>“试算（Trial）”是全站流量最高的核心读入口</strong>——用户每点进一次活动详情页、切一次 SKU 套餐都要实时计算“能不能买、打完折多少钱”。本篇完全跳过通用语法科普，直插 <code>group-buy-platform</code> 真实源码，剖析 <code>TrialQryExe</code> 如何将单次试算的 3 次 Redis 读压成 <strong>1 次聚合快照</strong>、4 节责任链为何严格按 I/O 成本排序短路、应用层为何不轻信 HTTP <code>@Valid</code>，以及异常表达式如何优雅回退原价而不阻断抢购。
+          在交易类系统的商品详情与营销试算（Trial）接口中，单次请求往往需要依次检验活动状态、时效窗口、定向人群资格、用户限购次数并计算优惠到手价。将全部校验逻辑堆叠于单一业务方法中会导致分支膨胀、外部 I/O 浪费以及回归测试困难。本文阐述如何以集合注入式责任链模式解耦多维校验，通过单次聚合快照降低网络往返（RTT），并按执行成本排序实现快速失败（Fail-Fast）。
         </p>
         <div class="meta-bar">
-          <span>⏱️ 深度精读约 15 分钟</span>
-          <span>📊 难度：核心源码剖析</span>
-          <span>📂 源码入口：TrialQryExe / TrialContext / 4×TrialRule / MarketTrialController</span>
+          <span>阅读约 20 分钟</span>
+          <span>涵盖：责任链模式 · 单次聚合快照 · 成本递增短路 · 应用层纵深防御 · Sentinel 入口限流</span>
         </div>
       </div>
 
-      <div class="callout info">
-        <div class="callout-title">🔗 通用前置知识外链（本篇不再重复基础科普）</div>
-        如需先复习责任链模式基本概念或 Sentinel 滑动窗口限流原理，建议先看 <a href="05b-design-patterns.html">本站百科 · 设计模式</a>、<a href="06-cloud-sentinel-xxljob.html">本站百科 · Sentinel 限流</a> 或 <a href="https://javaguide.cn/" target="_blank" rel="noopener">JavaGuide</a> / <a href="https://sentinelguard.io/zh-cn/docs/introduction.html" target="_blank" rel="noopener">Sentinel 官方文档</a>。下文全部聚焦本项目真实设计权衡与源码细节。
+      <h2>一、业务痛点与责任链成本漏斗模型</h2>
+      <div class="problem-box">
+        <div class="problem-title">传统过程式校验的两类核心缺陷</div>
+        1. <strong>耦合度高</strong>：新增一项风控或资格规则（如黑名单校验）必须修改核心服务类，违反开闭原则。<br>
+        2. <strong>资源消耗无序</strong>：若在未检查活动是否下架前就查询 Redis 位图或 MySQL 参与记录，大量失效活动的非法请求仍会消耗宝贵的数据库与缓存连接。
       </div>
 
-      <h2>一、全链路总览：一次 <code>POST /api/v1/market/trial</code> 的真实执行路径</h2>
-      <p>与简单 CRUD 查表不同，一次试算要同时穿过 <strong>Sentinel 入口限流 → 应用边界防御 → 聚合缓存快照 → 4 节成本递增的责任链 → 优惠策略与 Aviator 沙箱</strong>。下面这张调用拓扑直接对应真实代码执行顺序：</p>
+      <p>
+        规范的工程设计将多步前置校验抽象为独立规则节点，严格遵循<strong>从低成本到高成本</strong>的漏斗顺序排列（纯内存属性判断 → Redis O(1) 位图查询 → 数据库计数预检 → 表达式算价），在首个不满足的节点立即抛出零堆栈业务异常终止执行。
+      </p>
 
       <div class="figure-box">
-        <svg viewBox="0 0 900 245" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="M2 试算全链路与责任链成本递进图">
+        <svg viewBox="0 0 900 245" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="试算全链路与责任链成本递进模型">
           <defs>
             <marker id="m2Arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
             </marker>
-            <marker id="m2Red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48" />
-            </marker>
           </defs>
           <rect x="0" y="0" width="900" height="245" rx="10" fill="#f8fafc" />
-          <text x="450" y="24" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#0f172a">POST /api/v1/market/trial — 成本递增 Fail-Fast 责任链（纯内存 → Redis O(1) → DB 计数 → 表达式算价）</text>
+          <text x="450" y="24" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#0f172a">POST /api/v1/market/trial — 成本递增 Fail-Fast 责任链（内存 → Redis → DB → 算价）</text>
 
-          <!-- Sentinel + TrialQryExe -->
           <rect x="16" y="46" width="150" height="78" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.6" />
           <text x="91" y="68" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#92400e">Sentinel 入口</text>
-          <text x="91" y="86" text-anchor="middle" font-size="10" fill="#78350f">market_trial 200 QPS</text>
+          <text x="91" y="86" text-anchor="middle" font-size="10" fill="#78350f">QPS 限流保护</text>
           <text x="91" y="102" text-anchor="middle" font-size="10" font-weight="bold" fill="#b45309">超限 → 9003</text>
 
           <rect x="190" y="46" width="166" height="78" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" />
           <text x="273" y="67" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#5b21b6">TrialQryExe（编排）</text>
-          <text x="273" y="85" text-anchor="middle" font-size="10" fill="#4c1d95">守 count==1 边界</text>
-          <text x="273" y="102" text-anchor="middle" font-size="10" font-weight="bold" fill="#6d28d9">1 次聚合快照加载</text>
+          <text x="273" y="85" text-anchor="middle" font-size="10" fill="#4c1d95">参数边界二次校验</text>
+          <text x="273" y="102" text-anchor="middle" font-size="10" font-weight="bold" fill="#6d28d9">单次聚合快照加载</text>
 
-          <!-- 4 Rules -->
           <rect x="382" y="46" width="114" height="78" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" />
           <text x="439" y="66" text-anchor="middle" font-size="11" font-weight="bold" fill="#15803d">@Order(10)</text>
-          <text x="439" y="84" text-anchor="middle" font-size="10" fill="#14532d">时效+上下架</text>
+          <text x="439" y="84" text-anchor="middle" font-size="10" fill="#14532d">时效与上下架</text>
           <text x="439" y="100" text-anchor="middle" font-size="9.5" fill="#16a34a">纯内存 0 I/O</text>
           <text x="439" y="114" text-anchor="middle" font-size="9.5" fill="#be123c">→ 2002/03/04</text>
 
           <rect x="512" y="46" width="114" height="78" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6" />
           <text x="569" y="66" text-anchor="middle" font-size="11" font-weight="bold" fill="#0369a1">@Order(20)</text>
-          <text x="569" y="84" text-anchor="middle" font-size="10" fill="#0c4a6e">CrowdTag 人群</text>
+          <text x="569" y="84" text-anchor="middle" font-size="10" fill="#0c4a6e">人群定向校验</text>
           <text x="569" y="100" text-anchor="middle" font-size="9.5" fill="#0284c7">Redis GETBIT O(1)</text>
           <text x="569" y="114" text-anchor="middle" font-size="9.5" fill="#be123c">→ 2006</text>
 
           <rect x="642" y="46" width="114" height="78" rx="8" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.6" />
           <text x="699" y="66" text-anchor="middle" font-size="11" font-weight="bold" fill="#3730a3">@Order(30)</text>
-          <text x="699" y="84" text-anchor="middle" font-size="10" fill="#312e81">TakeLimit 限购</text>
-          <text x="699" y="100" text-anchor="middle" font-size="9.5" fill="#4f46e5">仓储参与计数预检</text>
+          <text x="699" y="84" text-anchor="middle" font-size="10" fill="#312e81">参与限购预检</text>
+          <text x="699" y="100" text-anchor="middle" font-size="9.5" fill="#4f46e5">仓储计数查询</text>
           <text x="699" y="114" text-anchor="middle" font-size="9.5" fill="#be123c">→ 2005</text>
 
           <rect x="772" y="46" width="112" height="78" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8" />
           <text x="828" y="66" text-anchor="middle" font-size="11" font-weight="bold" fill="#5b21b6">@Order(40)</text>
-          <text x="828" y="84" text-anchor="middle" font-size="10" fill="#4c1d95">DiscountCalc</text>
-          <text x="828" y="100" text-anchor="middle" font-size="9.5" fill="#7c3aed">策略+Aviator沙箱</text>
-          <text x="828" y="114" text-anchor="middle" font-size="9.5" fill="#047857">异常兜底回原价</text>
+          <text x="828" y="84" text-anchor="middle" font-size="10" fill="#4c1d95">优惠策略算价</text>
+          <text x="828" y="100" text-anchor="middle" font-size="9.5" fill="#7c3aed">策略 + Aviator</text>
+          <text x="828" y="114" text-anchor="middle" font-size="9.5" fill="#047857">异常回退原价</text>
 
           <line x1="166" y1="85" x2="187" y2="85" stroke="#2563eb" stroke-width="1.8" marker-end="url(#m2Arr)" />
           <line x1="356" y1="85" x2="379" y2="85" stroke="#2563eb" stroke-width="1.8" marker-end="url(#m2Arr)" />
@@ -95,20 +92,21 @@
           <line x1="626" y1="85" x2="639" y2="85" stroke="#2563eb" stroke-width="1.8" marker-end="url(#m2Arr)" />
           <line x1="756" y1="85" x2="769" y2="85" stroke="#2563eb" stroke-width="1.8" marker-end="url(#m2Arr)" />
 
-          <!-- Bottom optimization callout -->
           <rect x="190" y="152" width="694" height="74" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" />
-          <text x="537" y="174" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0f172a">关键性能与一致性演进：为什么不让 DiscountCalcRule 自己去查优惠计划？</text>
-          <text x="537" y="195" text-anchor="middle" font-size="10.5" fill="#475569">旧实现：TrialQryExe 调 loadActivity() + loadSkus()，DiscountCalcRule 再调 loadEnabledPlans() → 1 次试算触发 3 次 Redis GET + 3 次全量 JSON 反序列化！</text>
-          <text x="537" y="213" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#15803d">现实现：TrialQryExe 一次 loadActivityAggregate() 加载整棵聚合快照并塞进 TrialContext.plans()，网络 RTT 降 66%，且同请求内活动/SKU/计划严格同快照！</text>
+          <text x="537" y="174" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0f172a">聚合快照优化：消除跨键读取撕裂与冗余 RTT</text>
+          <text x="537" y="195" text-anchor="middle" font-size="10.5" fill="#475569">分散查询：依次独立查询 Activity、SKU 与 DiscountPlan → 单次试算触发 3 次缓存读取与 3 次 JSON 反序列化</text>
+          <text x="537" y="213" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#15803d">聚合加载：一次 loadActivityAggregate() 加载完整快照并注入 TrialContext，减少 66% 缓存 RTT 且保持请求内快照一致</text>
         </svg>
-        <div class="figure-cap">图 10-1：M2 试算链路与 4 节成本递增短路模型（最便宜的纯内存校验放最前，把非法流量挡在 Redis 和 MySQL 之外）</div>
+        <div class="figure-cap">图 8-1：试算责任链的成本漏斗顺序与单次聚合快照模型</div>
       </div>
 
-      <h2>二、源码深挖 ①：<code>TrialQryExe</code> 的单快照优化与应用边界防御</h2>
-      <p>直接读真实仓库 <code>groupbuy-application/.../activity/TrialQryExe.java</code>（共 65 行，无一行废话）：</p>
+      <h2>二、用例编排器与单次聚合快照：<code>TrialQryExe</code></h2>
+      <p>
+        编排器负责收集领域规则链、执行应用边界纵深校验、加载单次聚合快照并驱动规则按序执行。以下以 <code>group-buy-platform</code> 的 <code>TrialQryExe</code> 为例展示核心结构：
+      </p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>TrialQryExe.java（100% 仓库真实源码 · 关注标号 ①~⑤）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <div class="code-head"><span>TrialQryExe.java（集合注入责任链与单次聚合快照加载）</span><button class="copy-btn" type="button">复制代码</button></div>
         <pre data-lang="java" data-hl="7-10,13-16,17,22-25,27-33">@Component
 public class TrialQryExe {
 
@@ -117,63 +115,74 @@ public class TrialQryExe {
 
     public TrialQryExe(IActivityRepository activityRepository, List&lt;TrialRule&gt; rules) {
         this.activityRepository = activityRepository;
-        // ① 构造期按 order() 显式排序并转不可变 List，脱离容器排序偶然性，纯单测直接 new 也不乱序！
+        // ① 构造期显式按 order() 排序并转为不可变集合，脱离 Spring 容器单测时依然保证确定顺序
         this.rules = rules.stream().sorted(Comparator.comparingInt(TrialRule::order)).toList();
     }
 
     public TrialRespDTO execute(TrialReqDTO req) {
-        // ② 应用边界二次防线：HTTP @Valid 不是唯一入口（Job/测试/内部用例可能直接调用 execute）
+        // ② 应用层边界防御：不完全依赖 Controller @Valid，防止内部服务或定时任务绕过校验
         if (req.count() == null || req.count() != 1) {
-            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "每单只能购买一份套餐");
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "每单仅支持购买一份套餐");
         }
-        ActivityAggregate agg = activityRepository.loadActivityAggregate(req.activityId()); // ③ 单次快照加载
+        ActivityAggregate agg = activityRepository.loadActivityAggregate(req.activityId()); // ③ 一次加载活动/SKU/优惠计划聚合快照
         if (agg == null || agg.activity() == null) {
             throw new AppException(ResponseCode.ACTIVITY_NOT_EXISTS);
         }
         Activity activity = agg.activity();
         ActivitySku sku = agg.skus().stream()
-                .filter(s -&gt; req.skuId().equals(s.skuId()) &amp;&amp; s.onSale())                   // ④ 过滤下架 SKU
+                .filter(s -&gt; req.skuId().equals(s.skuId()) &amp;&amp; s.onSale())                   // ④ 过滤已下架 SKU
                 .findFirst()
                 .orElseThrow(() -&gt; new AppException(ResponseCode.ILLEGAL_PARAMETER, "套餐不存在或已停售"));
 
-        // ⑤ 构造共享上下文：输入字段全 final 不可变，agg.plans() 随快照一次注入，责任链末段不再查仓储
+        // ⑤ 共享上下文：输入属性声明为 final 不可变，当前时钟由外层注入以便边界单元测试
         TrialContext context = new TrialContext(req.userId(), activity, sku,
                 req.count(), 1, 0, LocalDateTime.now(), agg.plans());
 
         for (TrialRule rule : rules) {
-            rule.handle(context); // 任一规则抛零堆栈 AppException 即短路终止
+            rule.handle(context); // 任一规则不满足即抛出零堆栈业务异常并短路退出
         }
         return new TrialRespDTO(req.activityId(), sku.skuId(), sku.skuName(),
                 context.originalPrice(), context.finalPrice(), context.discountDesc(), context.hitPlanId());
     }
 }</pre>
       </div>
-      <div class="anno-list">
-        <div class="anno-title">🔍 逐行深挖：资深工程师才会注意到的 4 个设计细节</div>
-        <div class="anno-item">
-          <span class="anno-badge">① 构造期显式排序</span>
-          <div class="anno-body">虽然每个规则类都标了 Spring 的 <code>@Order(10/20/30/40)</code>，但 <code>TrialQryExe</code> 在构造器里依然显式调用了 <code>sorted(Comparator.comparingInt(TrialRule::order)).toList()</code>。好处是：<strong>脱离 Spring 容器写纯单测时，哪怕调用方乱序传入 <code>List.of(calcRule, timeRule)</code>，责任链顺序依然 100% 稳定正确</strong>！</div>
+
+      <div class="line-walkthrough">
+        <div class="lw-head"><span>要点</span><span>代码片段</span><span>设计说明</span></div>
+        <div class="lw-row">
+          <span class="lw-ln">集合注入</span>
+          <span class="lw-code">List&lt;TrialRule&gt; rules</span>
+          <div class="lw-desc">相比手动维护 <code>next</code> 指针的链表式责任链，借助 Spring 自动收集同接口 Bean 列表并在构造期按 <code>order()</code> 显式排序，新增规则只需新增实现类，编排器无需修改任何代码。</div>
         </div>
-        <div class="anno-item">
-          <span class="anno-badge">② 纵深防御边界</span>
-          <div class="anno-body">新手常把参数校验全丢给 Controller 层的 <code>@Valid</code>。可一旦以后定时任务、MQ 消费者或锁单用例直接注入 <code>TrialQryExe</code> 调用 <code>execute()</code>，Controller 校验就被彻底绕过了。首版业务语义是一单一份（金额、库存、券包全按单份对齐），因此在应用层入口再次守死 <code>count == 1</code> 不变量。</div>
+        <div class="lw-row">
+          <span class="lw-ln">快照一致性</span>
+          <span class="lw-code">loadActivityAggregate(...)</span>
+          <div class="lw-desc">将活动主体、SKU 列表与优惠计划封装于同一聚合缓存键中读取，既减少了两次网络往返与反序列化开销，又防止了缓存变更瞬间出现“旧原价匹配新折扣”的跨键数据撕裂。</div>
         </div>
-        <div class="anno-item">
-          <span class="anno-badge">③ 聚合快照一致性</span>
-          <div class="anno-body">假设运营在 10:00:00.001 同时修改了活动价格和优惠计划。若试算分三次分别读 Redis 的 activity、sku、plan，极易拼出“旧 SKU 原价 + 新优惠计划”的撕裂价格！打包成 <code>ActivityAggregate</code> 单键缓存并一次性注入 <code>TrialContext</code>，同时解决<strong>跨键撕裂</strong>和<strong>3 倍 RTT + 3 倍 Jackson 反序列化开销</strong>。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">⑤ 输入不可变上下文</span>
-          <div class="anno-body">翻看 <code>TrialContext.java</code>：前面 8 个输入字段全是 <code>private final</code>，只有链末段产物 <code>finalPrice / hitPlanId / discountDesc</code> 能通过唯一的 <code>fillResult(...)</code> 写入——彻底防止前置校验规则手误篡改原价或用户 ID！</div>
+        <div class="lw-row">
+          <span class="lw-ln">可测试性</span>
+          <span class="lw-code">LocalDateTime.now() 注入上下文</span>
+          <div class="lw-desc">规则节点内部不直接调用系统时钟 <code>LocalDateTime.now()</code>，而是读取 <code>context.now()</code>。单元测试可注入任意时间点精确覆盖“活动开始前一秒”“截止后一纳秒”等边界用例。</div>
         </div>
       </div>
 
-      <h2>三、源码深挖 ②：4 节责任链的顺序哲学与“试算预检 vs 写锁兜底”边界</h2>
-      <p>为什么 4 个规则必须严格按 <code>10 → 20 → 30 → 40</code> 排序？看一眼真实源码里的每一步代价就全明白了：</p>
+      <details class="kb-drawer">
+        <summary>基础原理：责任链模式与 Sentinel 入口限流算法概要</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>责任链模式（Chain of Responsibility）</strong>：将请求处理过程解耦为多个独立处理器节点，请求沿链依次流转，每个节点决定继续传递或短路中断，适用于多步骤校验、审批流与 Servlet 过滤器链。</li>
+            <li><strong>Sentinel 限流保护</strong>：在控制器入口标注 <code>@SentinelResource("market_trial", blockHandler = ...)</code>，底层基于滑动时间窗口（<code>LeapArray</code>）统计实时 QPS；当突发流量超过阈值（如 200 QPS）时，触发 <code>blockHandler</code> 快速返回限流业务码（<code>9003</code>），保护下游缓存与数据库免受脉冲流量拖垮。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="05b-design-patterns.html">设计模式附录</a> · <a href="06-cloud-sentinel-xxljob.html">Sentinel 限流原理附录</a> · <a href="https://sentinelguard.io/zh-cn/docs/introduction.html" target="_blank" rel="noopener">Sentinel 官方文档 ↗</a></div>
+        </div>
+      </details>
+
+      <h2>三、四节规则节点实现与柔性降级边界</h2>
+      <p>四个规则节点各司其职，且明确区分<strong>读路径预检（优化体验）</strong>与<strong>写路径强一致控制（保障正确性）</strong>的边界：</p>
 
       <div class="code-wrap">
-        <div class="code-head"><span>4 节责任链真实核心实现对比（ActivityTime / CrowdTag / TakeLimit / DiscountCalc）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre data-lang="java" data-hl="3-11,14-20,23-29,34-49">// 【节点 1 · @Order(10)】ActivityTimeRule：纯内存 0 I/O，最便宜的检查排第一，瞬间挡掉 90% 过期/下架流量
+        <div class="code-head"><span>四节规则节点核心逻辑（ActivityTime / CrowdTag / TakeLimit / DiscountCalc）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="2-10,13-19,22-28,32-46">// 节点 1（@Order(10)）：纯内存校验，耗时纳秒级，优先拦截下架及非有效时段流量
 @Order(10) @Component
 public class ActivityTimeRule implements TrialRule {
     public void handle(TrialContext ctx) {
@@ -184,113 +193,79 @@ public class ActivityTimeRule implements TrialRule {
     }
 }
 
-// 【节点 2 · @Order(20)】CrowdTagRule：1 次 Redis GETBIT O(1)，远快于查 MySQL
+// 节点 2（@Order(20)）：单次 Redis GETBIT O(1) 判断用户是否命中定向人群标签
 @Order(20) @Component
 public class CrowdTagRule implements TrialRule {
     public void handle(TrialContext ctx) {
         Long tagId = ctx.activity().tagId();
-        if (tagId == null) return;                                        // ① null 代表不限人群，零开销放行
+        if (tagId == null) return;                                        // ① null 表示不限人群，零 I/O 直接放行
         if (!activityRepository.isUserInTag(tagId, ctx.userId()))
-            throw new AppException(ResponseCode.TAG_NOT_MATCHED);         // → 2006
+            throw new AppException(ResponseCode.TAG_NOT_MATCHED);
     }
 }
 
-// 【节点 3 · @Order(30)】TakeLimitRule：涉及 DB 计数（试算仅做体验预检，真防并发超限在 M3 写入侧 guard 锁！）
+// 节点 3（@Order(30)）：限购次数预检（注意：并发防超限由 Stage 4 写入事务内的主键锁最终兜底）
 @Order(30) @Component
 public class TakeLimitRule implements TrialRule {
     public void handle(TrialContext ctx) {
         int participated = activityRepository.countUserParticipation(ctx.activity().activityId(), ctx.userId());
         if (!ctx.activity().canTakeMore(participated))
-            throw new AppException(ResponseCode.TAKE_LIMIT_EXCEEDED);     // → 2005
+            throw new AppException(ResponseCode.TAKE_LIMIT_EXCEEDED);
     }
 }
 
-// 【节点 4 · @Order(40)】DiscountCalcRule：最耗 CPU 的表达式算价排最后，异常回退原价绝不阻断交易！
+// 节点 4（@Order(40)）：优惠算价；若动态表达式配置异常则记录告警并回退原价，不阻断交易主流程
 @Order(40) @Component
 public class DiscountCalcRule implements TrialRule {
     public void handle(TrialContext ctx) {
         DiscountPlan hit = ctx.plans().stream()
                 .filter(p -&gt; p.enabled() &amp;&amp; p.matchesSku(ctx.sku().skuId()))
-                .findFirst().orElse(null);                                // ② plans 已按 priority 升序，首条即最优
+                .findFirst().orElse(null);                                // ② 计划已按优先级排序，首条命中即生效
         BigDecimal finalPrice = ctx.originalPrice(); Long hitPlanId = null; String desc = "无优惠";
         if (hit != null) {
             try {
                 BigDecimal calc = strategyFactory.get(hit.discountType()).calculate(hit, buildEnv(ctx), exprEvaluator);
                 if (calc != null) { finalPrice = calc; hitPlanId = hit.planId(); desc = hit.discountType().getDesc(); }
             } catch (Exception e) {
-                // ③ 关键兜底：运营把表达式写坏了只记 warn 并回退原价，绝不让整个活动 500 瘫痪！
-                log.warn("[试算兜底] planId={} expr={} 求值失败回退原价: {}", hit.planId(), hit.marketExpr(), e.getMessage());
+                log.warn("[试算兜底] planId={} 求值失败回退原价: {}", hit.planId(), e.getMessage());
             }
         }
         ctx.fillResult(finalPrice, hitPlanId, desc);
     }
 }</pre>
       </div>
-      <div class="anno-list">
-        <div class="anno-title">🔍 逐条拆解：这 4 个节点的工程权衡</div>
-        <div class="anno-item">
-          <span class="anno-badge">成本漏斗排序</span>
-          <div class="anno-body"><strong>纯内存（ns 级）→ Redis Bitmap（0.2ms）→ MySQL 计数（1~3ms）→ Aviator 求值（CPU）</strong>。如果把顺序写反，已下架活动的恶意请求也会先打一遍 Redis 和 MySQL 才报错，大促期间直接把底层打穿！</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">TakeLimitRule 边界真相</span>
-          <div class="anno-body"><strong>面试千万别说“靠试算的 <code>TakeLimitRule</code> 防并发超限购”！</strong> 试算是无锁读路径，两台手机同时点下单都会通过试算。<code>TakeLimitRule</code> 的唯一价值是在用户点进页面时提前提示“已达限购上限”（体验优化 + 拦住正常用户无效点击）；真正防并发 TOCTOU 穿透的是 Stage 4 写入侧事务内的 <code>user_activity_participation_guard</code> 主键锁 + 重新计数！</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">③ 柔性降级哲学</span>
-          <div class="anno-body"><code>DiscountCalcRule</code> 把表达式求值包在 <code>try/catch</code> 里：万一运营半夜改错了表达式（比如少了个括号），日志会立刻打出 <code>[试算兜底]</code> 触发告警，同时前端照常显示原价可下单，避免“一条坏配置搞挂全站营收”的 P0 事故。</div>
-        </div>
-      </div>
 
-      <div class="story-box">
-        <div class="callout-title">🔥 真实冒烟与 Sentinel 限流实测数据（摘自 <code>docs/dev/M2-运行与代码导读.md</code>）</div>
-        <ul>
-          <li><strong>4 路功能冒烟实测</strong>：新客 <code>userId=1001</code> 买满减套餐 <code>168 → 148</code>；非新客 <code>userId=1004</code> 被 <code>CrowdTagRule</code> 拦截返 <code>2006</code>；<code>sku2=99</code> 未达门槛回落原价；下架后立返 <code>2004</code>、重新上架立刻恢复。</li>
-          <li><strong>Sentinel 入口限流实测</strong>：<code>MarketTrialController.trial</code> 标注 <code>@SentinelResource("market_trial")</code>（阈值 200 QPS），400 并发突发冲击下实测 <strong><code>216 通过 / 184 被 blockHandler 拦截返 9003</code></strong>，保护下游 Redis 与 MySQL 不被脉冲压垮。</li>
-        </ul>
-      </div>
-
+      <h2>四、常见问题与技术要点</h2>
       <div class="bagu-section">
-        <div class="bagu-head">
-          <h2>📚 基于本课真实源码的大厂连环面试追问</h2>
-          <a class="wiki-pill" href="05b-design-patterns.html">技术百科 · 设计模式深度精讲 →</a>
-        </div>
+        <div class="bagu-title">责任链架构与试算安全问答</div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>1. 面试官追问：“你们试算用了责任链模式，跟传统的 <code>next.handle()</code> 链表式责任链有什么不同？为什么用 <code>List&lt;TrialRule&gt; + for</code> 循环？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>1. 试算接口返回的价格能否由前端直接提交用于最终下单？应如何防止客户端篡改价格？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <ul>
-              <li><strong>传统链表式责任链</strong>需要在配置类里手动 <code>ruleA.setNext(ruleB); ruleB.setNext(ruleC);</code>，每新增一个规则都要去改装配代码，违反开闭原则，且递归调用栈更深。</li>
-              <li><strong>Spring 集合注入式（本项目写法）</strong>：<code>TrialQryExe</code> 直接构造器注入 <code>List&lt;TrialRule&gt;</code>，按 <code>@Order</code> 排序后用扁平 <code>for</code> 循环执行，任一节点抛零堆栈 <code>AppException</code> 即短路退出。以后新增规则（比如黑名单风控规则），只需加一个标 <code>@Component @Order(15)</code> 的新类，<strong>编排层 <code>TrialQryExe</code> 零改动</strong>！</li>
-            </ul>
+            <p>不可信任客户端提交的金额。试算结果仅用于详情页展示；在正式下单锁单阶段，服务端必须依据商品 ID 与当前登录用户身份重新执行一次相同的领域算价链路，计算权威实付价并写入订单价格快照（<code>original_price / pay_price</code>），杜绝抓包改价风险。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>2. 面试官追问：“试算结果里的价格，用户在下单提交时可以直接把前端传来的 <code>finalPrice</code> 落库吗？怎么防止篡改价格？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>2. 读路径上的限购校验（<code>TakeLimitRule</code>）能否单独防止并发超限购？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <p><strong>绝对不能信前端传来的金额！</strong> 试算接口（<code>TrialQryExe</code>）只用于详情页展示；真正锁单（<code>TradeLockCmdExe</code>）时，服务端必须<strong>重新执行一遍同样的领域试算链路</strong>算出权威实付价并写入订单价格快照（<code>original_price / pay_price</code>），彻底阻断抓包改价（0.01 元买 199 元套餐）攻击。</p>
+            <p>不能。试算属于无锁读操作，同一用户在并发请求下可能同时通过读校验（典型的 TOCTOU，Time-of-Check to Time-of-Use 竞态）。读路径预检仅用于提升前端提示体验并拦截常规超限流量；严格的并发限购防线必须落在写入侧数据库事务内的行级排他锁或唯一约束守卫表上。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>3. 面试官追问：“为什么说你们重构 <code>loadActivityAggregate()</code> 是一次非常有价值的性能优化？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>3. 为什么在 <code>DiscountCalcRule</code> 中对表达式求值异常采取“回退原价”而非直接向上抛出 500 异常？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <p>旧版把 <code>activity</code>、<code>skus</code>、<code>plans</code> 分开查询，每次试算要发 3 次 Redis <code>GET</code> + 3 次 Jackson 反序列化，且在缓存刷新瞬间存在拿到“旧活动 + 新优惠计划”的跨键不一致风险。改为单一聚合缓存快照并随 <code>TrialContext</code> 透传后，读缓存网络 RTT 减少 <strong>66%</strong>，GC 临时对象大幅下降，同时保证了单次请求内的快照一致性。</p>
+            <p>这体现了高可用系统中的<strong>柔性降级（Graceful Degradation）</strong>原则：优惠配置属于运营可动态修改的附属规则，一旦配置存在语法缺陷，降级为按原价可正常交易并触发 <code>WARN</code> 告警修复，远优于因单条优惠配置错误导致整个核心商品详情与交易入口瘫痪。</p>
           </div>
         </div>
 
         <div class="qa-card">
-          <button type="button" class="qa-q"><span>4. 面试官追问：“如果 <code>ActivityTimeRule</code> 用 <code>LocalDateTime.now()</code>，在单元测试里怎么测‘刚到开始时间那一秒’和‘刚好过期那一毫秒’？”</span><span class="qa-icon">看解析 ▼</span></button>
+          <button type="button" class="qa-q"><span>4. Spring 集合注入式责任链与传统链表式（<code>next.handle()</code>）相比有何工程优势？</span><span class="qa-icon">展开 ▼</span></button>
           <div class="qa-a">
-            <p>看我们的 <code>TrialContext</code> 设计：<strong>规则类内部绝不自己调 <code>LocalDateTime.now()</code>，而是统一读取 <code>context.now()</code>！</strong> 这样时间变成了可注入的参数：线上由 <code>TrialQryExe</code> 传入真实当前时间，而在 <code>TrialChainTest</code> 纯单测里可以直接构造 <code>startTime.minusSeconds(1)</code>、<code>startTime</code>、<code>endTime.plusNanos(1)</code> 精准打穿每一个边界条件，100% 确定性不依赖系统时钟！</p>
+            <p>传统链表式需在装配类中显式维护节点间的 <code>setNext()</code> 指针关系，增删节点需改动编排代码且调用栈随节点数加深；集合注入式通过 <code>List&lt;TrialRule&gt;</code> 自动发现实现类并按优先级扁平循环执行，满足开闭原则且调用栈简洁。</p>
           </div>
         </div>
-      </div>
-
-      <div class="verify-box">
-        <div class="verify-title">🚀 试算骨架通了！下一篇深挖最硬核的“优惠决策引擎 + Aviator 沙箱 + M8 零发版扩展实测”</div>
-        责任链末段 <code>DiscountCalcRule</code> 背后藏着策略工厂、<code>BigDecimal</code> 兜底、Aviator 防 RCE 沙箱以及 M6-B JFR 压测定位出的 ASM 编译缓存大坑：<a href="p11-m2-discount-aviator-m8.html">前往下一篇：优惠决策引擎与 M8 零发版扩展实测 →</a>
       </div>
 
       <div id="chapter-footer"></div>

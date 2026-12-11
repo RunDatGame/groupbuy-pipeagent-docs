@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>08b · v3.1 到店履约、逆向退款与清结算全栈开发实战源码手册 | Java 全栈学习百科</title>
+  <title>第 14 篇 · 履约、部分退款与清结算工程参考实现 | Java 后端工程演进与知识库</title>
   <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
   <script defer src="../assets/app.js"></script>
 </head>
 <body data-chapter="08b-v31-dev">
@@ -17,19 +18,18 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill rose">阶段四 · 源码级手把手开发博客（v3.1 定稿落地指南）</span>
-          <span class="pill">迁移与 Java 21 实现示例</span>
-          <span class="pill green">含 7 张高清卡片图解 + MyBatis XML + 模拟渠道 + Testcontainers 并发测试</span>
+          <span class="pill rose">Stage 6 · 第 14 篇</span>
+          <span class="pill">履约与清结算工程实现参考</span>
         </div>
-        <h1>08b · v3.1 履约、逆向退款与清结算全栈开发实战手册：从建表到每层核心源码</h1>
+        <h1>履约、部分退款与清结算工程参考实现：建表、同事务记账与双边对账</h1>
         <p class="lead">
-          这里保存 v3.1 的实现示例，迁移编号和类名需对照现有仓库调整。主仓库截至 <code>2e3330f</code> 的实际迁移是 <code>V1～V8</code>。第一次学请先看 <a href="p00-roadmap-architecture.html">第 01 课：从 0 到 1 项目全景路线图</a>，先掌握交易主线，再顺着一笔订单理解 v3.1 各项改造。
+          本文作为第 13 篇架构设计的完整工程实现参考，提供基于 MySQL 8 与 Java 21 的核心迁移脚本、整数分摊算法、同事务核销记账、防误撤反核销、六状态部分退款恢复机、单店游标日结以及模拟渠道双边对账的核心代码结构与并发测试设计（注：实际落地时迁移编号与类名须与目标仓库当前基线对齐）。
         </p>
       </div>
 
-      <h2>Step 0 · 开发前必看：v3.1 全景图与 7 模块代码改动地图</h2>
+      <h2>一、总体架构边界与分层实现映射</h2>
       <p>
-        动手写第一行代码前，先记住 v3.1 最核心的一句话架构口诀：<strong>“内部同库同步强一致，外部退款异步 Outbox + 查单，模拟渠道隔离做双向对账”</strong>。千万不要把同一个 MySQL 里的核销和记账拆成 RabbitMQ 异步（白白制造乱序坑），只在真正跨外网调支付渠道退款时才走异步！
+        本套实现遵循三项核心架构边界：<strong>同库履约与应结分录采用本地事务同步强一致；跨外部支付渠道的退款打款采用 Outbox 异步派发结合原单号主动查单；独立模拟渠道账单用于端到端双向对账验证</strong>。
       </p>
       <div class="figure-box">
         <img src="../assets/diagrams/v3/fig-v3-01-architecture.png" alt="图1 v3.1系统全景架构与三大边界图" />
@@ -38,11 +38,11 @@
 
       <div class="table-wrap">
         <table>
-          <thead><tr><th>开发顺序</th><th>Maven 模块</th><th>要新建 / 改造的核心文件</th><th>核心职责（大白话）</th></tr></thead>
+          <thead><tr><th>实现步骤</th><th>所属模块</th><th>核心文件</th><th>主要职责</th></tr></thead>
           <tbody>
             <tr><td><strong>Step 1</strong></td><td><code>group-buy-app</code></td><td><code>db/migration/V9__v31_fulfillment_refund_settlement.sql</code></td><td>新增/扩展 9 组表（全整型分 + 唯一索引防线）</td></tr>
             <tr><td><strong>Step 2</strong></td><td><code>types</code> / <code>api</code></td><td><code>ResponseCode.java</code> + <code>RedeemReqDTO / ReverseRedeemReqDTO / PartialRefundReqDTO</code></td><td>定义错误码与前后端 JSON 契约（长 ID 转 String）</td></tr>
-            <tr><td><strong>Step 3</strong></td><td><code>groupbuy-domain</code></td><td><code>CouponAllocator</code> / <code>SettlementCalculator</code> / <code>PaymentGateway</code> / <code>BillProvider</code></td><td>纯净算钱公式 + 状态机不变量 + 渠道端口接口</td></tr>
+            <tr><td><strong>Step 3</strong></td><td><code>groupbuy-domain</code></td><td><code>CouponAllocator</code> / <code>SettlementCalculator</code> / <code>PaymentGateway</code> / <code>BillProvider</code></td><td>纯领域金额核算公式、状态机不变量与外部渠道端口接口</td></tr>
             <tr><td><strong>Step 4</strong></td><td><code>groupbuy-application</code></td><td><code>IssueCouponPackCmdExe</code> / <code>RedeemCouponCmdExe</code> / <code>ReverseRedeemCmdExe</code></td><td>发券均摊、扫码核销同步记账、60m 防误撤反核销</td></tr>
             <tr><td><strong>Step 5</strong></td><td><code>groupbuy-application</code></td><td><code>ApplyRefundCmdExe</code> / <code>RefundDispatchService</code> / <code>ApplyRefundResultCmdExe</code></td><td>部分退款冻券、Outbox 派发、超时查单与唯一收口</td></tr>
             <tr><td><strong>Step 6</strong></td><td><code>groupbuy-application</code></td><td><code>StoreDailyBillCmdExe</code> / <code>InternalReconcileCmdExe</code> / <code>ChannelReconcileCmdExe</code></td><td>单店游标出账、内部守恒核验、模拟渠道双向对账</td></tr>
@@ -54,8 +54,18 @@
 
       <h2>Step 1 · 数据库建模与 Flyway <code>V9</code> 完整迁移脚本</h2>
       <p>
-        项目现有 <code>V1~V8</code> 已在仓库跑通，绝不要去改旧脚本，直接新增 <code>V9__v31_fulfillment_refund_settlement.sql</code>。注意三大铁律：① 所有钱全部用 <strong><code>BIGINT ..._cents</code>（整型分）</strong>；② 所有时间用 <strong><code>DATETIME(6)</code> 存 UTC</strong>；③ <strong><code>refund_item</code> 绝对不建永久 <code>UNIQUE(coupon_id)</code></strong>，改为单内唯一 <code>UNIQUE(refund_no, coupon_id)</code>，这样渠道返回 <code>CLOSED</code> 后用户才能合法重申退款！
+        在已存在 <code>V1~V8</code> 迁移基线的仓库中，应遵循迁移脚本不可变原则，直接新增 <code>V9__v31_fulfillment_refund_settlement.sql</code>。建表规范包含三项核心约束：① 全部金额字段采用 <strong><code>BIGINT ..._cents</code>（整型分）</strong>；② 全部时间字段采用 <strong><code>DATETIME(6)</code> 存储 UTC 时间</strong>；③ <strong><code>refund_item</code> 不建立全局 <code>UNIQUE(coupon_id)</code></strong>，仅建立单内唯一约束 <code>UNIQUE(refund_no, coupon_id)</code>，从而在渠道返回 <code>CLOSED</code> 后允许用户对同一张券合法重新发起退款申请。
       </p>
+
+      <details class="kb-drawer">
+        <summary><span class="kb-tag">原理展开</span> 金额整型存储（分 / 基点）与数据库 UTC 时间基准规范</summary>
+        <div class="kb-body">
+          <p><strong>1. 为什么交易账本优先采用 <code>BIGINT</code> 整型分而非浮点数或裸 <code>DECIMAL</code>：</strong>二进制浮点数（<code>float</code> / <code>double</code>）无法精确表达 <code>0.1</code>、<code>0.2</code> 等十进制小数，在累加分摊中会产生舍入漂移。使用最小货币单位“分”（<code>cents</code>）以 <code>BIGINT</code> 存储，加减运算严格精确、索引更紧凑且跨语言 JSON 序列化无精度歧义；费率采用万分比“基点”（<code>bps</code>，如 <code>600</code> 表示 6.00%），仅在乘除计费时引入 <code>BigDecimal</code> 并显式指定 <code>RoundingMode.HALF_UP</code> 舍入到分。</p>
+          <p><strong>2. 为什么统一以 <code>DATETIME(6)</code> 存 UTC 而仅在账期边界换算时区：</strong>业务服务器部署环境、容器时区或夏令时切换容易导致本地时间比较错乱。所有落库时间统一取数据库 UTC 时间并保留微秒精度，仅在日结账期切割（如北京时间次日 <code>00:00:00</code> 转为 UTC <code>cutoff_at</code>）与前端展示层进行显式时区转换。</p>
+          <p class="kb-refs">延伸附录：<a href="02a-mysql-sql-foundations.html">MySQL 数据类型、索引与 SQL 规范</a></p>
+        </div>
+      </details>
+
       <div class="figure-box">
         <img src="../assets/diagrams/v3/fig-v3-07-v31-erd.png" alt="图7 v3.1核心数据库表结构与索引防线ER全图" />
         <div class="figure-cap">图 2 · v3.1 核心 9 组数据库表与唯一索引防线 ER 全图</div>
@@ -63,7 +73,7 @@
 
       <div class="code-wrap">
         <div class="code-head"><span>group-buy-app/src/main/resources/db/migration/V9__v31_fulfillment_refund_settlement.sql</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>-- =====================================================================
+        <pre data-lang="sql">-- =====================================================================
 -- V9: v3.1 到店履约、逆向退款、应结分录、单店游标出账与独立模拟渠道对账
 -- 约定: 全部金额 BIGINT 整型分; 全部时间 DATETIME(6) UTC; 引擎 InnoDB
 -- =====================================================================
@@ -77,7 +87,7 @@ ALTER TABLE trade_order
     ADD COLUMN fee_rate_bps INT NOT NULL DEFAULT 600 COMMENT '平台服务费率基点快照(600=6%)',
     ADD COLUMN reverse_window_mins INT NOT NULL DEFAULT 60 COMMENT '撤销窗口分钟快照';
 
--- 2. 活动与订单门店通兑白名单快照 (下单瞬间复制冻结，改活动不影响老券!)
+-- 2. 活动与订单门店通兑白名单快照 (下单瞬间复制冻结，修改活动配置不影响已售出存量券)
 CREATE TABLE activity_store_scope (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     activity_id BIGINT NOT NULL,
@@ -263,11 +273,11 @@ CREATE TABLE reconcile_diff (
 
       <h2>Step 2 · <code>groupbuy-types</code> 与 <code>groupbuy-api</code>：错误码与强类型 DTO 契约</h2>
       <p>
-        先把对外契约和错误码定死：所有 ID 字段对外全用 <code>String</code>（防止前端 JavaScript 超过 16 位精度丢失），金额字段一律以 <code>...Cents</code> 命名并用 <code>long</code> 传递，写接口必传幂等号并标好 JSR-303 参数校验。
+        首先明确对外接口契约与业务错误码语义：所有 64 位长整型 ID 在 DTO 中统一使用 <code>String</code> 传输（避免前端 JavaScript 超过 53 位安全整数精度丢失），金额字段统一以 <code>...Cents</code> 命名并采用 <code>long</code> 类型，写操作接口必须携带幂等请求号并声明 JSR-303 参数校验约束。
       </p>
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-types &amp; groupbuy-api 核心枚举与请求/响应 Java 21 record</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>// 1. com.fanjingzhi.groupbuy.types.enums.ResponseCode（追加 v3.1 精确错误语义）
+        <pre data-lang="java">// 1. com.fanjingzhi.groupbuy.types.enums.ResponseCode（追加 v3.1 精确错误语义）
 IDEMPOTENCY_CONFLICT("4009", "幂等请求号已绑定不同业务参数"),
 COUPON_NOT_REFUNDABLE("4010", "目标券包含已核销、退款中或已吊销券"),
 REFUND_WINDOW_EXPIRED("4011", "已超出自助退款截止期限"),
@@ -307,7 +317,7 @@ public record RefundApplyRespDTO(
 
       <h2>Step 3 · <code>groupbuy-domain</code>：纯净领域算法、状态机与渠道隔离端口</h2>
       <p>
-        记住 DDD 红线：<strong><code>groupbuy-domain</code> 里绝不能出现一行 <code>Spring Web / MyBatis / RabbitMQ / Jackson</code> 代码！</strong> 这里专注放最值钱的纯数学计算（分摊尾差、服务费）、状态机规则，以及定义给下层基础设施实现的接口端口（<code>PaymentGateway</code> 与 <code>BillProvider</code>）。
+        遵循领域驱动设计的分层边界约束：<strong><code>groupbuy-domain</code> 模块不依赖 <code>Spring Web</code>、<code>MyBatis</code>、<code>RabbitMQ</code> 或 <code>Jackson</code> 等外部框架</strong>。该层集中封装核心数学核算（分摊尾差、服务费拆分）、状态机不变量，以及供基础设施层实现的外部端口接口（<code>PaymentGateway</code> 与 <code>BillProvider</code>）。
       </p>
       <div class="figure-box">
         <img src="../assets/diagrams/v3/fig-v3-02-alloc-locks.png" alt="图2 券包金额均摊尾差算法与双线无环锁序防死锁图" />
@@ -316,7 +326,7 @@ public record RefundApplyRespDTO(
 
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-domain/src/main/java/com/fanjingzhi/groupbuy/domain/settlement/CouponAllocator.java</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>package com.fanjingzhi.groupbuy.domain.settlement;
+        <pre data-lang="java">package com.fanjingzhi.groupbuy.domain.settlement;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -386,12 +396,12 @@ public record ChannelBillItem(String type, String bizNo, String channelId, long 
 
       <div class="figure-box">
         <img src="../assets/diagrams/v3/fig-v3-03-state-machines.png" alt="图3 v3.1三套核心状态机联动全景图" />
-        <div class="figure-cap">图 4 · 三套核心状态机联动图（后续所有应用用例的 <code>if</code> 条件全部严格照这张图写！）</div>
+        <div class="figure-cap">图 4 · 三套核心状态机联动图（后续应用用例的状态前置校验与流转均以此图为依据）</div>
       </div>
 
-      <h2>Step 4 · <code>groupbuy-application</code>（上）：核销同步记账 &amp; 防误撤反核销源码</h2>
+      <h2>Step 4 · <code>groupbuy-application</code>（上）：核销同步记账与防误撤反核销</h2>
       <p>
-        来看 v3.1 最过瘾的改造——把你项目原有的 <code>RedeemCouponCmdExe</code> 升级为<strong>“多店快照校验 + 幂等快返 + 同事务同步写 <code>CREDIT</code> 应结分录”</strong>，并新增 <code>ReverseRedeemCmdExe</code> 实现<strong>“本店店长权限 + 锁定原 <code>CREDIT</code> 分录防与出账撞车 + 同步红字冲正 + 保护新流水 V2”</strong>！
+        本节将 <code>RedeemCouponCmdExe</code> 扩展为<strong>多门店白名单快照校验、幂等快返与同事务同步写入 <code>CREDIT</code> 应结分录</strong>，并新增 <code>ReverseRedeemCmdExe</code> 实现<strong>在职店长鉴权、锁定原 <code>CREDIT</code> 分录防出账并发冲突、同步追加红字冲正与基于 <code>expectedVerifyId</code> 的流水号防误撤</strong>。
       </p>
       <div class="figure-box">
         <img src="../assets/diagrams/v3/fig-v3-04-redeem-reverse-seq.png" alt="图4 扫码核销与60分钟限时反核销全链路图" />
@@ -400,7 +410,7 @@ public record ChannelBillItem(String type, String bizNo, String channelId, long 
 
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-application/.../entitlement/RedeemCouponCmdExe.java（v3.1 同库同步记账版）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>package com.fanjingzhi.groupbuy.application.entitlement;
+        <pre data-lang="java">package com.fanjingzhi.groupbuy.application.entitlement;
 
 import com.fanjingzhi.groupbuy.application.auth.StaffStatusGuard;
 import com.fanjingzhi.groupbuy.domain.settlement.CouponAllocator;
@@ -485,7 +495,7 @@ public class RedeemCouponCmdExe {
 
       <div class="code-wrap">
         <div class="code-head"><span>groupbuy-application/.../entitlement/ReverseRedeemCmdExe.java（60m 反核销 + 同步红字冲正）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>package com.fanjingzhi.groupbuy.application.entitlement;
+        <pre data-lang="java">package com.fanjingzhi.groupbuy.application.entitlement;
 
 @Component
 public class ReverseRedeemCmdExe {
@@ -555,10 +565,20 @@ public class ReverseRedeemCmdExe {
 }</pre>
       </div>
 
-      <h2>Step 5 · <code>groupbuy-application</code>（下）：部分退款、Outbox 派发与唯一收口源码</h2>
+      <h2>Step 5 · <code>groupbuy-application</code>（下）：部分退款、Outbox 派发与唯一收口</h2>
       <p>
-        这里体现后端最值钱的“跨外部网络可靠性”工程能力：<strong>① 申请退款 5ms 冻券落 Outbox 立刻返单号；② 工作器短事务签 <code>claim_token</code> 租约，在事务外调渠道；③ 超时标 <code>UNKNOWN</code> 绝不放券且写回校验工牌防覆盖终态；④ 回调与查单全走唯一幂等入口 <code>ApplyRefundResultCmdExe</code>！</strong>
+        跨外部支付网络的退款流程需要兼顾低延迟与最终一致性：① 申请退款在短本地事务内冻结目标券并写入 Outbox 事件后立即返回退款单号；② 工作器以短事务申请 <code>claim_token</code> 租约，在数据库事务外调用外部渠道；③ 网络超时标记为 <code>UNKNOWN</code> 且不提前释券，写回时校验租约令牌防止覆盖并发到达的终态回调；④ 异步回调与主动查单统一收口至幂等用例 <code>ApplyRefundResultCmdExe</code>。
       </p>
+
+      <details class="kb-drawer">
+        <summary><span class="kb-tag">原理展开</span> 确定性锁序防死锁与分布式租约令牌（Fencing Token）机制</summary>
+        <div class="kb-body">
+          <p><strong>1. 确定性全序加锁（Ordered Locking）：</strong>当多笔并发事务同时锁定同一订单下的多张子券（如事务 A 申请券 <code>[101, 102]</code>，事务 B 申请券 <code>[102, 101]</code>）时，无序加锁极易触发 InnoDB 行锁循环等待死锁。将输入券 ID 集合先做 <code>distinct().sorted()</code> 升序排列，并全局统一遵守 <code>订单 → 升序券 → 退款单/分录</code> 的加锁偏序，可从数学上消除等待图中的环路。</p>
+          <p><strong>2. 租约令牌（<code>claim_token</code> / Fencing Token）防慢节点覆盖终态：</strong>工作器 W1 抢占租约调用外部接口后若发生长 GC 停顿或网络卡顿，超过 60 秒后工作器 W2 或支付回调可能已将该笔退款推进至终态 <code>SUCCESS</code>。当 W1 苏醒进入 <code>catch</code> 分支尝试回写 <code>UNKNOWN</code> 时，SQL 必须附带条件 <code>WHERE refund_no = ? AND claim_token = ? AND state NOT IN ('SUCCESS', 'CLOSED')</code>，从而确保过期工作器无法覆写新状态。</p>
+          <p class="kb-refs">延伸附录：<a href="02-mysql-innodb-tx.html">MySQL InnoDB 行锁与死锁原理</a> · <a href="03-rabbitmq-outbox.html">RabbitMQ 与 Outbox 可靠投递</a></p>
+        </div>
+      </details>
+
       <div class="figure-box">
         <img src="../assets/diagrams/v3/fig-v3-05-refund-recovery.png" alt="图5 部分退款全链路与渠道超时丢回调自愈恢复图" />
         <div class="figure-cap">图 6 · 部分退款冻结、跨渠道派发、超时自愈与唯一收口全链路</div>
@@ -566,7 +586,7 @@ public class ReverseRedeemCmdExe {
 
       <div class="code-wrap">
         <div class="code-head"><span>ApplyRefundCmdExe + RefundDispatchService + ApplyRefundResultCmdExe 完整核心源码</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>// ==================== 1. 用户申请部分退款（本地 5ms 短事务） ====================
+        <pre data-lang="java">// ==================== 1. 用户申请部分退款（本地 5ms 短事务） ====================
 @Component
 public class ApplyRefundCmdExe {
 
@@ -693,9 +713,9 @@ public class ApplyRefundResultCmdExe {
 }</pre>
       </div>
 
-      <h2>Step 6 · <code>groupbuy-application</code>（账务）：单店游标出账与双维度对账源码</h2>
+      <h2>Step 6 · <code>groupbuy-application</code>（账务）：单店游标出账与双维度对账</h2>
       <p>
-        最后是整个项目的“金融级收官”：<strong>① 按门店游标顺序对 <code>available_at &lt; cutoff_at</code> 封账</strong>（23:30 核销自动进次日批、停机自动顺延补漏）；<strong>② 内部核验守恒公式 <code>P = U + C + L + R</code></strong>；<strong>③ 独立模拟渠道双向逐笔核对</strong>（抓漏回调、单边账、金额差！）。
+        账务核算与对账环节包含三部分核心能力：① 按单店游标严格顺序对 <code>available_at &lt; cutoff_at</code> 的待结分录执行日结封账（跨零点核销自然顺延至次日账期，停机重启后按游标补跑不漏账）；② 内部核验单笔订单资金守恒关系 <code>P = U + C + L + R</code>；③ 基于独立模拟渠道账单执行正向与反向双边逐笔核对，识别漏回调、单边账与金额偏差。
       </p>
       <div class="figure-box">
         <img src="../assets/diagrams/v3/fig-v3-06-billing-reconcile.png" alt="图6 单店游标出账封账与内部核验及渠道双向对账全景图" />
@@ -704,7 +724,7 @@ public class ApplyRefundResultCmdExe {
 
       <div class="code-wrap">
         <div class="code-head"><span>StoreDailyBillCmdExe + InternalReconcileCmdExe + ChannelReconcileCmdExe 完整核心源码</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>// ==================== 1. 单店游标出账封账（锁序：游标 → 账单 → CREDIT） ====================
+        <pre data-lang="java">// ==================== 1. 单店游标出账封账（锁序：游标 → 账单 → CREDIT） ====================
 @Component
 public class StoreDailyBillCmdExe {
 
@@ -728,7 +748,7 @@ public class StoreDailyBillCmdExe {
             throw new AppException(ResponseCode.BILL_PERIOD_OUT_OF_ORDER); // 严禁跳期或回填旧期！
         }
 
-        // ② 捞全量历史合格未出账 CREDIT 并加行锁（绝不按 DATE(redeemed_at)=billDate 过滤！）
+        // ② 查询全量历史合格未出账 CREDIT 并加行锁（不按 DATE(redeemed_at)=billDate 过滤，防止跨零点漏账）
         var ledgers = settlementRepo.lockUnbilledCreditsBefore(merchantId, storeId, cutoffAt);
         long gross = 0, fee = 0, net = 0;
         for (var l : ledgers) {
@@ -823,13 +843,13 @@ public class ChannelReconcileCmdExe {
 }</pre>
       </div>
 
-      <h2>Step 7 · <code>infrastructure</code> &amp; <code>trigger</code>：独立模拟渠道故障开关与 4 个 XXL-JOB</h2>
+      <h2>Step 7 · <code>infrastructure</code> &amp; <code>trigger</code>：独立模拟渠道故障注入与定时调度入口</h2>
       <p>
-        在 <code>groupbuy-infrastructure</code> 里落地 <code>MockPaymentGatewayImpl</code>，专门读写隔离的 <code>mock_channel_payment/refund</code> 表，并提供内存故障开关，方便你现场面试演示“网络超时 → 查单自愈”和“渠道单边账”！同时在 <code>groupbuy-trigger</code> 里用极薄的 4 个 <code>@XxlJob</code> 入口调度任务。
+        在 <code>groupbuy-infrastructure</code> 中实现 <code>MockPaymentGatewayImpl</code>，专门读写隔离的 <code>mock_channel_payment</code> / <code>mock_channel_refund</code> 表，并提供受控故障注入开关以在测试环境中复现网络超时、回调丢失与渠道单边账等异常场景。同时在 <code>groupbuy-trigger</code> 中通过四个轻量级 <code>@XxlJob</code> 处理器触发周期任务。
       </p>
       <div class="code-wrap">
         <div class="code-head"><span>MockPaymentGatewayImpl（带故障注入开关）+ SettlementJobHandler（4 个轻入口）</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>// 1. groupbuy-infrastructure/.../gateway/MockPaymentGatewayImpl.java
+        <pre data-lang="java">// 1. groupbuy-infrastructure/.../gateway/MockPaymentGatewayImpl.java
 @Component
 public class MockPaymentGatewayImpl implements PaymentGateway, BillProvider {
 
@@ -883,13 +903,13 @@ public class SettlementJobHandler {
 }</pre>
       </div>
 
-      <h2>Step 8 · <code>group-buy-app</code>：ArchUnit 隔离守护 + Testcontainers 真实并发验收源码</h2>
+      <h2>Step 8 · <code>group-buy-app</code>：ArchUnit 隔离守护与 Testcontainers 并发集成测试</h2>
       <p>
-        最后在 <code>group-buy-app/src/test</code> 里加两道铁闸：① <strong>ArchUnit 新增一条红线</strong>：严禁任何非渠道适配器类直接引用 <code>MockChannelMapper</code>（保证模拟渠道绝不和业务表串库）；② <strong>Testcontainers 真实 MySQL 并发集成测试</strong>：用 <code>CountDownLatch</code> 发令枪真实压测“核销与部分退款撞车”和“超时后原号查单自愈”！
+        在 <code>group-buy-app/src/test</code> 中设置两道自动化验证防线：① <strong>ArchUnit 架构隔离规则</strong>：禁止任何非渠道适配器类直接引用 <code>MockChannelMapper</code>，确保模拟渠道数据表与核心业务表物理隔离；② <strong>Testcontainers 真实 MySQL 并发集成测试</strong>：借助 <code>CountDownLatch</code> 同步起跑，验证高并发核销与部分退款互斥抢占以及超时后原单号查单恢复逻辑。
       </p>
       <div class="code-wrap">
         <div class="code-head"><span>ArchitectureTest 新增隔离守护 + V31ConcurrencyAndRecoveryIT 真实容器集成测试</span><button class="copy-btn" type="button">复制代码</button></div>
-        <pre>// 1. ArchUnit 规则：业务代码严禁偷看独立模拟渠道表！
+        <pre data-lang="java">// 1. ArchUnit 规则：业务代码禁止直接访问独立模拟渠道表
 @ArchTest
 static final ArchRule mock_channel_isolation = noClasses()
         .that().resideOutsideOfPackage("..infrastructure.gateway..")
@@ -920,39 +940,39 @@ void redeemAndPartialRefundRaceMustAllowOnlyOneWinner() throws Exception {
 }</pre>
       </div>
 
-      <h2>Step 9 · Vue 3 最小前端关键交互与面试自测 Q&amp;A</h2>
+      <h2>Step 9 · 前端关键交互契约与核心技术问答</h2>
       <ul>
-        <li><strong>消费者券包页</strong>：列表清晰展示每张子券的 <code>allocCents / 100</code>、有效期与状态；多选未核销券点击“申请部分退款”时，前端先在本地生成一个 UUID <code>clientRequestId</code>，若请求超时重试必须继续带这个原 UUID，绝不每次点击重新随机生成！</li>
-        <li><strong>门店核销与反核销页</strong>：核销流水表格每行直接绑定该条记录的 <code>verifyId</code>，点击“撤销”按钮时传 <code>expectedVerifyId: row.verifyId</code>（绝不只传 <code>couponCode</code>！），并在距离 <code>availableAt</code> 倒计时归零后置灰提示（服务端仍强制复检）。</li>
-        <li><strong>商家日账单页</strong>：明确标注“本系统核算应结净额（状态：已出账 <code>GENERATED</code>），不代表渠道银行已打款”。</li>
+        <li><strong>消费者券包页</strong>：列表清晰展示每张子券的 <code>allocCents / 100</code>、有效期与状态；多选未核销券点击“申请部分退款”时，前端在本地生成并缓存唯一 UUID <code>clientRequestId</code>，若网络超时触发重试必须复用原 UUID，避免重新生成导致幂等失效。</li>
+        <li><strong>门店核销与反核销页</strong>：核销流水表格每行绑定对应的 <code>verifyId</code>，触发撤销操作时显式提交 <code>expectedVerifyId: row.verifyId</code>（而非仅提交 <code>couponCode</code>），并在距离 <code>availableAt</code> 截止时间归零后置灰提示（服务端仍执行强一致时间复检）。</li>
+        <li><strong>商家日账单页</strong>：明确标注“本系统核算应结净额（状态：已出账 <code>GENERATED</code>），不代表外部支付渠道已完成打款”。</li>
       </ul>
 
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：面试官问“为什么核销记账你用同步本地事务，而退款却用 Outbox + RabbitMQ 异步？”怎么答最加分？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q1：为什么核销记账采用同步本地事务，而退款派发采用 Outbox 与 RabbitMQ 异步机制？</span><span class="qa-icon">展开解析 ▼</span></button>
         <div class="qa-a">
-          <strong>高分回答</strong>：“架构要按<strong>物理边界</strong>做决定，不能为了用 MQ 而用 MQ！核销改券和记门店应结分录都在同一个 MySQL 业务库里，放进一个 5ms 本地事务同步提交，既零延迟又彻底消除了反核销时正向分录还没消费到的乱序难题；而退款必须跨公网调用外部支付渠道（可能超时、可能回调丢失），绝不能抱着数据库行锁去等 HTTP 响应，所以跨渠道边界才引入 Outbox + MQ 异步派发 + 定时查单自愈！”
+          架构选型应以<strong>物理边界</strong>为依据。核销状态更新与写入门店应结分录均位于同一 MySQL 业务库内，放入单次毫秒级本地事务同步提交，既无异步延迟又可消除反核销时正向分录尚未消费到达的乱序问题；而退款需要跨越公网调用外部支付渠道，存在网络超时与回调丢失风险，不能在持有数据库行锁期间等待外部 HTTP 响应，因此跨渠道边界需引入 Outbox 本地消息表、MQ 异步派发与定时查单恢复机制。
         </div>
       </div>
 
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q2：如果两个请求分别发起“店长反核销 V1”和“凌晨出账封账”，恰好卡在 60 分钟整点同一毫秒撞上了，会不会出现死锁或账实不符？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q2：当“店长反核销 V1”与“定时日结封账”在 60 分钟窗口边界并发执行时，是否会出现死锁或账实不符？</span><span class="qa-icon">展开解析 ▼</span></button>
         <div class="qa-a">
-          <strong>绝对不会！</strong> ① <strong>不死锁</strong>：反核销锁序是 <code>订单 → 券 → CREDIT</code>，出账锁序是 <code>游标 → 账单 → CREDIT</code>，两者仅在最末端的 <code>CREDIT</code> 行锁相遇，谁也不回头申请对方上游锁，没有循环等待环；② <strong>不错账</strong>：谁先拿到 <code>CREDIT</code> 锁谁赢——反核销赢了就把 <code>CREDIT</code> 改标 <code>EXCLUDED</code>，出账立刻筛不中它；出账赢了就把 <code>CREDIT</code> 改标 <code>BILLED</code>，反核销的 CAS 条件 <code>WHERE billing_state='UNBILLED'</code> 影响 0 行直接回滚报错！
+          不会出现死锁或账实不符。① <strong>无环锁序防死锁</strong>：反核销的加锁路径为 <code>订单 → 券 → CREDIT</code>，日结出账的加锁路径为 <code>游标 → 账单 → CREDIT</code>，两条路径仅在末端的 <code>CREDIT</code> 分录行锁交汇，均不反向申请对方上游锁，等待图不存在闭环；② <strong>行锁与 CAS 保障互斥</strong>：先获取 <code>CREDIT</code> 行锁的事务胜出——若反核销胜出，<code>CREDIT</code> 被标记为 <code>EXCLUDED</code>，后续出账查询条件自动排除该记录；若出账胜出，<code>CREDIT</code> 被标记为 <code>BILLED</code>，反核销的 <code>WHERE billing_state = 'UNBILLED'</code> 更新影响 0 行并回滚报错。
         </div>
       </div>
 
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q3：为什么 <code>refund_item</code> 不能建 <code>UNIQUE(coupon_id)</code>，那怎么防止同一张券同时发起两笔退款？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q3：为什么 <code>refund_item</code> 不建立全局 <code>UNIQUE(coupon_id)</code>，如何在无全局唯一约束的情况下防止同一张券并发重复退款？</span><span class="qa-icon">展开解析 ▼</span></button>
         <div class="qa-a">
-          如果建了永久 <code>UNIQUE(coupon_id)</code>，当第一笔退款因为支付渠道异常明确返回 <code>CLOSED</code>（关闭失败）并把券释放回 <code>ISSUED</code> 后，用户再重新提交第二笔合法退款时插入 <code>refund_item</code> 会直接撞唯一索引报 500 错！<br>
-          正确做法是 <code>refund_item</code> 只建单内唯一 <code>UNIQUE(refund_no, coupon_id)</code> 保留历史明细，而并发互斥由 <code>coupon</code> 表的 <code>status='REFUNDING'</code> + <code>current_refund_no</code> 在事务行锁内严格兜住：只要券处于 <code>REFUNDING</code> 或终态 <code>REVOKED</code>，第二笔退款直接被拦截！
+          若对 <code>refund_item</code> 建立全局永久的 <code>UNIQUE(coupon_id)</code>，当首笔退款因外部渠道异常明确返回终态 <code>CLOSED</code> 并将子券释放回 <code>ISSUED</code> 状态后，用户再次发起合法退款时插入新的明细行会直接触发唯一索引冲突。<br>
+          合理的做法是 <code>refund_item</code> 仅保留单内唯一索引 <code>UNIQUE(refund_no, coupon_id)</code> 用于留存完整历史轨迹，并发互斥则交由 <code>coupon</code> 表的 <code>status = 'REFUNDING'</code> 与 <code>current_refund_no</code> 在事务行锁内执行强校验：只要子券处于 <code>REFUNDING</code> 在途态或 <code>REVOKED</code> 终态，后续重复退款请求会被立即拒绝。
         </div>
       </div>
 
       <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q4：你们自己写模拟支付渠道做对账，会不会显得太假？怎么在架构上证明它真的具备对账意义？</span><span class="qa-icon">看解析 ▼</span></button>
+        <button class="qa-q" type="button"><span>Q4：在无真实第三方支付商户号的实验或演示环境中，如何确保模拟渠道对账具备真实的工程验证价值？</span><span class="qa-icon">展开解析 ▼</span></button>
         <div class="qa-a">
-          我们做了两层硬隔离来保证对账的真实工程含金量：① <strong>数据物理独立 + ArchUnit 守护</strong>：模拟渠道的 <code>mock_channel_payment/refund</code> 表由独立适配器维护，ArchUnit 单测强制禁止业务层任何类直接读这两张表；② <strong>主动故障注入演练</strong>：模拟渠道不是永远乖乖返回成功，而是内置了超时、丢回调、重复通知和单边篡改开关，我们在 Testcontainers 测试与演示中真实演练了“渠道已扣款/已退款但业务漏回调 → 双向对账抓出差错 → 查单走幂等用例自动补录收口”的完整闭环！
+          通过两层机制保障验证有效性：① <strong>数据物理隔离与 ArchUnit 架构约束</strong>：模拟渠道独立维护 <code>mock_channel_payment</code> 与 <code>mock_channel_refund</code> 表，且仅由 <code>infrastructure.gateway</code> 适配器访问，ArchUnit 规则在编译测试阶段禁止业务层直接读取这些表；② <strong>受控故障注入演练</strong>：模拟渠道内置超时、丢弃回调、重复通知及单边账篡改开关，可在 Testcontainers 集成测试中完整验证“渠道已受理但业务漏回调 → 双边对账检出差错 → 主动查单经唯一幂等入口自动收敛”的闭环流程。
         </div>
       </div>
 

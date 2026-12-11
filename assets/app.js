@@ -133,28 +133,42 @@
       keywords: '全局异常 restcontrolleradvice traceid filter mdc threadlocal logback mockmvc'
     },
 
+    // ==================== Stage 2：认证与权限 ====================
+    {
+      id: 'p08-auth-jwt',
+      stage: 'u2',
+      file: 'p08-auth-jwt-security.html',
+      num: '07',
+      badge: 'Stage 2',
+      badgeClass: 'purple',
+      title: '用户认证与多角色权限控制：BCrypt、JWT 与 Spring Security 过滤链',
+      desc: '针对接口水平与垂直越权风险，实现 BCrypt 口令哈希、HS256 JWT 签发验签、Spring Security 无状态过滤链、默认拒绝（Fail-Closed）策略与可信身份收敛。',
+      projectTag: '安全边界 · BCrypt / JWT / SecurityFilterChain / IdentityResolver',
+      keywords: '认证 授权 安全 bcrypt jwt spring security 过滤链 rbac 水平越权 垂直越权 denyall fail-closed 401 403'
+    },
+
     // ==================== Stage 3：复杂业务解耦与 Redis 读缓存 ====================
     {
       id: 'p10-m2-trial',
       stage: 'u3',
       file: 'p10-m2-trial-chain-domain.html',
-      num: '07',
+      num: '08',
       badge: 'Stage 3',
       badgeClass: 'purple',
-      title: '多条件校验解耦：责任链模式、按 I/O 成本排序短路与入口限流',
-      desc: '针对下单前多维校验逻辑耦合问题，采用责任链模式与聚合快照减少网络往返，并按成本排序快速短路。',
-      projectTag: '复杂校验编排 · 责任链 + 聚合查询 + Sentinel',
-      keywords: '责任链 校验解耦 if else 聚合快照 order 成本排序 短路 sentinel 限流 试算'
+      title: '多条件校验解耦：责任链模式、聚合快照与成本递增短路',
+      desc: '针对下单前多维校验逻辑耦合问题，采用集合注入式责任链与单次聚合快照减少网络往返，并按 I/O 成本排序快速短路。',
+      projectTag: '复杂校验编排 · 责任链 + 聚合快照 + Sentinel',
+      keywords: '责任链 校验解耦 聚合快照 order 成本排序 短路 sentinel 限流 试算'
     },
     {
       id: 'p11-m2-aviator',
       stage: 'u3',
       file: 'p11-m2-discount-aviator-m8.html',
-      num: '08',
+      num: '09',
       badge: 'Stage 3',
       badgeClass: 'purple',
       title: '多变促销规则扩展：模板策略工厂与 Aviator 规则引擎沙箱',
-      desc: '通过模板方法、策略模式与 EnumMap 工厂消除分支膨胀，引入 Aviator 表达式沙箱实现动态计价与防 RCE 隔离。',
+      desc: '通过模板方法、策略模式与 EnumMap 工厂消除分支膨胀，引入 Aviator 表达式沙箱实现动态计价、双向金额护栏与编译缓存治理。',
       projectTag: '规则扩展架构 · 策略工厂 + Aviator 沙箱',
       keywords: '策略模式 模板方法 工厂模式 enummap aviator 规则引擎 沙箱 rce cached 满减 折扣'
     },
@@ -162,13 +176,41 @@
       id: 'p12-m2-cache',
       stage: 'u3',
       file: 'p12-m2-cache-three-guards-bitmap.html',
-      num: '09',
+      num: '10',
       badge: 'Stage 3',
       badgeClass: 'purple',
       title: '高并发读优化：Redis 缓存三防、人群位图分片与故障降级',
-      desc: '以 Cache-Aside 模式缓解数据库读压力，落地空值占位防穿透、单飞锁防击穿、TTL 抖动防雪崩、位图分片控大 Key 及 Redis 断连降级。',
+      desc: '以 Cache-Aside 模式缓解数据库读压力，落地空值占位防穿透、单飞锁防击穿、TTL 抖动防雪崩、24 位高位分片控大 Key 及事务提交后失效缓存。',
       projectTag: '读缓存防护 · 缓存三防 + 位图分片 + 降级回源',
       keywords: 'redis 缓存三防 穿透 击穿 雪崩 单飞锁 bitmap 位图分片 大key 降级 双写一致 aftercommit'
+    },
+
+    // ==================== Stage 4：高并发写交易与防超卖 ====================
+    {
+      id: 'p13-oversell',
+      stage: 'u4',
+      file: 'p13-concurrency-oversell-idempotency.html',
+      num: '11',
+      badge: 'Stage 4',
+      badgeClass: 'amber',
+      title: '高并发写交易：库存防超卖演进、Redis Lua 原子预占与幂等防重',
+      desc: '从先查后改竞态超卖出发，系统演进至 MySQL InnoDB 排他行锁 CAS、Redis Lua 原子预占与存在性安全回滚，以及幂等前置校验与唯一约束分流。',
+      projectTag: '高并发写保护 · InnoDB CAS / Redis Lua / 唯一约束幂等',
+      keywords: '高并发 超卖 cas 行锁 innodb mvcc redis lua 原子预占 幂等 duplicatekeyexception 限购守卫'
+    },
+
+    // ==================== Stage 5：支付回调与异步可靠消息 ====================
+    {
+      id: 'p14-outbox',
+      stage: 'u5',
+      file: 'p14-payment-mq-outbox.html',
+      num: '12',
+      badge: 'Stage 5',
+      badgeClass: 'amber',
+      title: '支付回调、消息队列异步解耦与本地消息表 Outbox 最终一致',
+      desc: '解析支付回调验签与孤儿已付单闭环、本地消息表同事务绑定、afterCommit 投递与 60s 发布租约、RabbitMQ Confirm、消费者手动 ACK 幂等及死信队列治理。',
+      projectTag: '可靠异步事件 · PayCallback / Outbox / RabbitMQ / DLX',
+      keywords: '支付回调 验签 rabbitmq outbox 本地消息表 aftercommit confirm 手动ack 死信队列 dlx 幂等 分布式事务'
     },
 
     // ==================== Stage 6：履约、部分退款与资金账本 ====================
@@ -176,7 +218,7 @@
       id: '08-business',
       stage: 'u6',
       file: '08-commerce-ledger-business.html',
-      num: '10',
+      num: '13',
       badge: 'Stage 6',
       badgeClass: 'rose',
       title: '交易履约与资金账本设计：整数分摊尾差、状态机互斥、反核销与双向对账',
@@ -188,10 +230,10 @@
       id: '08b-v31-dev',
       stage: 'u6',
       file: '08b-v31-dev-walkthrough.html',
-      num: '11',
+      num: '14',
       badge: 'Stage 6',
       badgeClass: 'rose',
-      title: '履约、部分退款与清结算工程参考实现：分摊、同事务记账与日结对账',
+      title: '履约、部分退款与清结算工程参考实现：建表、同事务记账与双边对账',
       desc: '结合 7 张架构图解，给出表结构设计、金额分摊、同步记账、反核销校验、六态退款状态机、游标日结与渠道双边对账核心代码参考。',
       projectTag: '履约与清结算核心代码实现',
       keywords: 'v3.1 履约 couponallocator 同步记账 expectedverifyid 退款6态 claim_token 游标出账 双向对账'
@@ -202,7 +244,7 @@
       id: 'p01-scaffold',
       stage: 'u7',
       file: 'p01-m1-scaffold-archunit.html',
-      num: '12',
+      num: '15',
       badge: 'Stage 7',
       badgeClass: 'purple',
       title: '大型工程模块化拆分：Maven 父子工程、BOM 版本管理与依赖冲突排查',
@@ -214,7 +256,7 @@
       id: 'p05-archunit',
       stage: 'u7',
       file: 'p05-archunit-guard.html',
-      num: '13',
+      num: '16',
       badge: 'Stage 7',
       badgeClass: 'purple',
       title: '分层规范自动化约束：ArchUnit 依赖守护与现代测试金字塔',
@@ -226,7 +268,7 @@
       id: 'p06-docker',
       stage: 'u7',
       file: 'p06-docker-middleware.html',
-      num: '14',
+      num: '17',
       badge: 'Stage 7',
       badgeClass: 'purple',
       title: '中间件容器化编排：Docker Compose 多服务配置、健康检查与网络隔离',
@@ -238,13 +280,13 @@
       id: 'p02-infra-db',
       stage: 'u7',
       file: 'p07-infra-docker-flyway.html',
-      num: '15',
+      num: '18',
       badge: 'Stage 7',
       badgeClass: 'purple',
-      title: '多环境配置治理与数据库版本迁移：Profile 隔离、连接池调优与 Flyway',
-      desc: '规范 dev/prod 多环境配置与密钥外置，调优 HikariCP 连接池参数，并使用 Flyway 管理可追溯的数据库 Schema 版本迁移。',
-      projectTag: '多环境配置规范与数据库版本管理',
-      keywords: 'application.yml dev prod hikaricp flyway 数据库迁移 schema 版本控制'
+      title: '多环境配置治理、Flyway 版本迁移与生产运维治理',
+      desc: '规范 dev/prod 多环境配置与密钥外置，调优 HikariCP 连接池参数，使用 Flyway 管理数据库迁移，并涵盖 Linux 排障、限流与 Spring AI 扩展。',
+      projectTag: '配置规范 · Flyway 迁移 · 线上治理与扩展',
+      keywords: 'application.yml dev prod hikaricp flyway 数据库迁移 schema linux nacos sentinel spring ai'
     }
   ];
 

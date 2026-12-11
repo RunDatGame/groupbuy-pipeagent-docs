@@ -34,12 +34,6 @@
       const input = document.getElementById('search-input');
       const summary = document.getElementById('progress-summary');
 
-      const upcomingNotes = {
-        u2: '规划中：用户认证与多角色权限控制（Cookie/Session、JWT 令牌、Spring Security 过滤链与 RBAC）。',
-        u4: '规划中：高并发交易防超卖与幂等防重（MySQL 事务 CAS 行锁、Redis Lua 原子预占与 AOP 幂等切面）。',
-        u5: '规划中：支付回调与异步可靠消息（RabbitMQ、本地消息表 Outbox、消费者幂等与定时补偿）。'
-      };
-
       function renderCard(c) {
         const isDone = localStorage.getItem('study_done_' + c.id) === '1';
         return `
@@ -90,9 +84,7 @@
 
         container.innerHTML = stages.map(st => {
           const items = chapters.filter(c => c.stage === st.id);
-          const bodyHtml = items.length
-            ? `<div class="grid-cards">${items.map(renderCard).join('')}</div>`
-            : `<div class="stage-coming">${upcomingNotes[st.id] || ''}</div>`;
+          if (!items.length) return '';
           return `
             <section class="stage-section" id="stage-${st.id}">
               <div class="stage-header">
@@ -100,9 +92,9 @@
                   <h2>${st.name}</h2>
                   <p class="stage-question"><strong>核心问题：</strong>${st.problem}</p>
                 </div>
-                ${items.length ? `<span class="pill" style="flex-shrink:0;">${items.length} 篇</span>` : ''}
+                <span class="pill" style="flex-shrink:0;">${items.length} 篇</span>
               </div>
-              ${bodyHtml}
+              <div class="grid-cards">${items.map(renderCard).join('')}</div>
             </section>
           `;
         }).join('');

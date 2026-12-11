@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第 12 篇 · 支付回调、消息队列异步解耦与本地消息表 Outbox 最终一致 | Java 后端工程演进与知识库</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
+  <script defer src="../assets/app.js"></script>
+</head>
+<body data-chapter="p14-outbox">
+  <div id="progress-bar" class="progress-bar"></div>
+  <div id="site-topbar"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="site-sidebar"></aside>
+
+    <main class="article">
+      <div class="article-hero">
+        <div class="tag-row">
+          <span class="pill purple">Stage 5 · 第 12 篇</span>
+          <span class="pill">异步消息与分布式最终一致性</span>
+        </div>
+        <h1>支付回调、消息队列异步解耦与本地消息表 Outbox 最终一致</h1>
+        <p class="lead">
+          在订单支付完成并达成成团条件后，系统需要触发发券、消息通知与经营统计等下游动作。若全部在支付回调接口内同步串行执行，任一下游抖动都会导致支付回调超时重试；而直接引入消息队列（MQ）又面临“数据库事务提交与 MQ 消息投递无法原子的双写困境”。本文系统阐述支付回调安全验签、本地消息表（Transactional Outbox）可靠投递架构、消费者手动 ACK 幂等及死信队列（DLX）治理方案。
+        </p>
+        <div class="meta-bar">
+          <span>阅读约 35 分钟</span>
+          <span>涵盖：支付回调验签与孤儿已付单闭环 · 本地消息表 Outbox · afterCommit 投递与租约防重 · RabbitMQ Confirm / 手动 ACK / DLX</span>
+        </div>
+      </div>
+
+      <!-- ==================== 一、同步耦合痛点与双写困境 ==================== -->
+      <h2>一、异步解耦动因与“库 + MQ”双写一致性难题</h2>
+      <div class="problem-box">
+        <div class="problem-title">为何不能在数据库更新后直接调用 <code>rabbitTemplate.convertAndSend()</code>？</div>
+        数据库与消息队列是两个独立的网络进程，不共享本地 ACID 事务：<br>
+        · <strong>先更新数据库、再发 MQ</strong>：数据库 <code>COMMIT</code> 成功后、调用 MQ 前若网络闪断或应用宕机，成团事件将永久丢失，用户已付款却永远收不到券。<br>
+        · <strong>先发 MQ、再更新数据库</strong>：MQ 投递成功后数据库事务因冲突回滚，下游消费者收到虚假的成团事件并凭空发券，造成资损。<br>
+        <strong>行业标准解法——本地消息表（Transactional Outbox）</strong>：将“待发事件记录”作为普通表数据，与订单状态更新写入<strong>同一个 MySQL 本地事务</strong>，利用数据库自身 ACID 保证业务事实与消息记录绝对同生共死。
+      </div>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 920 205" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="支付回调、本地消息表 Outbox、RabbitMQ 与幂等消费全链路图">
+          <defs>
+            <marker id="s5Arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+            </marker>
+            <marker id="s5Red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="920" height="205" rx="10" fill="#f8fafc" />
+          <text x="460" y="24" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f172a">Transactional Outbox + RabbitMQ 可靠投递与幂等消费全链路</text>
+
+          <rect x="16" y="48" width="224" height="92" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6" />
+          <text x="128" y="70" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e40af">1. 同一 MySQL 本地事务</text>
+          <text x="128" y="90" text-anchor="middle" font-size="10" fill="#1e3a8a">① 写回调去重表 + 订单 CAS→PAID</text>
+          <text x="128" y="108" text-anchor="middle" font-size="10" fill="#1e3a8a">② 达标成团 CAS→COMPLETED</text>
+          <text x="128" y="126" text-anchor="middle" font-size="10" font-weight="bold" fill="#1d4ed8">③ 同事务 INSERT outbox (INIT)</text>
+
+          <rect x="272" y="48" width="206" height="92" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" />
+          <text x="375" y="70" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#5b21b6">2. OutboxDispatcher 投递</text>
+          <text x="375" y="90" text-anchor="middle" font-size="10" fill="#4c1d95">afterCommit 触发（事务外）</text>
+          <text x="375" y="108" text-anchor="middle" font-size="10" fill="#4c1d95">领 60s 租约 + CorrelationData</text>
+          <text x="375" y="126" text-anchor="middle" font-size="9.5" fill="#6d28d9">失败/漏发由 XXL-JOB 定时扫描重投</text>
+
+          <rect x="510" y="48" width="166" height="92" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.6" />
+          <text x="593" y="70" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#92400e">3. RabbitMQ Broker</text>
+          <text x="593" y="90" text-anchor="middle" font-size="10" fill="#78350f">PERSISTENT 持久化消息</text>
+          <text x="593" y="108" text-anchor="middle" font-size="10" fill="#78350f">Publisher Confirm 回执</text>
+          <text x="593" y="126" text-anchor="middle" font-size="9.5" fill="#b45309">绑定死信交换机 DLX</text>
+
+          <rect x="708" y="48" width="196" height="92" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" />
+          <text x="806" y="70" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#15803d">4. 幂等消费 + 手动 ACK</text>
+          <text x="806" y="90" text-anchor="middle" font-size="10" fill="#14532d">唯一事件号防重复发券</text>
+          <text x="806" y="108" text-anchor="middle" font-size="10" fill="#14532d">业务成功 → basicAck</text>
+          <text x="806" y="126" text-anchor="middle" font-size="9.5" fill="#be123c">失败 → Nack(requeue=false) 进死信</text>
+
+          <line x1="240" y1="94" x2="268" y2="94" stroke="#2563eb" stroke-width="1.7" marker-end="url(#s5Arr)" />
+          <line x1="478" y1="94" x2="506" y2="94" stroke="#2563eb" stroke-width="1.7" marker-end="url(#s5Arr)" />
+          <line x1="676" y1="94" x2="704" y2="94" stroke="#2563eb" stroke-width="1.7" marker-end="url(#s5Arr)" />
+
+          <rect x="272" y="158" width="404" height="32" rx="6" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2" />
+          <text x="474" y="178" text-anchor="middle" font-size="10.5" fill="#9f1239">死信队列（gbp.trade.dead）留存异常证据，修复后通过受控运维接口重放</text>
+          <line x1="806" y1="140" x2="806" y2="174" stroke="#e11d48" stroke-width="1.4" stroke-dasharray="4 3" />
+          <line x1="806" y1="174" x2="680" y2="174" stroke="#e11d48" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#s5Red)" />
+        </svg>
+        <div class="figure-cap">图 12-1：基于 Transactional Outbox 与死信队列的可靠异步事件流转图</div>
+      </div>
+
+      <!-- ==================== 二、支付回调的五道防线 ==================== -->
+      <h2>二、支付回调边界：验签、幂等与“孤儿已付单”自动退款闭环</h2>
+      <p>
+        第三方支付渠道（微信支付、支付宝或内部支付网关）的异步回调具有<strong>公网可达、可能重放、可能晚于订单超时关单到达</strong>三大特征。以 <code>PayCallbackCmdExe</code> 为例，单次回调事务须严密处理五道防线：
+      </p>
+      <ol>
+        <li><strong>签名与时间窗校验</strong>：使用 HMAC-SHA256 对订单号、交易状态、渠道交易号、实付分金额及时间戳联合验签，拒绝伪造回调与超期重放报文。</li>
+        <li><strong>回调去重与状态机 CAS</strong>：先插入回调去重日志表 <code>uk(out_trade_no, trade_status)</code>，再执行条件更新 <code>CREATED → PAID</code>，重复通知直接幂等返回成功。</li>
+        <li><strong>孤儿已付单自动闭环</strong>：若支付回调到达时，该订单已被超时任务关闭（<code>CLOSED</code>）或所属拼团已超时失败（<code>FAILED</code>），绝不可直接报错丢弃——因为用户资金已被渠道扣划，必须自动触发原路退款单（<code>AUTO_AFTER_CLOSE / AUTO_TEAM_FAILED</code>）。</li>
+        <li><strong>拼团满员双 CAS</strong>：递增团已支付人数（<code>WHERE paid_count &lt; target_count</code>），达到目标人数时执行成团状态迁移，确保成团事件在并发支付下仅产生一次。</li>
+        <li><strong>同事务写 Outbox</strong>：在成团事务提交前将 <code>TEAM_COMPLETED</code> 事件以 <code>INIT</code> 状态写入本地 <code>outbox_message</code> 表，并注册 <code>afterCommit</code> 投递回调。</li>
+      </ol>
+
+      <!-- ==================== 三、Outbox 投递与租约防重 ==================== -->
+      <h2>三、Outbox 投递器：<code>afterCommit</code>、发布租约与 Publisher Confirm</h2>
+      <p>
+        为了避免“事务刚提交的实时投递线程”与“定时补偿任务（XXL-JOB）”同时捞起同一条 <code>INIT</code> 记录造成并发双发，规范的 <code>OutboxDispatcher</code> 引入<strong>发布租约（Publish Lease）</strong>与<strong>尝试序号（<code>attempt</code>）</strong>：先通过数据库 CAS 原子领取 60 秒发布租约，再发送携带 <code>CorrelationData(messageId|attempt)</code> 的持久化消息，依据 Broker Confirm 回执将状态推进为 <code>SENT</code>。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>OutboxDispatcher.java（事务提交后投递与租约 CAS 领取核心实现）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="6-12,16-24,25-32">@Component
+public class OutboxDispatcher implements IOutboxDispatcher {
+
+    public static final int MAX_RETRY = 5;
+    public static final int PUBLISH_LEASE_SECONDS = 60;
+
+    /** 仅在 MySQL 事务 COMMIT 之后触发立即投递；若进程崩溃，已落库的 INIT 记录由补偿任务接管 */
+    @Override
+    public void dispatchAfterCommit(String messageId, String routingKey, String payload) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                send(messageId, routingKey, payload, 0);
+            }
+        });
+    }
+
+    private boolean send(String messageId, String routingKey, String payload, int expectedAttempt) {
+        // ① 数据库 CAS 原子领取 60s 发布租约（INIT/RETRY → PUBLISHING），避免与定时补偿线程并发重发
+        int attempt = outboxRepository.claimForPublish(
+                messageId, expectedAttempt, LocalDateTime.now(), PUBLISH_LEASE_SECONDS, MAX_RETRY + 1);
+        if (attempt &lt; 0) return false;
+
+        try {
+            rabbitTemplate.convertAndSend(RabbitConfig.TRADE_EXCHANGE, routingKey, payload, msg -&gt; {
+                msg.getMessageProperties().setMessageId(messageId);
+                msg.getMessageProperties().setHeader("gbp-publish-attempt", attempt);
+                msg.getMessageProperties().setDeliveryMode(MessageDeliveryMode.PERSISTENT); // ② 消息持久化落盘
+                return msg;
+            }, new CorrelationData(messageId + "|" + attempt)); // ③ 关联 Confirm 回执精准定位本次投递
+            return true;
+        } catch (RuntimeException e) {
+            outboxRepository.markRetryOrFail(messageId, attempt, LocalDateTime.now(), MAX_RETRY);
+            return false;
+        }
+    }
+}</pre>
+      </div>
+
+      <!-- ==================== 四、幂等消费、手动 ACK 与死信队列 ==================== -->
+      <h2>四、消费端防线：幂等去重、手动 ACK 与死信队列（DLX）</h2>
+      <p>
+        分布式消息中间件在网络抖动时普遍提供<strong>至少一次（At-Least-Once）</strong>投递语义，因此消费者天然会收到重复消息。生产消费端（以 <code>TeamCompletedConsumer</code> 为例）遵循三项铁律：关闭自动 ACK 改为<strong>业务成功后手动 <code>basicAck</code></strong>、业务层通过唯一索引（如发券事件号 + 订单号）实现<strong>幂等消费</strong>、处理失败时执行 <strong><code>basicNack(tag, false, false)</code> 禁止立即重回原队头（防止毒丸消息死循环阻塞队列）</strong>，使失败消息自动路由至死信队列（DLX）留证并配合退避重试。
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>TeamCompletedConsumer.java（手动 ACK、消息身份校验与死信路由实现）</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="java" data-hl="1,7-14,16-21">@RabbitListener(queues = RabbitConfig.QUEUE_TEAM_COMPLETED, ackMode = "MANUAL") // ① 显式启用手动确认
+public void onMessage(Message message, Channel channel) throws IOException {
+    long tag = message.getMessageProperties().getDeliveryTag();
+    String body = new String(message.getBody());
+    try {
+        JsonNode node = objectMapper.readTree(body);
+        validateMessageIdentity(message, node);               // ② 校验消息头 messageId 与报文 eventId 一致
+        handler.handle(toCommand(node));                      // ③ 执行发券用例（内部唯一约束保障重复消费幂等）
+        outboxRepository.markConsumed(messageId(message, node), publishAttempt(message));
+        channel.basicAck(tag, false);                         // ④ 业务落库成功或幂等命中后才确认签收
+    } catch (Exception e) {
+        // ⑤ 异常时记录退避重试状态并拒绝且不重入原队列（requeue=false），由 RabbitMQ 自动转入死信队列留证
+        outboxRepository.markConsumerFailure(eventId, publishAttempt(message), LocalDateTime.now(), MAX_RETRY);
+        log.error("[发券消费] 处理失败，转入死信留证 err={}", Logs.sanitize(e.getMessage()), e);
+        channel.basicNack(tag, false, false);
+    }
+}</pre>
+      </div>
+
+      <details class="kb-drawer">
+        <summary>基础原理：三大消息队列选型对比（RabbitMQ / RocketMQ / Kafka）与分布式事务方案对比</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>MQ 选型</strong>：<strong>RabbitMQ</strong> 延迟极低（微秒级）、路由灵活（Direct/Topic/DLX）、运维轻便，适合中小体量业务解耦与交易通知；<strong>RocketMQ</strong> 原生支持半事务消息、定时延迟消息与十万级吞吐，常用于大型电商核心交易；<strong>Kafka</strong> 依托顺序写盘与 <code>sendfile</code> 零拷贝实现百万级吞吐，最适合日志采集、流式计算与大数据管道。</li>
+            <li><strong>分布式事务对比</strong>：<strong>2PC / XA</strong> 强一致但阻塞持锁吞吐低；<strong>TCC</strong>（Try-Confirm-Cancel）无长锁但业务侵入极强，需自研防悬挂与空回滚；<strong>本地消息表（Outbox）</strong> 零额外协调器依赖、实现简洁且可靠性极高，是互联网交易系统最常用的最终一致方案。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="03-rabbitmq-outbox.html">RabbitMQ、三大 MQ 与分布式事务完整附录</a> · <a href="https://www.rabbitmq.com/docs/confirms" target="_blank" rel="noopener">RabbitMQ Publisher Confirms 官方文档 ↗</a></div>
+        </div>
+      </details>
+
+      <!-- ==================== 五、常见问题与技术要点 ==================== -->
+      <h2>五、常见问题与技术要点</h2>
+      <div class="bagu-section">
+        <div class="bagu-title">消息可靠性、幂等与分布式事务高频问答</div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. 如何系统性保证一条 RabbitMQ 消息从生产到消费全链路“不丢失”？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>需在三个阶段同时设防：① <strong>生产端</strong>：使用本地消息表 Outbox 兜底防丢 + 开启 Publisher Confirm 确认 Broker 接收 + 开启 Mandatory/Return 回调监控路由失败；② <strong>Broker 端</strong>：声明持久化 Exchange、持久化 Queue（<code>durable=true</code>）及持久化消息（<code>PERSISTENT</code>），集群模式使用 Quorum Queues（Raft 副本复制）；③ <strong>消费端</strong>：关闭 <code>autoAck</code>，仅在业务处理并持久化提交后调用 <code>basicAck</code>。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 为什么消费异常时不建议使用 <code>basicNack(tag, false, true)</code> 立即重新入队？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>将 <code>requeue</code> 设为 <code>true</code> 会把异常消息立刻放回队列头部再次投递给消费者。若异常原因为报文畸形或下游配置缺失（不可自愈的“毒丸消息”），将触发每秒数千次的无限死循环消费，瞬间打满 CPU 与日志磁盘，同时阻塞队列中后续正常消息。正确做法是设置 <code>requeue = false</code> 路由至死信队列，由指数退避补偿或运维人工排查后受控重放。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. 消费端发生大规模消息积压（Backlog）时，线上应急排查与处理流程是什么？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <ol>
+              <li>先定位积压原因：是下游数据库慢 SQL / 第三方接口超时导致消费变慢，还是上游突发流量脉冲或代码 Bug 反复 Nack。</li>
+              <li>修复消费端故障并合理调优 <code>prefetch</code>（预取数量）与并发消费者线程数；</li>
+              <li>若积压量达百万级且单队列消费能力不足，可临时部署多副本消费实例并行消费，或建立临时中转消费者将积压数据快速分流至多个扩容分区队列并发消化。</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>4. 如何防止用户超时未支付却一直占着库存与拼团名额？（延迟关单常见实现对比）</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>主流实现有三种：① <strong>定时任务扫表（如 XXL-JOB 分片扫描 <code>status='CREATED' AND pay_deadline &lt; NOW()</code>）</strong>：实现最简单、状态持久化最稳妥，适合允许秒级~分钟级误差的业务，也是兜底必备；② <strong>RabbitMQ 死信延迟队列 / 延迟插件</strong>：精确触发关单，但需防范海量超时消息在队列头部阻塞（队头阻塞）；③ <strong>Redis ZSet 延迟队列 / 时间轮</strong>：轻量低延迟，但需做好持久化与重启恢复。生产常采用“MQ/时间轮实时触发 + XXL-JOB 扫表兜底”双保险。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>5. 为何称 Outbox 模式需要搭配消费端幂等才能构成完整的“精确一次（Effectively-Once）”业务语义？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>网络分区下无法在物理传输层实现绝对的 Exactly-Once（例如消费者已发券成功但在发送 <code>basicAck</code> 前连接断开，Broker 会将该消息重投给另一实例）。因此工业界通用公式为：<strong>Outbox 保证“至少投递一次（At-Least-Once）” + 消费端唯一键去重保证“重复处理无副作用（Idempotent）” = 业务层面的精确一次结果</strong>。</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="chapter-footer"></div>
+    </main>
+
+    <aside class="toc">
+      <div class="side-title">本篇目录</div>
+      <div id="toc-list"></div>
+    </aside>
+  </div>
+</body>
+</html>

@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>第 07 课 · 连上数据库与自动建表：三态配置、库表设计基石与 Flyway 18 张表 | 实战教学博客</title>
+  <title>第 18 篇 · 多环境配置治理、Flyway 版本迁移与生产运维治理 | Java 后端工程演进与知识库</title>
   <link rel="stylesheet" href="../assets/style.css" />
+  <script defer src="../assets/vendor/highlight.min.js"></script>
   <script defer src="../assets/app.js"></script>
 </head>
 <body data-chapter="p02-infra-db">
@@ -17,824 +18,170 @@
     <main class="article">
       <div class="article-hero">
         <div class="tag-row">
-          <span class="pill purple">Stage 1 · 第 07 课</span>
-          <span class="pill">配置、数据库设计与 Flyway</span>
+          <span class="pill purple">Stage 7 · 第 18 篇</span>
+          <span class="pill">配置安全、数据库迁移与运维治理</span>
         </div>
-        <h1>第 07 课 · 连上数据库与自动建表：三态完整配置、库表设计基石与 Flyway V1 18 张表</h1>
-        <p class="lead">读懂 application*.yml、价格快照、Outbox 和限购表，然后用隔离数据库验证 Flyway 的完整迁移链。</p>
+        <h1>多环境配置治理、Flyway 版本迁移与生产运维治理</h1>
+        <p class="lead">
+          后端系统交付生产环境前，必须完成三项关键工程治理：一是建立开发与生产严格隔离的<strong>多环境配置与凭据外置规范</strong>，二是引入 <strong>Flyway</strong> 将数据库表结构演进纳入版本控制以消除手工执行 SQL 导致的环境漂移，三是配齐连接池参数调优、动态限流配置、Linux 线上故障排查及现代 AI 集成扩展能力。
+        </p>
         <div class="meta-bar">
-          <span>⏱️ 阅读约 16 分钟</span>
-          <span>📊 难度：Stage 1 收官</span>
-          <span>🏷️ 关键词：application-prod · SEC-4 · 价格快照 · Flyway · 18张表</span>
+          <span>阅读约 30 分钟</span>
+          <span>涵盖：多 Profile 安全隔离 · HikariCP 池化 sizing · Flyway 版本迁移机制 · 线上排障与高可用治理扩展</span>
         </div>
       </div>
 
+      <!-- ==================== 一、多环境配置治理 ==================== -->
+      <h2>一、多环境配置治理（Base / Dev / Prod）与安全基线</h2>
+      <p>
+        标准 Spring Boot 应用采用“基础配置 <code>application.yml</code> + 环境差异文件 <code>application-dev.yml / application-prod.yml</code>”的三态模型。生产环境配置须坚持<strong>凭据外置与缺失即失败（Fail-Fast）</strong>原则：严禁在生产配置中为数据库口令、JWT 签名密钥、支付密钥提供默认回退值，确保任何漏配在启动阶段即被阻断。
+      </p>
 
-      <div class="lesson-goal">
-        <div class="lesson-goal-title">🎯 学完本课，你将收获什么？</div>
-        <ul>
-          <li><strong>吃透三态配置哲学</strong>：读懂 <code>application.yml / dev / prod</code> 完整源码，掌握 <code>optional:nacos:</code>、<code>SEC-2/3/4</code> 安全边界、<code>HikariCP</code> 池化参数与 Redisson 空密码陷阱。</li>
-          <li><strong>建立工业级 DB 设计直觉</strong>：搞懂为什么金额用 <code>DECIMAL(10,2)</code>（及后续 <code>BIGINT ..._cents</code> 整数分演进）、<code>user_id</code> 分片键、<code>trade_order</code> 价格快照与 <code>outbox_message</code> 本地消息表。</li>
-          <li><strong>厘清 <code>initdb.d</code> 与 <code>Flyway</code> 隔离验收机制</strong>：明白为什么默认关闭 Flyway（<code>FLYWAY_ENABLED:false</code>），以及如何在隔离干净库跑出全部 18 张业务表 + <code>flyway_schema_history</code>。</li>
-          <li>用本地 MySQL 应用账号核对表结构和迁移历史，再用应用健康端点检查服务状态。</li>
-        </ul>
-      </div>
-
-      <h2>一、吃透三态配置：base + dev + prod 如何兼顾开发便利与生产安全？</h2>
-      <p>在真实团队项目里，配置绝不能写死一套“所有密码全放代码库”。本项目采用 Spring Boot 多 Profile 策略：主配置 <code>application.yml</code> 提供本地开发默认兜底，<code>application-dev.yml</code> 控制开发调试细节，<code>application-prod.yml</code> 强制要求生产环境变量缺一不可（fail-fast）。</p>
-
-      <div class="anno-list">
-        <div class="anno-title">读懂 application*.yml 里的 6 个核心工程决策</div>
-        <div class="anno-item">
-          <span class="anno-badge">决策 1 · Nacos 降级</span>
-          <div class="anno-body"><strong><code>import: optional:nacos:${spring.application.name}.yml</code></strong>：加上 <code>optional:</code> 前缀后，即使本地开发没起 Nacos 或 Nacos 暂不可用，应用也能用本地配置顺利启动，不会被直接卡死。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">决策 2 · SEC-3 凭据</span>
-          <div class="anno-body"><strong>生产档“无默认值 fail-fast”</strong>：<code>application-prod.yml</code> 里 <code>${MYSQL_URL}</code>、<code>${JWT_SECRET}</code> 全部故意不写冒号默认值——生产环境宁可启动时立刻报错提醒漏配密钥，也绝不能带着开发默认密码裸奔上线。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">决策 3 · SEC-4 身份边界</span>
-          <div class="anno-body"><strong><code>allow-body-identity</code> 开关</strong>：<code>dev</code> 档设为 <code>true</code> 方便本地/压测脚本通过请求体模拟不同 <code>userId</code>；主配置与 <code>prod</code> 档默认 <code>false</code>，写与试算入口只认 JWT 主体身份，忽略请求体伪造的用户 ID。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">决策 4 · SEC-2 暴露面</span>
-          <div class="anno-body"><strong>Actuator 与文档收敛</strong>：只开放 <code>health,info,metrics,prometheus</code> 且设置 <code>show-details: never</code>（禁止暴露 <code>env / heapdump</code>）；<code>prod</code> 档直接关闭 Swagger / Knife4j 在线接口文档。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">决策 5 · 池化与压测</span>
-          <div class="anno-body"><strong>HikariCP 不随虚拟线程放大 + Tomcat <code>accept-count: 1000</code></strong>：JDK 21 虚拟线程可以开几万个，但 MySQL 承受能力有限，<code>maximum-pool-size</code> 稳健设在 <code>20</code>（生产 <code>32</code>）；Tomcat <code>accept-count</code> 从默认 100 调大到 <code>1000</code>，防止高并发瞬间丢 SYN 包。</div>
-        </div>
-        <div class="anno-item">
-          <span class="anno-badge">决策 6 · Redisson 坑</span>
-          <div class="anno-body"><strong>无密码不能写 <code>password: ""</code></strong>：Redis 无密码时若配置空字符串，Redisson 启动会主动发送 <code>AUTH ""</code> 导致连接报错！正确做法是在 <code>application.yml</code> 里干脆不写 <code>password</code> 键，只由生产环境变量 <code>REDIS_PASSWORD</code> 注入。</div>
-        </div>
-      </div>
-
-      <details class="code-details">
-  <summary>📂 点击展开：完整 group-buy-app/src/main/resources/application.yml（仓库原版）</summary>
-  <div class="code-wrap">
-  <div class="code-head"><span>application.yml</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="yaml">spring:
+      <div class="code-wrap">
+        <div class="code-head"><span>application.yml 与 application-prod.yml 关键生产配置节选</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="yaml" data-hl="3-6,9-13,18-24,27-33">spring:
+  config:
+    # ① optional 前缀：Nacos 配置中心不可用时优雅降级使用本地配置启动，避免单点阻塞
+    import: optional:nacos:${spring.application.name}.yml
   flyway:
-    # Never mutate a pre-existing developer database implicitly. Enable only on an isolated,
-    # backed-up database after migration preflight and an explicit baseline decision.
+    # ② 默认显式关闭，仅在经审核的隔离库或发布迁移窗口中通过环境变量开启，防止误改存量库
     enabled: ${FLYWAY_ENABLED:false}
     baseline-on-migrate: false
-    clean-disabled: true
+    clean-disabled: true                                      # ③ 严禁执行 flyway clean 删库操作
     locations: classpath:db/migration
-  application:
-    name: group-buy-platform
-  profiles:
-    # 默认 dev；生产用 env/命令行覆盖：SPRING_PROFILES_ACTIVE=prod（见 application-prod.yml）
-    active: ${SPRING_PROFILES_ACTIVE:dev}
-  threads:
-    virtual:
-      # JDK 21 虚拟线程：I/O 密集型链路用同步代码拿到高并发。
-      # 注意：启用后 ThreadLocal/MDC 不会跨线程自动传播（见 TraceIdFilter 注释）。
-      enabled: true
-  config:
-    # Nacos 配置中心：optional 前缀保证 Nacos 不可用时仍可用本地配置启动（降级预案）
-    import: optional:nacos:${spring.application.name}.yml
-  cloud:
-    nacos:
-      config:
-        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
-        group: ${NACOS_GROUP:GROUPBUY}
-        namespace: ${NACOS_NAMESPACE:public}
-        # 本地开发默认关闭鉴权；生产必须开启并将凭据注入环境变量（SEC-3）
-        username: ${NACOS_USERNAME:}
-        password: ${NACOS_PASSWORD:}
-    sentinel:
-      transport:
-        # Dashboard 地址（容器 8859）；Dashboard 未启动时 Sentinel 以本地默认规则运行
-        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8859}
-      eager: false
-      # 规则数据源（设计说明书 §7.4）：Nacos 持久化 + 动态下发，改配置即生效不重启。
-      # 转换器用 SCA 内置的 sentinel-json-flow-converter（Jackson 解析 FlowRule 数组）；
-      # Nacos 不可用时数据源注册失败仅记日志，SentinelRuleConfig 的内置兜底规则继续生效。
-      datasource:
-        flow:
-          nacos-flow-rules:
-            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
-            group-id: ${NACOS_GROUP:GROUPBUY}
-            data-id: ${spring.application.name}-flow-rules
-            namespace: ${NACOS_NAMESPACE:public}
-            rule-type: flow
-            data-type: json
-            username: ${NACOS_USERNAME:}
-            password: ${NACOS_PASSWORD:}
   datasource:
-    # 连接本工程独立的 MySQL 容器（gbp-mysql:13307，库 group_buy_platform）
-    url: ${MYSQL_URL:jdbc:mysql://127.0.0.1:13307/group_buy_platform?useUnicode=true&amp;characterEncoding=utf8&amp;useSSL=false&amp;serverTimezone=Asia/Shanghai&amp;allowPublicKeyRetrieval=true}
-    username: ${MYSQL_USERNAME:gbp_app}
-    password: ${MYSQL_PASSWORD:gbp_app_dev}
-    driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
-      # 连接池按数据库承受能力配置，不随虚拟线程数放大（设计说明书 §8）
+      # ④ 连接池按数据库 CPU 核数与并发承载力定容，绝不随 JDK 21 虚拟线程数盲目放大
       maximum-pool-size: 20
       minimum-idle: 5
       connection-timeout: 3000
-      validation-timeout: 1000
 
-  data:
-    redis:
-      # 本工程独立 Redis 容器 gbp-redis（16380），避开旧工程 16379
-      # 注意：无密码环境不能写 password: &quot;&quot;（空串会让 Redisson 发 AUTH 而连接失败）；
-      # 有密码的生产环境由 Nacos 或 REDIS_PASSWORD 环境变量注入 spring.data.redis.password
-      host: ${REDIS_HOST:127.0.0.1}
-      port: ${REDIS_PORT:16380}
-      timeout: 2000
-      lettuce:
-        pool:
-          max-active: 16
-          max-idle: 8
-          min-idle: 2
-
-  rabbitmq:
-    # 本工程独立 RabbitMQ 容器 gbp-rabbitmq（5673），凭据与 compose 一致
-    host: ${RABBITMQ_HOST:127.0.0.1}
-    port: ${RABBITMQ_PORT:5673}
-    username: ${RABBITMQ_USERNAME:gbp_app}
-    password: ${RABBITMQ_PASSWORD:gbp_app_dev}
-    virtual-host: /
-    # Publisher Confirm（§7.2 Outbox）：correlated 按 CorrelationData 确认
-    publisher-confirm-type: correlated
-    publisher-returns: true
-    template:
-      mandatory: true
-    listener:
-      simple:
-        # M4 消费者手动 ack（消费幂等：事务提交后 ack）
-        acknowledge-mode: manual
-        prefetch: 20
-
-mybatis-plus:
-  # 混合模式：MP 扫描注解 Mapper；核心并发 SQL 的 XML 自 M2 起放 classpath:mapper/
-  mapper-locations: classpath*:mapper/**/*.xml
-  configuration:
-    map-underscore-to-camel-case: true
-  global-config:
-    banner: false
-
-springdoc:
-  api-docs:
-    enabled: true
-  swagger-ui:
-    enabled: true
-
-knife4j:
-  enable: true
-  setting:
-    language: zh_cn
-
-server:
-  # 8092：避开 8080（AI Agent 项目）/ 8858、8859、8086（本工程中间件控制台）
-  port: 8092
-  shutdown: graceful
-  tomcat:
-    threads:
-      max: 200
-
-xxl:
-  job:
-    admin:
-      # 调度中心：本工程 gbp-xxl-job-admin 容器（8086）
-      addresses: ${XXL_JOB_ADMIN:http://127.0.0.1:8086/xxl-job-admin}
-    accessToken: ${XXL_JOB_TOKEN:default_token}
-    executor:
-      appname: groupbuy-executor
-      port: ${XXL_JOB_EXECUTOR_PORT:9999}
-      logpath: ./logs/xxl-job
-      logretentiondays: 7
-
-app:
-  bootstrap:
-    # One-time local owner creation is opt-in. Never put credentials in committed config.
-    enabled: ${OWNER_BOOTSTRAP_ENABLED:false}
-    merchant-account: ${OWNER_BOOTSTRAP_ACCOUNT:}
-    merchant-name: ${OWNER_BOOTSTRAP_NAME:}
-    merchant-password: ${OWNER_BOOTSTRAP_PASSWORD:}
-  ops:
-    # Dangerous recovery operation; enable only during an audited maintenance window.
-    outbox-replay-enabled: false
-    # Comma-separated MERCHANT subject IDs authorized for this operation; default deny.
-    outbox-replay-operator-ids: ${OUTBOX_REPLAY_OPERATOR_IDS:}
-  version: 1.0.0-SNAPSHOT
-  security:
-    # 身份信任边界（SEC-4，M6 审查 D2）：false = 写/试算入口只认 JWT，请求体 userId 被忽略（默认即安全）
-    # 仅本地开发/压测需要渠道模拟时才置 true（application-dev.yml 已置 true）
-    allow-body-identity: ${ALLOW_BODY_IDENTITY:false}
-    # userId 允许区间上界（默认 = Redis 位偏移上限，防越界与大 key）
-    max-user-id: ${MAX_USER_ID:4294967295}
-  jwt:
-    # HS256 密钥必须 ≥32 字节（SEC-3：生产经环境变量/Nacos 注入，不进代码库）
-    secret: ${JWT_SECRET:gbp_dev_jwt_secret_key_change_me_32bytes!}
-    ttl-seconds: 7200
-  pay:
-    # 模拟支付渠道的 HMAC 密钥（SEC-3：生产经环境变量/Nacos 注入）
-    mock-secret: ${PAY_MOCK_SECRET:gbp_mock_pay_secret}
-  cache:
-    # 缓存三防配置（设计说明书 §7.3）：Nacos 下发同名配置即可动态覆盖，改配置即生效
-    activity:
-      enabled: true            # 总开关：关闭则降级直连 DB
-      ttl-seconds: 300         # 基础 TTL 5min，实际按 ±10% 抖动防雪崩
-      null-ttl-seconds: 60     # 空值占位防穿透
-      lock-wait-ms: 200        # 单飞锁等待上限，超时降级直查 DB 防击穿
+# 生产环境差异覆盖（application-prod.yml）：所有敏感凭据不设冒号默认值，缺配即启动报错
+# spring.datasource.url: ${MYSQL_URL}
+# app.jwt.secret: ${JWT_SECRET}
+# app.security.allow-body-identity: false
+# springdoc.swagger-ui.enabled: false                         # ⑤ 生产环境关闭在线接口文档暴露
 
 management:
   endpoints:
     web:
       exposure:
-        # 只暴露必要端点（设计说明书 SEC-2：吸取旧工程全暴露的教训）
-        # M6：+ prometheus 供 Prometheus 拉取；SEC-2 要求 prometheus 端点不暴露细节，仅指标文本
-        include: health,info,metrics,prometheus
+        include: health,info,metrics,prometheus               # ⑥ 最小化 Actuator 暴露面，严禁开放 env / heapdump
   endpoint:
     health:
-      show-details: never
-  metrics:
-    tags:
-      application: group-buy-platform   # 全局标签：面板按应用过滤
-  prometheus:
-    metrics:
-      export:
-        enabled: true
-
-logging:
-  level:
-    root: info
-    com.fanjingzhi.groupbuy: info
-    com.alibaba.nacos: warn</pre>
-</div>
-</details>
-      <details class="code-details">
-  <summary>📂 点击展开：完整 group-buy-app/src/main/resources/application-dev.yml（仓库原版）</summary>
-  <div class="code-wrap">
-  <div class="code-head"><span>application-dev.yml</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="yaml"># 开发环境配置
-#
-# M1 阶段：仅包含日志与基础配置，不引入任何外部依赖。
-# M2 起按里程碑依次加入：
-#   M2 → MySQL 数据源 + MyBatis
-#   M3 → Redis + RabbitMQ
-# 数据源与中间件连接信息一律通过环境变量注入（禁止提交明文凭据）。
-
-logging:
-  level:
-    com.fanjingzhi.groupbuy: debug
-    # Mapper 接口的 SQL+参数日志（PreparedStatementLogger→OGNL 格式化）单条即可耗毫秒级，
-    # 且每条语句同步写 2 行日志文件；压测/高负载下显式降级，排障需要时临时改回 debug。
-    com.fanjingzhi.groupbuy.infrastructure.dao.mapper: info
-
-app:
-  version: 1.0.0-SNAPSHOT-dev
-  security:
-    # 本地开发/压测：允许请求体传 userId（渠道侧模拟）。压测端（scripts/perf/Bench.java）依赖此项。
-    # 生产档（application-prod.yml）为 false：入口只认 JWT，请求体 userId 被忽略。
-    allow-body-identity: true</pre>
-</div>
-</details>
-      <details class="code-details">
-  <summary>📂 点击展开：完整 group-buy-app/src/main/resources/application-prod.yml（仓库原版）</summary>
-  <div class="code-wrap">
-  <div class="code-head"><span>application-prod.yml</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="yaml"># 生产档配置（M6 审查 D4 补齐）
-#
-# 定位：与 dev 档的三点关键差异——
-#   1. 凭据**无默认值**：环境变量缺失即启动失败（宁可起不来，也不能带开发默认值上生产，SEC-3）
-#   2. 身份**严格档**：写/试算入口只认 JWT，请求体 userId 被忽略（SEC-4，M6 审查 D2）
-#   3. 暴露面收敛：Actuator 仅 health/info/metrics/prometheus 且 show-details=never（SEC-2），
-#      关闭 Swagger/Knife4j 在线文档（生产不暴露内部接口结构）
-#
-# 启动示例：
-#   java -jar group-buy-platform.jar --spring.profiles.active=prod
-# 必需环境变量：MYSQL_URL/MYSQL_USERNAME/MYSQL_PASSWORD、REDIS_HOST/REDIS_PASSWORD、
-#              RABBITMQ_HOST/USERNAME/PASSWORD、NACOS_ADDR/NACOS_USERNAME/NACOS_PASSWORD、
-#              JWT_SECRET（≥32 字节）、PAY_MOCK_SECRET、XXL_JOB_ADMIN/XXL_JOB_TOKEN
-#
-# 注意：数据库/中间件均不提供默认值，缺一项即快速失败（fail-fast 优于带默认值裸奔）。
-
-spring:
-  datasource:
-    url: ${MYSQL_URL}
-    username: ${MYSQL_USERNAME}
-    password: ${MYSQL_PASSWORD}
-    hikari:
-      # 连接池上限按数据库实际承受能力配置（压测结论见 docs/dev/M6-B-压测报告.md §4）
-      maximum-pool-size: ${DB_POOL_SIZE:32}
-      connection-timeout: 3000
-  data:
-    redis:
-      host: ${REDIS_HOST}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD}
-      # 生产建议开 SSL（托管 Redis 场景）
-      ssl:
-        enabled: ${REDIS_SSL:false}
-  rabbitmq:
-    host: ${RABBITMQ_HOST}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USERNAME}
-    password: ${RABBITMQ_PASSWORD}
-  config:
-    import: optional:nacos:${spring.application.name}.yml
-
-# SEC-2：仅暴露必要端点，且不展示细节（禁止 heapdump/env/threaddump 等）
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info,metrics,prometheus
-  endpoint:
-    health:
-      show-details: never
-
-# 生产不暴露在线接口文档
-springdoc:
-  api-docs:
-    enabled: false
-  swagger-ui:
-    enabled: false
-knife4j:
-  enable: false
-
-app:
-  bootstrap:
-    enabled: ${OWNER_BOOTSTRAP_ENABLED:false}
-  security:
-    # 严格档：入口只认 JWT（SEC-4）。如需渠道侧直连，请改为携带渠道签名的内部网关方案，不要打开此开关。
-    allow-body-identity: false
-  jwt:
-    secret: ${JWT_SECRET}          # 必须 ≥32 字节
-  pay:
-    mock-secret: ${PAY_MOCK_SECRET}
-
-server:
-  # 压测结论（docs/dev/M6-B-压测报告.md §3.3）：3000 并发时 Tomcat accept 队列(默认 100)会丢 SYN。
-  # 生产按预期峰值调整队列与连接上限，避免客户端侧连接重传退避。
-  tomcat:
-    threads:
-      max: 200
-    accept-count: ${TOMCAT_ACCEPT_COUNT:1000}
-    max-connections: ${TOMCAT_MAX_CONNECTIONS:8192}
-
-logging:
-  level:
-    root: info
-    com.fanjingzhi.groupbuy: info
-    # 生产禁止 SQL/参数日志（含敏感字段，且同步写盘开销大）
-    com.fanjingzhi.groupbuy.infrastructure.dao.mapper: warn
-    com.alibaba.nacos: warn
-  file:
-    name: ${LOG_FILE:./logs/group-buy-platform.log}</pre>
-</div>
-</details>
-
-      <h2>二、动手建表前先懂基础：4 个工业级库表设计原则</h2>
-      <div class="term-box">
-        <strong>为什么 <code>V1__business_baseline.sql</code> 里的表要这样设计？</strong>
-        <ul>
-          <li><strong>1. 金额绝不用 <code>DOUBLE / FLOAT</code></strong>：二进制浮点数算 <code>0.1 + 0.2</code> 会得到 <code>0.30000000000000004</code>，算账必然对不上！V1 业务表全部使用定点数 <code>DECIMAL(10,2)</code>（顺便预告：后续清结算台账更进一步演进成整数“分” <code>BIGINT ..._cents</code>）。</li>
-          <li><strong>2. 主键 <code>BIGINT</code>、分片键 <code>user_id</code> 与字符集 <code>utf8mb4_0900_ai_ci</code></strong>：核心订单、券、退款表均带 <code>user_id</code> 并作为高频索引/分片键前导列；字符集用 <code>utf8mb4</code>（兼容 Emoji 昵称/店铺名）配合 MySQL 8 默认高效的 <code>utf8mb4_0900_ai_ci</code>。</li>
-          <li><strong>3. <code>trade_order</code> 价格快照（隔离商家改价）</strong>：下单时把 <code>original_price</code>、<code>final_price</code>、<code>hit_plan_id</code>、<code>discount_desc</code> 原封不动抄录进订单表！哪怕下一秒商家后台修改了优惠公式或原价，已下单和退款金额也绝对不会受影响。</li>
-          <li><strong>4. <code>outbox_message</code> 本地消息表 + 限购防并发锁表</strong>：把“下单/成团状态更新”和“写 <code>outbox_message</code>”放进同一个本地数据库事务，彻底解决“事务提交了但 MQ 发送失败”的双写不一致难题；同时用联合主键表 <code>user_activity_participation_guard</code> 在数据库层根治高并发限购超买（TOCTOU）。</li>
-        </ul>
+      show-details: never                                     # ⑦ 对外仅暴露 UP/DOWN 状态，不泄漏内部中间件详情</pre>
       </div>
 
-      <p>特别核对第 18 张表 <code>user_activity_participation_guard</code> 的真实 DDL——它非常极简，只有两个主键列，专门用来做高并发下的用户活动参与事务锁：</p>
-      <div class="code-wrap">
-  <div class="code-head"><span>V1__business_baseline.sql 片段 · 第 18 张表真实定义</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="sql">-- Source: 10_schema_participation_guard.sql（V1__business_baseline.sql 第 18 张表）
-CREATE TABLE `user_activity_participation_guard` (
-    `activity_id` BIGINT NOT NULL,
-    `user_id` BIGINT NOT NULL,
-    PRIMARY KEY (`activity_id`, `user_id`)
-) ENGINE = InnoDB COMMENT = &#x27;用户活动限购事务锁&#x27;;</pre>
-</div>
-
-      <h2>三、关键机制厘清：Docker <code>initdb.d</code> 与 Flyway 隔离验收的区别</h2>
-      <div class="callout danger">
-        <div class="callout-title">🚨 千万别踩这个坑：不要对已有数据的开发库直接开 <code>FLYWAY_ENABLED=true</code>！</div>
-        <p>在真实仓库的 <code>application.yml</code> 里，你会看到这两行极其审慎的配置：<br/>
-        <code>enabled: ${FLYWAY_ENABLED:false}</code><br/>
-        <code>baseline-on-migrate: false</code></p>
-        <p><strong>为什么默认关闭？</strong> 因为第 06 课拉起 <code>gbp-mysql</code> 时，Docker 已经自动执行了 <code>docs/dev-ops/mysql/init/</code> 下的 <code>00_xxl_job_schema.sql ~ 10_schema_participation_guard.sql</code>，在 <code>group_buy_platform</code> 库里建好了全套表和演示种子数据。而 Flyway 的职责是<strong>严格按顺序执行 <code>classpath:db/migration/V1__*.sql</code></strong>——如果你对一个已经有表却没有 <code>flyway_schema_history</code> 记录的库强行打开 Flyway，且 <code>baseline-on-migrate</code> 为 <code>false</code>，启动一定会直接报错失败（<em>Found non-empty schema(s) without schema history table</em>）！</p>
+      <div class="line-walkthrough">
+        <div class="lw-head"><span>治理项</span><span>配置策略</span><span>工程原因</span></div>
+        <div class="lw-row">
+          <span class="lw-ln">连接池定容</span>
+          <span class="lw-code">maximum-pool-size: 20</span>
+          <div class="lw-desc">尽管 JDK 21 虚拟线程可轻松支撑数万并发请求，但数据库物理连接受限于磁盘 I/O 与锁竞争。连接池过大反而导致 MySQL 上下文切换剧增与吞吐下降，一般按数据库连接预算控制在 16~32 之间。</div>
+        </div>
+        <div class="lw-row">
+          <span class="lw-ln">Redisson 注意</span>
+          <span class="lw-code">无密码时不配置 password 键</span>
+          <div class="lw-desc">本地无密码 Redis 环境下不可配置 <code>password: ""</code>，空字符串会触发 Redisson 发送 <code>AUTH ""</code> 导致握手失败；应省略该配置键，仅在生产环境通过环境变量注入。</div>
+        </div>
       </div>
 
-      <p>因此，工程里有两条互不冲突的使用路径：</p>
+      <!-- ==================== 二、Flyway 版本化数据库迁移 ==================== -->
+      <h2>二、数据库 Schema 版本化迁移：Flyway 核心机制</h2>
+      <div class="problem-box">
+        <div class="problem-title">手工维护 SQL 脚本的典型协作风险</div>
+        多人并行开发时，若靠即时通讯工具传递 <code>ALTER TABLE</code> 语句并在测试/生产库手动执行，极易出现漏执行、乱序执行或测试库与生产库字段定义不一致的“环境漂移（Schema Drift）”。
+      </div>
+      <p>
+        <strong>Flyway</strong> 将数据库结构变更视为与源码同等重要的版本化资产：所有迁移脚本按严格命名规范 <code>V&lt;版本号&gt;__&lt;语义描述&gt;.sql</code>（注意为<strong>双下划线</strong>）存放于 <code>src/main/resources/db/migration/</code> 下（如 <code>V1__business_baseline.sql</code> 至 <code>V8__store_attribution_and_staff_identity.sql</code>）。
+      </p>
       <ul>
-        <li><strong>日常本地开发</strong>：保持 <code>FLYWAY_ENABLED=false</code>（默认），直接连 <code>group_buy_platform</code>（里面已有 <code>initdb.d</code> 初始化好的 18 张业务表 + 演示种子数据），零配置开箱即用。</li>
-        <li><strong>Flyway 迁移链独立验收</strong>：新建一个<strong>完全空白的隔离库</strong>（例如 <code>group_buy_flyway_check</code>），在启动时通过环境变量显式覆盖 <code>FLYWAY_ENABLED=true</code> 和 <code>MYSQL_URL</code>，验证 Flyway 能否从零干净建出全套表结构与历史流水表！</li>
+        <li><strong>自动追踪与校验和（Checksum）</strong>：Flyway 首次运行时在目标库自动创建元数据表 <code>flyway_schema_history</code>，记录每个已执行脚本的版本号、执行耗时与 CRC32 校验和。</li>
+        <li><strong>历史脚本不可变铁律</strong>：任何已发布并执行过的 <code>V1~V8</code> 脚本<strong>严禁回头修改</strong>；一旦修改历史脚本，Flyway 启动校验 Checksum 失败会立即中止服务以防数据损坏。所有结构调整必须通过追加新的高版本脚本（如 <code>V9__...sql</code>）向前演进。</li>
       </ul>
 
-      <details class="code-details">
-  <summary>📂 点击展开：完整 V1__business_baseline.sql（18 张业务基线表）</summary>
-  <div class="code-wrap">
-  <div class="code-head"><span>db/migration/V1__business_baseline.sql</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="sql">-- V1 business schema baseline. No demo records or scheduler database.
-SET NAMES utf8mb4;
-
--- Source: 01_schema.sql
-CREATE TABLE `user` (
-    `user_id`       BIGINT       NOT NULL COMMENT &#x27;用户ID（分片键）&#x27;,
-    `phone`         VARCHAR(20)  NOT NULL COMMENT &#x27;手机号（登录账号）&#x27;,
-    `password_hash` VARCHAR(100) NOT NULL COMMENT &#x27;BCrypt 加盐口令&#x27;,
-    `user_level`    TINYINT      NOT NULL DEFAULT 1 COMMENT &#x27;用户等级（试算变量 userLevel）&#x27;,
-    `status`        TINYINT      NOT NULL DEFAULT 0 COMMENT &#x27;0-正常 1-锁定&#x27;,
-    `create_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`user_id`),
-    UNIQUE KEY `uk_phone` (`phone`)
-) ENGINE = InnoDB COMMENT = &#x27;C端用户&#x27;;
-
--- Source: 01_schema.sql
-CREATE TABLE `store` (
-    `store_id`    BIGINT       NOT NULL AUTO_INCREMENT,
-    `store_name`  VARCHAR(64)  NOT NULL COMMENT &#x27;门店名称&#x27;,
-    `merchant_id` BIGINT       NOT NULL COMMENT &#x27;所属商家&#x27;,
-    `address`     VARCHAR(200) NOT NULL DEFAULT &#x27;&#x27; COMMENT &#x27;门店地址&#x27;,
-    `status`      TINYINT      NOT NULL DEFAULT 0 COMMENT &#x27;0-营业 1-停业&#x27;,
-    `create_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`store_id`),
-    KEY `idx_merchant` (`merchant_id`)
-) ENGINE = InnoDB COMMENT = &#x27;门店（核销归属主体）&#x27;;
-
--- Source: 01_schema.sql
-CREATE TABLE `staff` (
-    `staff_id`      BIGINT       NOT NULL AUTO_INCREMENT,
-    `store_id`      BIGINT       NOT NULL COMMENT &#x27;所属门店（核销鉴权依据 SEC-7）&#x27;,
-    `staff_name`    VARCHAR(32)  NOT NULL,
-    `password_hash` VARCHAR(100) NOT NULL COMMENT &#x27;BCrypt 加盐口令&#x27;,
-    `role`          VARCHAR(20)  NOT NULL DEFAULT &#x27;CASHIER&#x27; COMMENT &#x27;CASHIER-店员 MANAGER-店长&#x27;,
-    `status`        TINYINT      NOT NULL DEFAULT 0 COMMENT &#x27;0-在职 1-停用&#x27;,
-    `create_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`staff_id`),
-    KEY `idx_store` (`store_id`)
-) ENGINE = InnoDB COMMENT = &#x27;门店店员（核销操作员）&#x27;;
-
--- Source: 01_schema.sql
-CREATE TABLE `activity` (
-    `activity_id`      BIGINT      NOT NULL AUTO_INCREMENT,
-    `activity_name`    VARCHAR(64) NOT NULL COMMENT &#x27;活动名称&#x27;,
-    `merchant_id`      BIGINT      NOT NULL COMMENT &#x27;商家ID&#x27;,
-    `target_count`     INT         NOT NULL COMMENT &#x27;成团人数&#x27;,
-    `valid_time_minutes` INT       NOT NULL DEFAULT 30 COMMENT &#x27;开团后有效时长（分钟），超时未成团即失败&#x27;,
-    `take_limit_count` INT         NOT NULL DEFAULT 1 COMMENT &#x27;单人限购次数（含未支付订单）&#x27;,
-    `tag_id`           BIGINT      NULL COMMENT &#x27;人群标签ID（空=不限人群，B2 位图判存）&#x27;,
-    `start_time`       DATETIME    NOT NULL COMMENT &#x27;活动开始时间&#x27;,
-    `end_time`         DATETIME    NOT NULL COMMENT &#x27;活动结束时间&#x27;,
-    `status`           TINYINT     NOT NULL DEFAULT 0 COMMENT &#x27;0-草稿 1-上架 2-下架&#x27;,
-    `create_time`      DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`      DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`activity_id`),
-    KEY `idx_merchant_status` (`merchant_id`, `status`)
-) ENGINE = InnoDB COMMENT = &#x27;拼团活动（聚合根）&#x27;;
-
--- Source: 01_schema.sql
-CREATE TABLE `activity_sku` (
-    `sku_id`      BIGINT         NOT NULL AUTO_INCREMENT,
-    `activity_id` BIGINT         NOT NULL COMMENT &#x27;所属活动&#x27;,
-    `sku_name`    VARCHAR(64)    NOT NULL COMMENT &#x27;套餐名，如「双人套餐」&#x27;,
-    `original_price` DECIMAL(10,2) NOT NULL COMMENT &#x27;原价（试算变量 price）&#x27;,
-    `stock_count` INT            NOT NULL COMMENT &#x27;总名额（M3 由 Redis 预占）&#x27;,
-    `status`      TINYINT        NOT NULL DEFAULT 0 COMMENT &#x27;0-正常 1-停售&#x27;,
-    `create_time` DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time` DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`sku_id`),
-    KEY `idx_activity` (`activity_id`)
-) ENGINE = InnoDB COMMENT = &#x27;活动套餐 SKU&#x27;;
-
--- Source: 01_schema.sql
-CREATE TABLE `discount_plan` (
-    `plan_id`     BIGINT        NOT NULL AUTO_INCREMENT,
-    `activity_id` BIGINT        NOT NULL COMMENT &#x27;所属活动&#x27;,
-    `sku_id`      BIGINT        NULL COMMENT &#x27;适用 SKU（空=活动级通用）&#x27;,
-    `discount_type` VARCHAR(4)  NOT NULL COMMENT &#x27;MJ-满减 ZJ-直减 ZK-折扣 N-N元购&#x27;,
-    `market_expr` VARCHAR(256)  NOT NULL COMMENT &#x27;Aviator 数值表达式（热更，见说明书 §2.3）&#x27;,
-    `priority`    INT           NOT NULL DEFAULT 0 COMMENT &#x27;命中顺序，小者先&#x27;,
-    `status`      TINYINT       NOT NULL DEFAULT 0 COMMENT &#x27;0-启用 1-停用&#x27;,
-    `create_time` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`plan_id`),
-    KEY `idx_activity_sku_priority` (`activity_id`, `sku_id`, `priority`)
-) ENGINE = InnoDB COMMENT = &#x27;优惠计划（策略承载 + 表达式热更）&#x27;;
-
--- Source: 01_schema.sql
-CREATE TABLE `crowd_tag` (
-    `tag_id`      BIGINT      NOT NULL AUTO_INCREMENT,
-    `tag_name`    VARCHAR(32) NOT NULL COMMENT &#x27;标签名，如「新客」&#x27;,
-    `description` VARCHAR(128) NOT NULL DEFAULT &#x27;&#x27;,
-    `create_time` DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time` DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`tag_id`),
-    UNIQUE KEY `uk_tag_name` (`tag_name`)
-) ENGINE = InnoDB COMMENT = &#x27;人群标签定义&#x27;;
-
--- Source: 01_schema.sql
-CREATE TABLE `crowd_tag_detail` (
-    `id`      BIGINT      NOT NULL AUTO_INCREMENT,
-    `tag_id`  BIGINT      NOT NULL COMMENT &#x27;标签ID&#x27;,
-    `user_id` BIGINT      NOT NULL COMMENT &#x27;命中用户（Bitmap 位偏移即 user_id）&#x27;,
-    `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_tag_user` (`tag_id`, `user_id`)
-) ENGINE = InnoDB COMMENT = &#x27;人群标签明细（构建 Redis Bitmap 的源数据）&#x27;;
-
--- Source: 03_schema.sql
-CREATE TABLE `team` (
-    `team_id`      BIGINT      NOT NULL AUTO_INCREMENT,
-    `activity_id`  BIGINT      NOT NULL,
-    `sku_id`       BIGINT      NOT NULL,
-    `target_count` INT         NOT NULL COMMENT &#x27;成团人数&#x27;,
-    `paid_count`   INT         NOT NULL DEFAULT 0 COMMENT &#x27;已支付人数（CAS: where paid_count &lt; target_count）&#x27;,
-    `status`       VARCHAR(24) NOT NULL DEFAULT &#x27;PROGRESS&#x27; COMMENT &#x27;PROGRESS/COMPLETED/FAILED/COMPLETED_WITH_REFUND&#x27;,
-    `lock_time`    DATETIME    NOT NULL COMMENT &#x27;开团时间&#x27;,
-    `valid_end_time` DATETIME  NOT NULL COMMENT &#x27;开团有效截止 = lock_time + activity.valid_time_minutes&#x27;,
-    `complete_time` DATETIME   NULL,
-    `create_time`  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`team_id`),
-    KEY `idx_activity_status` (`activity_id`, `status`),
-    KEY `idx_status_valid_end` (`status`, `valid_end_time`)
-) ENGINE = InnoDB COMMENT = &#x27;拼团队&#x27;;
-
--- Source: 03_schema.sql
-CREATE TABLE `trade_order` (
-    `order_id`      BIGINT        NOT NULL AUTO_INCREMENT,
-    `team_id`       BIGINT        NOT NULL COMMENT &#x27;所属团&#x27;,
-    `activity_id`   BIGINT        NOT NULL,
-    `sku_id`        BIGINT        NOT NULL,
-    `user_id`       BIGINT        NOT NULL COMMENT &#x27;分片键&#x27;,
-    `out_trade_no`  VARCHAR(64)   NOT NULL COMMENT &#x27;外部交易单号（幂等键，客户端生成）&#x27;,
-    `seq`           INT           NOT NULL COMMENT &#x27;用户在该活动上的参与序号（限购兜底）&#x27;,
-    `count`         INT           NOT NULL DEFAULT 1,
-    `original_price` DECIMAL(10,2) NOT NULL COMMENT &#x27;价格快照：原价&#x27;,
-    `final_price`   DECIMAL(10,2) NOT NULL COMMENT &#x27;价格快照：到手价&#x27;,
-    `hit_plan_id`   BIGINT        NULL COMMENT &#x27;价格快照：命中优惠计划&#x27;,
-    `discount_desc` VARCHAR(32)   NOT NULL DEFAULT &#x27;无优惠&#x27; COMMENT &#x27;价格快照：优惠描述&#x27;,
-    `status`        VARCHAR(24)   NOT NULL DEFAULT &#x27;CREATED&#x27; COMMENT &#x27;CREATED/PAID/COMPLETED/CLOSED/REFUNDING/REFUNDED/REDEEMED&#x27;,
-    `pay_time`      DATETIME      NULL,
-    `close_time`    DATETIME      NULL,
-    `stock_released` TINYINT      NOT NULL DEFAULT 0 COMMENT &#x27;名额释放标记：0 未释放 / 1 已释放（释放去重，先标记后释放）&#x27;,
-    `create_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`order_id`),
-    UNIQUE KEY `uk_out_trade_no` (`user_id`, `out_trade_no`) COMMENT &#x27;锁单幂等&#x27;,
-    UNIQUE KEY `uk_activity_user_seq` (`activity_id`, `user_id`, `seq`) COMMENT &#x27;限购兜底（根治 TOCTOU）&#x27;,
-    KEY `idx_team_id` (`team_id`),
-    KEY `idx_status_create_time` (`status`, `create_time`) COMMENT &#x27;关单扫描&#x27;
-) ENGINE = InnoDB COMMENT = &#x27;拼团订单（价格快照隔离商家改配置）&#x27;;
-
--- Source: 03_schema.sql
-CREATE TABLE `pay_callback_log` (
-    `id`           BIGINT       NOT NULL AUTO_INCREMENT,
-    `out_trade_no` VARCHAR(64)  NOT NULL,
-    `trade_status` VARCHAR(24)  NOT NULL COMMENT &#x27;渠道回调状态，如 SUCCESS&#x27;,
-    `channel`      VARCHAR(24)  NOT NULL DEFAULT &#x27;MOCK&#x27; COMMENT &#x27;模拟渠道&#x27;,
-    `sign_ok`      TINYINT      NOT NULL DEFAULT 0 COMMENT &#x27;验签是否通过&#x27;,
-    `payload`      VARCHAR(1024) NOT NULL COMMENT &#x27;回调原文（脱敏后）&#x27;,
-    `create_time`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_out_trade_no_status` (`out_trade_no`, `trade_status`) COMMENT &#x27;同一订单同一状态只处理一次&#x27;
-) ENGINE = InnoDB COMMENT = &#x27;支付回调日志&#x27;;
-
--- Source: 03_schema.sql
-CREATE TABLE `outbox_message` (
-    `id`              BIGINT      NOT NULL AUTO_INCREMENT,
-    `message_id`      VARCHAR(64) NOT NULL COMMENT &#x27;全局唯一消息ID（消费端幂等键）&#x27;,
-    `event_type`      VARCHAR(64) NOT NULL COMMENT &#x27;如 TEAM_COMPLETED&#x27;,
-    `biz_key`         VARCHAR(64) NOT NULL COMMENT &#x27;业务键，如 orderId&#x27;,
-    `routing_key`     VARCHAR(64) NOT NULL COMMENT &#x27;MQ 路由键&#x27;,
-    `payload`         VARCHAR(2048) NOT NULL COMMENT &#x27;事件 JSON&#x27;,
-    `status`          VARCHAR(16) NOT NULL DEFAULT &#x27;INIT&#x27; COMMENT &#x27;INIT/PUBLISHING/SENT/CONSUMED/DEAD&#x27;,
-    `retry_count`     INT         NOT NULL DEFAULT 0,
-    `next_retry_time` DATETIME    NULL COMMENT &#x27;补偿扫描游标&#x27;,
-    `create_time`     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_message_id` (`message_id`),
-    KEY `idx_status_next_retry` (`status`, `next_retry_time`) COMMENT &#x27;补偿扫描&#x27;
-) ENGINE = InnoDB COMMENT = &#x27;本地消息表（业务事务内写入，异步投递 MQ）&#x27;;
-
--- Source: 03_schema.sql
-CREATE TABLE `refund_order` (
-    `refund_id`     BIGINT        NOT NULL AUTO_INCREMENT,
-    `refund_no`     VARCHAR(64)   NOT NULL COMMENT &#x27;退款单号（幂等键）&#x27;,
-    `order_id`      BIGINT        NOT NULL,
-    `user_id`       BIGINT        NOT NULL COMMENT &#x27;分片键&#x27;,
-    `refund_amount` DECIMAL(10,2) NOT NULL COMMENT &#x27;退款金额 = 订单 final_price&#x27;,
-    `source`        VARCHAR(24)   NOT NULL COMMENT &#x27;USER_APPLY / AUTO_AFTER_CLOSE / AUTO_TEAM_FAILED&#x27;,
-    `order_status_snapshot` VARCHAR(24) NOT NULL COMMENT &#x27;发起退款时的订单状态（PAID/COMPLETED/CLOSED）&#x27;,
-    `status`        VARCHAR(16)   NOT NULL DEFAULT &#x27;CREATED&#x27; COMMENT &#x27;CREATED→PROCESSING→SUCCESS/FAILED(重试)&#x27;,
-    `succeed_time`  DATETIME      NULL,
-    `create_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`refund_id`),
-    UNIQUE KEY `uk_refund_no` (`refund_no`) COMMENT &#x27;退款幂等&#x27;,
-    UNIQUE KEY `uk_order_id` (`order_id`) COMMENT &#x27;一单一张退款单（简化：不支持部分退）&#x27;,
-    KEY `idx_status` (`status`) COMMENT &#x27;渠道主动查询扫描&#x27;
-) ENGINE = InnoDB COMMENT = &#x27;退款单（模拟渠道：refundQueryJob 扫 CREATED→SUCCESS）&#x27;;
-
--- Source: 05_schema.sql
-CREATE TABLE `coupon_template` (
-    `template_id`   BIGINT       NOT NULL AUTO_INCREMENT,
-    `activity_id`   BIGINT       NOT NULL,
-    `sku_id`        BIGINT       NOT NULL,
-    `coupon_name`   VARCHAR(64)  NOT NULL COMMENT &#x27;券名（如双人火锅套餐 B 档）&#x27;,
-    `store_id`      BIGINT       NOT NULL COMMENT &#x27;核销归属门店（SEC-7 校验依据）&#x27;,
-    `count_per_pack` INT         NOT NULL DEFAULT 1 COMMENT &#x27;每单券包内张数（一单多券整体成功）&#x27;,
-    `valid_days`    INT          NOT NULL DEFAULT 30 COMMENT &#x27;自发放日起有效天数&#x27;,
-    `status`        TINYINT      NOT NULL DEFAULT 0 COMMENT &#x27;0 有效 / 1 停用&#x27;,
-    `create_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`template_id`),
-    UNIQUE KEY `uk_sku` (`sku_id`)
-) ENGINE = InnoDB COMMENT = &#x27;套餐券模板&#x27;;
-
--- Source: 05_schema.sql
-CREATE TABLE `coupon` (
-    `coupon_id`     BIGINT       NOT NULL AUTO_INCREMENT,
-    `coupon_code`   VARCHAR(32)  NOT NULL COMMENT &#x27;券码（到店出示/核销入口）&#x27;,
-    `template_id`   BIGINT       NOT NULL,
-    `event_id`      VARCHAR(64)  NOT NULL COMMENT &#x27;Outbox message_id（发券幂等键之一）&#x27;,
-    `order_id`      BIGINT       NOT NULL COMMENT &#x27;发放来源订单&#x27;,
-    `team_id`       BIGINT       NOT NULL,
-    `user_id`       BIGINT       NOT NULL COMMENT &#x27;分片键&#x27;,
-    `store_id`      BIGINT       NOT NULL COMMENT &#x27;券归属门店（来自模板）&#x27;,
-    `pack_no`       INT          NOT NULL DEFAULT 1 COMMENT &#x27;第几张券包（同一订单 = 1）&#x27;,
-    `seq_in_pack`   INT          NOT NULL DEFAULT 1 COMMENT &#x27;券包内序号&#x27;,
-    `status`        VARCHAR(24)  NOT NULL DEFAULT &#x27;ISSUED&#x27; COMMENT &#x27;ISSUED/REDEEMED/EXPIRED/REVOKED/REFUNDING&#x27;,
-    `expire_time`   DATETIME     NOT NULL COMMENT &#x27;发放时按模板 valid_days 计算&#x27;,
-    `redeem_time`   DATETIME     NULL,
-    `create_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`coupon_id`),
-    UNIQUE KEY `uk_coupon_code` (`coupon_code`),
-    UNIQUE KEY `uk_event_order` (`event_id`, `order_id`, `seq_in_pack`) COMMENT &#x27;发券幂等（重复消费直接冲突跳过）&#x27;,
-    KEY `idx_user_status` (`user_id`, `status`),
-    KEY `idx_status_expire` (`status`, `expire_time`) COMMENT &#x27;过期回收扫描&#x27;
-) ENGINE = InnoDB COMMENT = &#x27;套餐券实例（状态机：ISSUED→REDEEMED/EXPIRED/REVOKED，REFUNDING 中间态与核销 CAS 互斥）&#x27;;
-
--- Source: 05_schema.sql
-CREATE TABLE `redeem_record` (
-    `redeem_id`     BIGINT       NOT NULL AUTO_INCREMENT,
-    `coupon_id`     BIGINT       NOT NULL,
-    `staff_id`      BIGINT       NOT NULL COMMENT &#x27;核销操作员（JWT subject）&#x27;,
-    `store_id`      BIGINT       NOT NULL COMMENT &#x27;操作门店（必须与券归属一致）&#x27;,
-    `create_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (`redeem_id`),
-    UNIQUE KEY `uk_coupon_id` (`coupon_id`) COMMENT &#x27;一券一核销流水（配合 CAS 双保险）&#x27;
-) ENGINE = InnoDB COMMENT = &#x27;核销流水&#x27;;
-
--- Source: 09_seed_m7_merchant.sql
-CREATE TABLE `merchant` (
-    `merchant_id`   BIGINT       NOT NULL AUTO_INCREMENT,
-    `merchant_name` VARCHAR(64)  NOT NULL COMMENT &#x27;商家名称&#x27;,
-    `account`       VARCHAR(32)  NOT NULL COMMENT &#x27;登录账号&#x27;,
-    `password_hash` VARCHAR(100) NOT NULL COMMENT &#x27;BCrypt 加盐口令&#x27;,
-    `status`        TINYINT      NOT NULL DEFAULT 0 COMMENT &#x27;0-正常 1-停用&#x27;,
-    `create_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `update_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`merchant_id`),
-    UNIQUE KEY `uk_merchant_account` (`account`)
-) ENGINE = InnoDB COMMENT = &#x27;商家（活动/经营数据的归属主体）&#x27;;
-
--- Source: 10_schema_participation_guard.sql
-CREATE TABLE `user_activity_participation_guard` (
-    `activity_id` BIGINT NOT NULL,
-    `user_id` BIGINT NOT NULL,
-    PRIMARY KEY (`activity_id`, `user_id`)
-) ENGINE = InnoDB COMMENT = &#x27;用户活动限购事务锁&#x27;;</pre>
-</div>
-</details>
-
-      <div class="step-head"><span class="step-num">STEP 1</span><h3>V1 业务基线 18 张表全景分类清单</h3></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>业务域</th><th>表名（共 18 张，不含调度库 <code>xxl_job</code>）</th><th>核心职责</th></tr></thead>
-          <tbody>
-            <tr><td><strong>用户与商户主数据（5 张）</strong></td><td><code>user</code>、<code>merchant</code>、<code>store</code>、<code>staff</code>、<code>crowd_tag</code>（+ <code>crowd_tag_detail</code> 共 6 张含明细）</td><td>C 端用户、商家主体、核销门店、店员与人群标签位图源数据</td></tr>
-            <tr><td><strong>活动与营销规则（3 张）</strong></td><td><code>activity</code>、<code>activity_sku</code>、<code>discount_plan</code></td><td>拼团活动聚合根、套餐 SKU、Aviator 折扣计划</td></tr>
-            <tr><td><strong>拼团交易与支付（5 张）</strong></td><td><code>team</code>、<code>trade_order</code>、<code>pay_callback_log</code>、<code>outbox_message</code>、<code>refund_order</code></td><td>拼团队伍、订单快照、回调幂等日志、本地消息表、退款单</td></tr>
-            <tr><td><strong>券履约与核销（3 张）</strong></td><td><code>coupon_template</code>、<code>coupon</code>、<code>redeem_record</code></td><td>套餐券模板、用户电子券实例、到店核销流水</td></tr>
-            <tr><td><strong>限购事务锁（1 张）</strong></td><td><code>user_activity_participation_guard</code></td><td><code>(activity_id, user_id)</code> 联合主键防并发越限购</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="step-head"><span class="step-num">STEP 2</span><h3>在隔离库运行并核对完整迁移链</h3></div>
-      <p>注意看连接 MySQL 的<strong>真实开发账密</strong>：<code>gbp_app</code> / <code>gbp_app_dev</code>（千万别记混成 Grafana 的 <code>gbp / gbp_dev</code>！）。我们在 <code>gbp-mysql</code> 容器里建一个隔离库 <code>group_buy_flyway_check</code> 并授权给 <code>gbp_app</code>，再用临时环境变量跑通 Flyway 验收：</p>
-
       <div class="code-wrap">
-  <div class="code-head"><span>PowerShell · 1. 用 root 建隔离验表库并授权 gbp_app</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="bash">docker exec -i gbp-mysql mysql -uroot -pgbp_root_dev -e &quot;
-CREATE DATABASE IF NOT EXISTS group_buy_flyway_check DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-GRANT ALL PRIVILEGES ON group_buy_flyway_check.* TO &#x27;gbp_app&#x27;@&#x27;%&#x27;;
-FLUSH PRIVILEGES;&quot;</pre>
-</div>
+        <div class="code-head"><span>隔离库执行 Flyway 迁移与历史校验命令示例</span><button class="copy-btn" type="button">复制代码</button></div>
+        <pre data-lang="bash" data-hl="1,4-6"># 显式开启 Flyway 并在隔离库上验证全量迁移链（V1 → V8）
+FLYWAY_ENABLED=true MYSQL_URL="jdbc:mysql://127.0.0.1:13307/gbp_verify?..." ./mvnw spring-boot:run
 
-      <div class="code-wrap">
-  <div class="code-head"><span>PowerShell · 2. 开启 FLYWAY_ENABLED=true 启动验证（或使用 Flyway 插件）</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="bash">$env:FLYWAY_ENABLED = &quot;true&quot;
-$env:MYSQL_URL = &quot;jdbc:mysql://127.0.0.1:13307/group_buy_flyway_check?useUnicode=true&amp;characterEncoding=utf8&amp;useSSL=false&amp;serverTimezone=Asia/Shanghai&amp;allowPublicKeyRetrieval=true&quot;
-.\mvnw.cmd -pl group-buy-app spring-boot:run</pre>
-</div>
-
-      <p>当前仓库包含 V1 至 V8。首次验收使用空库，启动后对照 <code>group-buy-app/src/main/resources/db/migration</code> 的实际版本，再用 MySQL 读取迁移历史。复跑已有隔离库时，Flyway 可以跳过已成功应用的版本。</p>
-      <div class="code-wrap">
-  <div class="code-head"><span>PowerShell · 3. 用业务账密 gbp_app/gbp_app_dev 查询表清单</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="bash">docker exec -it gbp-mysql mysql -ugbp_app -p -D group_buy_flyway_check -e &quot;SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank; SHOW TABLES;&quot;</pre>
-</div>
-
-      <div class="terminal-out">
-  <div class="terminal-head">只执行 V1 时的 SHOW TABLES 基线，供读表练习</div>
-  <pre>+------------------------------------+
-| Tables_in_group_buy_flyway_check   |
-+------------------------------------+
-| activity                           |
-| activity_sku                       |
-| coupon                             |
-| coupon_template                    |
-| crowd_tag                          |
-| crowd_tag_detail                   |
-| discount_plan                      |
-| flyway_schema_history              |
-| merchant                           |
-| outbox_message                     |
-| pay_callback_log                   |
-| redeem_record                      |
-| refund_order                       |
-| staff                              |
-| store                              |
-| team                               |
-| trade_order                        |
-| user                               |
-| user_activity_participation_guard  |
-+------------------------------------+
-19 rows in set</pre>
-</div>
-
-      <p>别忘了验完隔离库后，在当前 PowerShell 窗口清掉临时变量（恢复默认连日常库 <code>group_buy_platform</code>）：</p>
-      <div class="code-wrap">
-  <div class="code-head"><span>PowerShell · 恢复默认开发环境</span><button class="copy-btn" type="button">复制代码</button></div>
-  <pre data-lang="bash">Remove-Item Env:FLYWAY_ENABLED -ErrorAction SilentlyContinue
-Remove-Item Env:MYSQL_URL -ErrorAction SilentlyContinue</pre>
-</div>
-
-      <div class="trouble-box">
-        <div class="trouble-title">🛠️ 新手常见报错排查</div>
-        <div class="trouble-item"><strong>1. 报错 <code>Access denied for user 'gbp'@'%'</code></strong>：把 Grafana 的账号 <code>gbp / gbp_dev</code> 当成了 MySQL 账号！本项目 MySQL 业务账号是 <code>gbp_app / gbp_app_dev</code>，管理员账号是 <code>root / gbp_root_dev</code>。</div>
-        <div class="trouble-item"><strong>2. 报错 <code>Found non-empty schema(s) `group_buy_platform` without schema history table</code></strong>：你忘了把 <code>MYSQL_URL</code> 切到空库，直接对 <code>initdb.d</code> 建好表的 <code>group_buy_platform</code> 打开了 Flyway。按上面 Step 2 用隔离库验收即可。</div>
-        <div class="trouble-item"><strong>3. Flyway 报 checksum mismatch</strong>。用版本控制核对已执行的脚本是否被改动，恢复历史脚本后，把需要的结构变更放进一个新版本。迁移文件名在版本号和描述之间使用双下划线。</div>
+# 登录 MySQL 核对已执行的迁移版本历史与校验结果（success 均应为 1）
+SELECT installed_rank, version, description, checksum, success
+FROM flyway_schema_history ORDER BY installed_rank;</pre>
       </div>
 
-      <h2>按版本阅读迁移脚本</h2>
-      <p>V1 建业务基线，V2 增加库存流水，V3 补订单身份兼容，V4 补回调渠道身份，V5 记录 Outbox 投递尝试，V6 支持受控重放，V7 补支付截止时间，V8 调整门店归属与店员身份。结合设计图册的交易、可靠消息与权限图，逐个对照字段写入和读取位置。</p>
-      <pre data-lang="sql">-- installed_rank 表示安装顺序，version 表示脚本版本。
--- success 表示该条迁移记录是否成功。
-SELECT version, description, success
-FROM flyway_schema_history
-ORDER BY installed_rank;
--- SHOW CREATE TABLE 会显示列、索引和约束，便于和迁移脚本核对。
-SHOW CREATE TABLE trade_order;</pre>
-      <h2>📚 本课高频面试问答（八股实战）</h2>
-      <details class="qa-card"><summary class="qa-q">一个 Spring profile 会改变什么？</summary><div class="qa-a">激活环境对应的配置文件。基础配置提供默认值，环境配置可以覆盖相同键。项目中一些键还引用环境变量，排查时要核对进程实际收到的值。</div></details>
-      <details class="qa-card"><summary class="qa-q">初始化脚本和 Flyway 为什么用隔离库验证？</summary><div class="qa-a">MySQL 初始化脚本在新数据目录初始化时提供本地库结构。Flyway 按版本执行迁移并记录历史。空白隔离库能检查迁移链本身能否从零建库，避免已有数据影响结果。</div></details>
-      <details class="qa-card"><summary class="qa-q">唯一索引参与限购时发挥什么作用？</summary><div class="qa-a">复合唯一键约束字段组合。并发事务试图插入相同组合时，数据库会拒绝重复写入。清理占用与业务状态更新还需要检查对应事务边界。</div></details>
-      <details class="qa-card"><summary class="qa-q">Outbox 为什么和业务记录一起提交？</summary><div class="qa-a">业务变更与待发事件在同一个数据库事务内保存。提交后投递器可以重试发送。消费者还要对重复事件有幂等处理，核对时可以跟踪同一个事件标识。</div></details>
-      <details class="qa-card"><summary class="qa-q">怎样确认迁移验收通过？</summary><div class="qa-a">先比对成功版本与迁移目录，再检查关键表的列、索引和约束。应用使用业务账号连接成功后，再验证实际读写权限与接口。表数量适合作为辅助观察。</div></details>
-      <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q1：数据库表结构变更为什么用 Flyway？改已经上线过的 V1 脚本会怎样？</span><span class="qa-icon">看解析 ▼</span></button>
-        <div class="qa-a">Flyway 把每次 DDL 变更都当成不可变版本文件（<code>V1__</code>、<code>V2__</code>），在 <code>flyway_schema_history</code> 记录版本号与文件校验和（checksum），保证开发/测试/生产环境库表绝对一致，告别“我本地跑通了但线上少个字段”。<strong>绝不能修改已执行过的旧迁移文件</strong>，否则重启时 Flyway 会因 checksum 不匹配直接阻断启动（安全机制）；正确做法是永远只追加新版本脚本（如 <code>V2__add_col.sql</code>）。</div>
-      </div>
-      <div class="qa-card">
-        <button class="qa-q" type="button"><span>Q2：为什么电商/团购订单表要存“价格快照”，而不是只存一个 <code>sku_id</code> 关联去查现价？</span><span class="qa-icon">看解析 ▼</span></button>
-        <div class="qa-a">如果订单只存 <code>sku_id</code>，当商家后续修改活动原价或调整优惠公式时，历史订单的应付金额、退款金额和对账单都会跟着变，导致账实不符与客诉纠纷。因此在锁单瞬间必须把原价、到手价、命中优惠计划 ID 和优惠描述固化到 <code>trade_order</code> 快照字段，做到历史账目不可篡改。</div>
-      </div>
+      <!-- ==================== 三、生产运维、治理与前沿扩展（可折叠原理抽屉） ==================== -->
+      <h2>三、生产高可用治理、线上故障排查与现代扩展</h2>
+      <p>
+        系统正式上线后，研发视角从“功能实现”延伸至“稳定性保障与能力扩展”。以下三个可折叠专题总结了高可用治理、Linux 线上故障定位及现代 Java AI 集成的核心框架：
+      </p>
 
-      <div class="checklist-box">
-        <div class="checklist-title">📝 Stage 1 收官自测清单</div>
-        <ul>
-          <li><label class="check-item"><input type="checkbox" data-check-key="p07_1" /><span>读懂了 <code>application.yml / dev / prod</code> 在 <code>allow-body-identity</code>、凭据默认值与 Actuator 暴露面上的差异。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="p07_2" /><span>说得出为什么金额用 <code>DECIMAL</code>（及整数分）、订单要存价格快照、以及 <code>outbox_message</code> 的作用。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="p07_3" /><span>分清了 <code>initdb.d</code>（日常开发库）与 Flyway（<code>FLYWAY_ENABLED=true</code> 隔离库验收）的边界，并知道不能改已应用的 <code>V1</code> 文件。</span></label></li>
-          <li><label class="check-item"><input type="checkbox" data-check-key="p07_4" /><span>我用应用账号对照了迁移目录、成功记录与订单表结构。</span></label></li>
-        </ul>
-      </div>
+      <details class="kb-drawer">
+        <summary>运维排障基础：Linux 线上 CPU 飙高、OOM 与磁盘写满标准定位流程</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>CPU 100% 定位四步法</strong>：① <code>top</code> 找出高占用 Java 进程 PID；② <code>top -Hp &lt;PID&gt;</code> 定位具体高负载线程 TID；③ <code>printf "%x\n" &lt;TID&gt;</code> 将线程号转为十六进制；④ <code>jstack &lt;PID&gt; | grep -A 30 0x&lt;hex&gt;</code> 精准定位死循环、正则回溯或频繁 Full GC 线程堆栈。</li>
+            <li><strong>内存与磁盘排查</strong>：使用 <code>jstat -gcutil &lt;PID&gt; 1000</code> 观测老年代占用与 FGC 频次，配置 <code>-XX:+HeapDumpOnOutOfMemoryError</code> 留存快照并用 MAT 分析支配树；磁盘告警时以 <code>df -h</code> 与 <code>df -i</code>（排查小文件耗尽 inode）配合 <code>du -sh /*</code> 定位大文件（如未配置滚动上限的日志）。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="00f-cs-os-linux.html">操作系统与 Linux 排障完整附录</a> · <a href="04-java-concurrent-jvm.html">JVM 调优与 GC 附录</a></div>
+        </div>
+      </details>
 
-      <div class="verify-box">
-        <div class="verify-title">🎉 恭喜你！Stage 1（从零搭起完整可信基座）全部完成</div>
-        到现在，你已经拥有了：7 模块 DDD 分层工程、零依赖公共底座与 <code>LogsTest</code>、带 <code>X-Trace-Id</code> 与 <code>logback</code> 的 HTTP 探活接口及 <code>MockMvc</code> 验收、7 条 ArchUnit 防越界断言、Docker Compose 7 大健康容器，以及通过 Flyway 验证的 18 张核心业务表。可以带着这份扎实底座，自信迈向业务开发阶段！
-      </div>
+      <details class="kb-drawer">
+        <summary>高可用治理基础：Nacos 动态配置、Sentinel 限流熔断与 XXL-JOB 分布式调度</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>Nacos 动态配置</strong>：基于长连接/长轮询推送变更，将缓存降级开关、限流规则持久化并实时下发，实现应急降级零重启。</li>
+            <li><strong>Sentinel 流量防卫</strong>：通过滑动窗口、令牌桶（Warm Up）与漏桶（匀速排队）算法实施 QPS 限流，并在下游响应时间飙升或异常比例超阈时触发熔断降级（Open → Half-Open 探活 → Closed 恢复），防止级联雪崩。</li>
+            <li><strong>XXL-JOB 分布式调度</strong>：调度中心与执行器分离，支持路由分片广播（<code>ShardingUtil</code>），避免集群多副本同时执行定时关单、Outbox 补偿或门店日结任务造成重复处理。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="06-cloud-sentinel-xxljob.html">微服务治理与分布式 ID 完整附录</a></div>
+        </div>
+      </details>
 
+      <details class="kb-drawer">
+        <summary>现代扩展与总复盘：Spring AI + 混合 RAG 集成与系统设计架构方法论</summary>
+        <div class="kb-drawer-body">
+          <ul>
+            <li><strong>Spring AI 与工具调用</strong>：现代 Java 后端可通过 Spring AI <code>ChatClient</code>、<code>@Tool</code> 函数调用与 MCP 协议为商家后台提供智能经营助手，结合 PostgreSQL <code>PgVector</code> 混合检索（向量检索 + 全文检索 RRF 融合）降低模型幻觉，并对写操作实施人工确认护栏（HITL）。</li>
+            <li><strong>系统设计通用四步框架</strong>：面对秒杀、短链接、延迟关单等复杂架构题，统一按“明确 QPS/数据规模估算 → 画清读写核心链路 → 识别单点/并发/一致性瓶颈 → 给出渐进式演进与降级权衡”四步结构化分析。</li>
+          </ul>
+          <div class="kb-drawer-ref">延伸阅读：<a href="07-ai-agent-springai-rag.html">Spring AI 与 RAG 附录</a> · <a href="11-system-design-qa.html">系统设计与架构复盘附录</a></div>
+        </div>
+      </details>
+
+      <!-- ==================== 四、常见问题与技术要点 ==================== -->
+      <h2>四、常见问题与技术要点</h2>
+      <div class="bagu-section">
+        <div class="bagu-title">配置安全与数据库迁移问答</div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>1. Spring Boot 外部化配置的优先级顺序是什么？为什么线上推荐通过环境变量注入密钥？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>按从高到低核心顺序为：<strong>命令行参数（<code>--key=val</code>） &gt; JVM 系统属性（<code>-Dkey=val</code>） &gt; 操作系统环境变量 &gt; 外部/配置中心（Nacos） &gt; 激活 Profile 配置文件（<code>application-prod.yml</code>） &gt; 基础配置文件（<code>application.yml</code>）</strong>。将敏感凭据置于环境变量或受控密钥管理系统中，可确保代码仓库与 Docker 镜像中完全不含明文生产密钥。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>2. 为什么生产环境严禁直接暴露 Spring Boot Actuator 的 <code>/actuator/env</code> 与 <code>/actuator/heapdump</code> 端点？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p><code>/actuator/env</code> 可能暴露运行期配置属性名与部分环境变量上下文；<code>/actuator/heapdump</code> 更会将整个 JVM 堆内存转储为文件下载，攻击者可从中直接提取内存中的明文数据库密码、JWT 密钥与用户会话令牌，属于严重的高危安全隐患。</p>
+          </div>
+        </div>
+
+        <div class="qa-card">
+          <button type="button" class="qa-q"><span>3. Flyway 迁移脚本中途报错失败（如 DDL 执行到一半中断）应如何安全恢复？</span><span class="qa-icon">展开 ▼</span></button>
+          <div class="qa-a">
+            <p>MySQL 的 DDL 语句（<code>CREATE/ALTER TABLE</code>）会隐式提交，无法像 DML 一样自动回滚。若脚本中途失败，<code>flyway_schema_history</code> 中对应记录的 <code>success</code> 会被标为 <code>0</code> 并阻止后续启动。恢复流程为：人工核对数据库已变更部分并手工清理/回退至迁移前状态 → 修复 SQL 脚本 → 执行 <code>flyway repair</code> 移除失败记录 → 重新执行迁移（因此大表变更前必须先在隔离库完成预演与备份）。</p>
+          </div>
+        </div>
+      </div>
 
       <div id="chapter-footer"></div>
     </main>
 
     <aside class="toc">
-      <div class="side-title">本课目录</div>
+      <div class="side-title">本篇目录</div>
       <div id="toc-list"></div>
     </aside>
   </div>
